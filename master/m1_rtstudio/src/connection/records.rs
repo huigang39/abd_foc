@@ -70,17 +70,21 @@ fn request(
     export: Option<(&'static str, i64)>,
     output_dir: Option<PathBuf>,
 ) {
-    let Some(mut pending) = ctx.connection_prompt.get_untracked() else {
-        return;
-    };
-    if pending["reading"] == true {
+    let mut pending = ctx.connection_prompt.get_untracked();
+    if let Some(ref p) = pending {
+        if p["reading"] == true {
+            return;
+        }
+    } else if export.is_none() {
         return;
     }
-    pending["reading"] = json!(true);
-    pending["recordsDb"] = json!(db_path);
-    pending["recordsModel"] = json!(model);
-    pending["recordsSn"] = json!(sn);
-    ctx.connection_prompt.set(Some(pending.clone()));
+    if let Some(ref mut p) = pending {
+        p["reading"] = json!(true);
+        p["recordsDb"] = json!(db_path);
+        p["recordsModel"] = json!(model);
+        p["recordsSn"] = json!(sn);
+        ctx.connection_prompt.set(Some(p.clone()));
+    }
     let owner = ctx.clone();
     ctx.spawn_task(async move {
         let result = blocking(move || {
@@ -94,8 +98,12 @@ fn request(
         })
         .await
         .unwrap_or_else(|_| Err("读取任务未完成".into()));
-        let current = owner.connection_prompt.get_untracked().as_ref() == Some(&pending);
-        pending["reading"] = json!(false);
+        let current = pending
+            .as_ref()
+            .is_some_and(|p| owner.connection_prompt.get_untracked().as_ref() == Some(p));
+        if let Some(ref mut p) = pending {
+            p["reading"] = json!(false);
+        }
         match result {
             Ok(doc) if export.is_some() => {
                 owner.push_toast(
@@ -104,11 +112,15 @@ fn request(
                     doc["exportedPath"].as_str().unwrap_or(""),
                 );
             }
-            Ok(doc) => pending["records"] = doc,
+            Ok(doc) => {
+                if let Some(ref mut p) = pending {
+                    p["records"] = doc;
+                }
+            }
             Err(e) => owner.push_toast("danger", "设备记录操作失败", e),
         }
-        if current {
-            owner.connection_prompt.set(Some(pending));
+        if current && let Some(p) = pending {
+            owner.connection_prompt.set(Some(p));
         }
     });
 }
@@ -214,7 +226,7 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
         .map(str::to_owned)
         .unwrap_or_else(|| device_sn::format_sample_title(&sn, None, None));
     let busy = state["reading"] == true;
-    let prompt = ctx.connection_prompt;
+    let prompt_ctx = ctx.clone();
     let mut list = view().flex().flex_col().gap_2().w_full();
     let mut count = 0;
     for (key, label, flag) in [
@@ -307,65 +319,71 @@ pub(super) fn render(ctx: &StudioCtx, state: &Value) -> AnyElement {
         ));
     }
     let back = move || {
-        prompt.update(|p| {
-            if let Some(p) = p {
-                p["records"] = Value::Null;
-                p["recordsDb"] = Value::Null;
-                p["recordsModel"] = Value::Null;
-                p["recordsSn"] = Value::Null;
-                p["recordsTitle"] = Value::Null;
-                p["reading"] = Value::Null;
-            }
-        })
+        let _ = prompt_ctx.step_back_connection_records();
     };
-    on_key_with(
-        "escape",
-        KeyOptions {
-            when: nsh_core::keymap::When::Always,
-            over_focused: nsh_core::keymap::OverFocused::Always,
-            ..Default::default()
-        },
-        move |_| back(),
-    );
-    view()
-        .absolute()
-        .inset_0()
+    let header = view()
         .flex()
+        .flex_row()
         .items_center()
-        .justify_center()
-        .bg(AdaptiveColor::rgb(0x000000, 0x000000).opacity(0.45))
+        .justify_between()
+        .gap_2()
+        .px_3p5()
+        .py_2p5()
+        .border_b_1()
+        .border_color(pal::BORDER)
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_w(px(0.0))
+                .child(
+                    icon_svg("archive", 15.0)
+                        .flex_shrink_0()
+                        .text_color(pal::TEXT_SECONDARY),
+                )
+                .child(
+                    text(format!("设备记录 · {title}"))
+                        .flex_shrink(1.0)
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(pal::TEXT_PRIMARY),
+                ),
+        )
+        .into_element();
+    let body = scroll()
+        .w_full()
+        .max_h(px(296.0))
         .child(
             view()
                 .flex()
                 .flex_col()
-                .w(px(500.))
-                .max_w(relative(0.92))
-                .p_4()
-                .gap_3()
-                .rounded_xl()
-                .bg(pal::POPOVER_BG)
-                .border_1()
-                .border_color(pal::BORDER_STRONG)
-                .child(
-                    text(format!("设备记录 · {title}"))
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::TEXT_PRIMARY),
-                )
-                .child(scroll().w_full().max_h(px(305.)).child(list))
-                .child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text(if busy { "正在处理..." } else { "" })
-                                .text_xs()
-                                .text_color(pal::TEXT_SECONDARY),
-                        )
-                        .child(action_btn("返回", None, BtnTone::Outline, false, back)),
-                ),
+                .w_full()
+                .px_3p5()
+                .py_2p5()
+                .child(list),
         )
-        .into_element()
+        .into_element();
+    let footer = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3p5()
+        .py_2()
+        .border_t_1()
+        .border_color(pal::BORDER)
+        .child(
+            text(if busy { "正在处理..." } else { "" })
+                .text_xs()
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .child(action_btn("返回", None, BtnTone::Outline, false, back))
+        .into_element();
+    popover_shell(header, body, footer)
 }

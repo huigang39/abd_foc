@@ -113,7 +113,7 @@ struct StatusRight {
 }
 
 const STATUS_DANGER_PEAK: u32 = 0xFF1A1A;
-const STATUS_WARNING_PEAK: u32 = 0xFFD400;
+const STATUS_WARNING_PEAK: u32 = 0xFFE000;
 
 fn status_palette(tone: &str) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor, AdaptiveColor) {
     match tone {
@@ -129,13 +129,7 @@ fn status_palette(tone: &str) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor, A
             AdaptiveColor::rgb(0x1F1600, 0x1F1600),
             AdaptiveColor::rgb(0x3D2C00, 0x3D2C00),
         ),
-        "success" => (
-            AdaptiveColor::rgb(0x00B424, 0x00A822),
-            AdaptiveColor::rgb(0x00961E, 0x00CC2B),
-            AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
-            AdaptiveColor::rgb(0xE8FDEC, 0xE8FDEC),
-        ),
-        "accent" => (
+        "success" | "accent" => (
             pal::primary(),
             pal::primary_border(),
             pal::primary_fg(),
@@ -147,6 +141,15 @@ fn status_palette(tone: &str) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor, A
             pal::TEXT_SECONDARY,
             pal::TEXT_MUTED,
         ),
+    }
+}
+
+fn runtime_bar_tone(raw_tone: &str) -> &'static str {
+    match raw_tone {
+        "danger" => "danger",
+        "warning" => "warning",
+        "success" => "success",
+        _ => "neutral",
     }
 }
 
@@ -412,13 +415,13 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             if let Some(p) = &progress {
                 right_badge = format!("{}%", p.percent);
                 elapsed_seconds = Some(p.seconds);
-                ("accent", job_title, p.detail.clone())
+                ("neutral", job_title, p.detail.clone())
             } else if c.startup.get() != crate::ui::cli_client::StartupStage::Ready {
                 let sp = c.startup_progress.get();
                 fraction = Some(sp.percent as f32 / 100.0);
                 right_badge = format!("{}%", sp.percent);
                 elapsed_seconds = Some(startup_elapsed.get());
-                ("accent", job_title, sp.detail)
+                ("neutral", job_title, sp.detail)
             } else {
                 let proj = dc
                     .resolve(
@@ -429,14 +432,14 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     .as_str()
                     .unwrap_or("")
                     .to_owned();
-                ("accent", job_title, proj)
+                ("neutral", job_title, proj)
             }
         } else if let Some((title, detail, pct, seconds)) = running_wf {
             fraction = Some(pct as f32 / 100.);
             right_badge = workflow_percent(pct);
             elapsed_seconds = Some(seconds);
             ("success", title, detail)
-        } else if !is_dock_ws {
+        } else if is_sidebar_ws {
             let errs = dc
                 .resolve(
                     sb["errorsPath"]
@@ -485,9 +488,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     .as_str()
                     .unwrap_or("overview")
                     .to_owned();
-                if is_sidebar_ws {
-                    jump_page = Some(err_pg);
-                }
+                jump_page = Some(err_pg);
                 if !first_err.is_empty() {
                     if errs > 1 {
                         parts.push(format!("{first_err} (共 {errs} 项)"));
@@ -510,15 +511,13 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                     .as_str()
                     .unwrap_or("overview")
                     .to_owned();
-                if is_sidebar_ws {
-                    jump_page = Some(warn_pg);
-                }
+                jump_page = Some(warn_pg);
                 if !first_w.is_empty() {
                     parts.push(first_w);
                 }
                 ("warning", "配置警告".to_owned())
             } else if dirty {
-                ("accent", "未保存".to_owned())
+                ("neutral", "未保存".to_owned())
             } else {
                 ("neutral", "就绪".to_owned())
             };
@@ -539,6 +538,17 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 parts.push(last_bld.to_owned());
             }
             (t, h, parts.join(" · "))
+        } else if !is_dock_ws && cur_ws != "test" && fast["connected"] != true {
+            let proj = dc
+                .resolve(
+                    sb["projectNamePath"]
+                        .as_str()
+                        .unwrap_or("$code/projectName"),
+                )
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+            ("neutral", "就绪".to_owned(), proj)
         } else {
             let st_sum = dc.resolve(
                 sb["runtimeStatusPath"]
@@ -551,13 +561,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
                 .unwrap_or("未连接")
                 .to_owned();
             let raw_tone = st_sum["tone"].as_str().unwrap_or("neutral");
-            let bar_tone = match raw_tone {
-                "danger" => "danger",
-                "warning" => "warning",
-                "success" => "success",
-                "info" => "accent",
-                _ => "neutral",
-            };
+            let bar_tone = runtime_bar_tone(raw_tone);
             let conn_sum = dc
                 .resolve(
                     sb["connectionSummaryPath"]
@@ -587,7 +591,7 @@ pub(super) fn render_status_bar(ctx: &StudioCtx) -> AnyElement {
             tone = match rank {
                 3 => "danger",
                 2 => "warning",
-                _ => "success",
+                _ => "neutral",
             };
             head = title;
             summary = brief;
@@ -1061,6 +1065,43 @@ fn sdo_reboot_notice(connected: bool, full: &Value) -> Option<&'static str> {
 mod tests {
     use super::*;
     #[test]
+    fn runtime_status_bar_only_turns_primary_green_when_enabled() {
+        let mut disabled = json!({
+            "transport": "ethernet",
+            "statusSummary": { "state": "disabled" }
+        });
+        crate::diagnostics::decorate(&mut disabled);
+        let disabled_tone = runtime_bar_tone(
+            disabled["statusSummary"]["tone"]
+                .as_str()
+                .unwrap_or("neutral"),
+        );
+        assert_eq!(disabled_tone, "neutral");
+        assert_eq!(status_palette(disabled_tone).0, pal::card_bg());
+
+        let mut enabled = json!({
+            "transport": "ethernet",
+            "statusSummary": { "state": "enabled" }
+        });
+        crate::diagnostics::decorate(&mut enabled);
+        let enabled_tone = runtime_bar_tone(
+            enabled["statusSummary"]["tone"]
+                .as_str()
+                .unwrap_or("neutral"),
+        );
+        assert_eq!(enabled_tone, "success");
+        assert_eq!(
+            status_palette(enabled_tone),
+            (
+                pal::primary(),
+                pal::primary_border(),
+                pal::primary_fg(),
+                pal::primary_fg(),
+            )
+        );
+    }
+
+    #[test]
     fn ai_pulse_preserves_alerts_and_other_tasks() {
         let base = pal::primary();
         let trough = thinking_color(base, intensity(1.8, 3600));
@@ -1190,13 +1231,14 @@ mod tests {
             detail(&fast),
             "第 2/2 轮 · 第 7/7 档 · 反向 2.00 rad/s · 采集电流"
         );
-        fast["workflows"][0] = json!({"phase":"running","id":"torque_ripple","stage":2});
+        fast["workflows"][0] =
+            json!({"phase":"running","id":"harmonic_reducer_torque_ripple","stage":2});
         assert_eq!(detail(&fast), "减速至静止, 准备反转");
         fast["workflows"][0] = json!({"phase":"running","id":"load_torque_zero",
             "stage":5,"progressPct":91.6,"progressView":{"warmupCycles":3,"pairs":3}});
         assert_eq!(detail(&fast), "第 3/3 组 · 反向回位 · 采集静态力矩");
         fast["workflows"][0] = json!({"phase":"running","id":"electrical_zero","stage":2,
-            "progressView":{"firstStage":1,"labels":["通电对齐","正向扫角","反向扫角"]}});
+            "progressView":{"firstStage":1,"labels":["强拖对齐","正向扫角","反向扫角"]}});
         assert_eq!(detail(&fast), "正向扫角");
     }
 
@@ -1315,5 +1357,110 @@ mod tests {
         });
         assert_eq!(sdo_reboot_notice(true, &tuning_only), None);
         assert_eq!(sdo_reboot_notice(false, &full), None);
+    }
+
+    #[test]
+    fn status_bar_stays_neutral_while_building_after_build_and_when_unsaved() {
+        use nsh_core::{ApproxTextEngine, Core, MountItem, PressEvent, element::Root};
+
+        thread_local! {
+            static STEP: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+        }
+        STEP.with(|s| s.set(0));
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct StatusBarProbeProps {}
+
+        #[component]
+        fn StatusBarProbe(_props: StatusBarProbeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let wb = json!({
+                "workspaces": [
+                    { "id": "configure", "kind": "sidebar_pages", "groups": [] }
+                ]
+            });
+            let ctx = StudioCtx::new_headless(wb, true);
+            ctx.code_state.set(Rc::new(json!({
+                "dirty": true,
+                "projectName": "NEO_75H_KW",
+                "validation": { "totalErrors": 0, "totalWarnings": 0 }
+            })));
+            let c_act = ctx.clone();
+            view()
+                .test_id("status-probe-driver")
+                .on_press(move || match STEP.with(|s| s.get()) {
+                    1 => {
+                        let _ =
+                            c_act.start_job("project.build", "job:build", "正在增量编译固件...");
+                    }
+                    2 => {
+                        c_act.finish_job("job:build", "success", "增量编译完成", "D:/out");
+                    }
+                    _ => {}
+                })
+                .child(render_status_bar(&ctx))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(900.), px(60.)));
+        core.mount_root(&Root::new::<StatusBarProbe>(StatusBarProbeProps::default));
+        let mounted = core.commit().unwrap();
+        let driver_id = mounted
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("status-probe-driver") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let primary_light = nsh_core::Color::from(pal::primary().light);
+        let primary_dark = nsh_core::Color::from(pal::primary().dark);
+        let assert_no_green_bar = |batch: &nsh_core::MountBatch, label: &str| {
+            for item in &batch.items {
+                if let MountItem::ViewStyle { style, .. } = item {
+                    assert_ne!(
+                        style.background_color, primary_light,
+                        "status bar must not use light primary green background in {label}"
+                    );
+                    assert_ne!(
+                        style.background_color, primary_dark,
+                        "status bar must not use dark primary green background in {label}"
+                    );
+                }
+            }
+        };
+        assert_no_green_bar(&mounted, "unsaved state");
+        assert!(mounted.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "● 未保存"
+        )));
+
+        STEP.with(|s| s.set(1));
+        core.component_event(
+            driver_id,
+            nsh_core::EventKind::Press,
+            &nsh_core::EventPayload::Press(PressEvent::default()),
+        );
+        let building = core.commit().expect("building update");
+        assert_no_green_bar(&building, "building state");
+        assert!(building.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "● 正在增量编译固件..."
+        )));
+
+        STEP.with(|s| s.set(2));
+        core.component_event(
+            driver_id,
+            nsh_core::EventKind::Press,
+            &nsh_core::EventPayload::Press(PressEvent::default()),
+        );
+        let finished = core.commit().expect("build finished update");
+        assert_no_green_bar(&finished, "post-build completion state");
+        assert!(finished.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "● 增量编译完成"
+        )));
     }
 }

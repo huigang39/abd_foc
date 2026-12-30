@@ -1,17 +1,15 @@
 #include "drive.h"
 #include "calibration.h"
+#include "math_constants.h"
 #include <math.h>
 #include <stddef.h>
-
-#define PI 3.14159265358979323846f
-#define TAU (2.0f * PI)
 
 bool calibration_set_alignment(DriveState *drive_state, float offset, int direction) {
     if (drive_state == NULL || !drive_state->configured ||
         drive_state->previous_output.gate_enabled || !isfinite(offset) ||
         (direction != 1 && direction != -1))
         return false;
-    drive_state->electrical_offset_rad = remainderf(offset, TAU);
+    drive_state->electrical_offset_rad = remainderf(offset, MATH_TAU);
     drive_state->encoder_direction = (float)direction;
     drive_state->aligned = true;
     drive_state->output_encoder_direction = 1.0f;
@@ -96,7 +94,7 @@ bool calibration_restore_alignment(DriveState *drive_state,
         drive_state->previous_output.gate_enabled ||
         (drive_state->faults & ~FAULT_ELECTRICAL_OFFSET) ||
         (drive_state->policy_faults & ~FAULT_ELECTRICAL_OFFSET) || !isfinite(offset) ||
-        fabsf(offset) > PI || (motor_direction != 1.0f && motor_direction != -1.0f) ||
+        fabsf(offset) > MATH_PI || (motor_direction != 1.0f && motor_direction != -1.0f) ||
         (output_direction != 1.0f && output_direction != -1.0f) ||
         (output_ready != 0.0f && output_ready != 1.0f))
         return false;

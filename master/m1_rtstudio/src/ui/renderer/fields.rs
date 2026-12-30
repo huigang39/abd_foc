@@ -105,6 +105,11 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             clamp_init(ctx.with_data_untracked(|dc| dc.resolve(&val_path).as_f64().unwrap_or(0.0)));
         let val_sig = signal(init_v);
         let interacting_sig = signal(false);
+        let disposed = Rc::new(std::cell::Cell::new(false));
+        {
+            let disposed = Rc::clone(&disposed);
+            cleanup(move || disposed.set(true));
+        }
         let in_flight = Rc::new(std::cell::Cell::new(false));
         let pending_val = Rc::new(std::cell::Cell::new(None::<f64>));
         let last_sent = Rc::new(std::cell::Cell::new(None::<f64>));
@@ -214,6 +219,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             let c_act_in = c_act.clone();
             let act_in = act.clone();
             let vp_in = val_path.clone();
+            let disp_in = Rc::clone(&disposed);
             let inf_in = Rc::clone(&in_flight);
             let pend_in = Rc::clone(&pending_val);
             let sent_in = Rc::clone(&last_sent);
@@ -244,12 +250,13 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                         let c_pump = c_act_in.clone();
                         let act_pump = act_in.clone();
                         let vp_pump = vp_in.clone();
+                        let disp_pump = Rc::clone(&disp_in);
                         let inf_pump = Rc::clone(&inf_in);
                         let pend_pump = Rc::clone(&pend_in);
                         let sent_pump = Rc::clone(&sent_in);
                         let ts_pump = Rc::clone(&ts_in);
                         let ext_pump = Rc::clone(&ext_in);
-                        nsh_core::prelude::spawn(async move {
+                        c_act_in.spawn_task(async move {
                             while let Some(next_v) = pend_pump.take() {
                                 sent_pump.set(Some(next_v));
                                 *ts_pump.borrow_mut() = Some(Instant::now());
@@ -260,7 +267,8 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 let params = c_pump.with_data_untracked(|dc| {
                                     dc.materialize_params(&act_pump["params"], &json!(next_v), None)
                                 });
-                                let still_scrubbing = interacting_sig.get_untracked();
+                                let still_scrubbing =
+                                    !disp_pump.get() && interacting_sig.get_untracked();
                                 let orch = std::sync::Arc::clone(&c_pump.orch);
                                 let res = nsh_core::element::blocking(move || {
                                     let out = orch.call("rtlink", &method, params);
@@ -273,28 +281,31 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                                 match res {
                                     Ok(Ok(payload)) if pend_pump.get().is_none() => {
                                         c_pump.apply_rtlink_payload(payload, None);
-                                        if commit_on_release && !interacting_sig.get_untracked() {
+                                        if commit_on_release
+                                            && !disp_pump.get()
+                                            && !interacting_sig.get_untracked()
+                                        {
                                             let confirmed =
                                                 clamp_init(c_pump.with_data_untracked(|dc| {
                                                     dc.resolve(&vp_pump).as_f64().unwrap_or(next_v)
                                                 }));
                                             *ext_pump.borrow_mut() = confirmed;
                                             sent_pump.set(Some(confirmed));
-                                            val_sig.set(confirmed);
+                                            val_sig.try_set(confirmed);
                                         }
                                     }
                                     Ok(Ok(_)) => (),
                                     Ok(Err(e)) => {
                                         pend_pump.set(None);
                                         sent_pump.set(None);
-                                        val_sig.set(*ext_pump.borrow());
+                                        val_sig.try_set(*ext_pump.borrow());
                                         c_pump.push_toast("danger", "参数更新失败", e);
                                         break;
                                     }
                                     Err(_) => {
                                         pend_pump.set(None);
                                         sent_pump.set(None);
-                                        val_sig.set(*ext_pump.borrow());
+                                        val_sig.try_set(*ext_pump.borrow());
                                         c_pump.push_toast(
                                             "danger",
                                             "参数更新失败",
@@ -827,5 +838,240 @@ mod tests {
         let (empty_label, empty_tip) = button_field_display(&json!(""), || "选择固件...".into());
         assert_eq!(empty_label, "选择固件...");
         assert_eq!(empty_tip, None);
+    }
+
+    #[test]
+    fn slider_number_text_submit_persists_rtlink_configure_across_edit_exit() {
+        use nsh_core::{
+            ApproxTextEngine, Core, EventKind, EventPayload, MountBatch, MountItem, NodeId,
+            PointerType, ROOT_ID, TouchEvent, TouchPhase, TouchPoint, element::Root,
+        };
+
+        crate::install();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap();
+        let orch =
+            std::sync::Arc::new(crate::ui::cli_client::CliOrchestrator::for_test(None, None));
+
+        let initial = orch
+            .call("rtlink", "device.configure", json!({"sampleHz": 5000.0}))
+            .unwrap();
+        assert_eq!(initial["connection"]["sampleHz"], 5000.0);
+
+        thread_local! {
+            static SAMPLE_HZ: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+            static HARNESS_ORCH: RefCell<Option<std::sync::Arc<crate::ui::cli_client::CliOrchestrator>>> =
+                const { RefCell::new(None) };
+            static HARNESS_INIT: RefCell<Value> = const { RefCell::new(Value::Null) };
+        }
+        SAMPLE_HZ.with(|c| c.set(0.0));
+        HARNESS_ORCH.with(|slot| *slot.borrow_mut() = Some(std::sync::Arc::clone(&orch)));
+        HARNESS_INIT.with(|slot| *slot.borrow_mut() = initial);
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct SliderFieldHarnessProps {}
+
+        #[component]
+        fn SliderFieldHarness(
+            _props: SliderFieldHarnessProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            let doc = crate::ui::workbench::load_repo_workbench();
+            let mut ctx = StudioCtx::new_headless(doc, true);
+            ctx.orch = HARNESS_ORCH.with(|slot| slot.borrow().clone().unwrap());
+            let init_state = HARNESS_INIT.with(|slot| slot.borrow().clone());
+            ctx.apply_rtlink_payload(init_state, None);
+            let ctx_eff = ctx.clone();
+            effect(move || {
+                let hz = ctx_eff.link_full.get()["connection"]["sampleHz"]
+                    .as_f64()
+                    .unwrap_or(0.0);
+                SAMPLE_HZ.with(|c| c.set(hz));
+            });
+
+            let spec = json!({
+                "kind": "field",
+                "control": "slider_number",
+                "label": "周期频率",
+                "valuePath": "$link/connection/sampleHz",
+                "unit": "Hz",
+                "min": 10,
+                "max": 10000,
+                "onChange": {
+                    "action": "invoke",
+                    "service": "rtlink",
+                    "method": "device.configure",
+                    "params": {
+                        "sampleHz": "$value"
+                    }
+                }
+            });
+            view()
+                .w(px(360.0))
+                .p_2()
+                .child(render_field_block(&ctx, &spec))
+        }
+
+        let flush = |core: &mut Core<ApproxTextEngine>, batches: &mut Vec<MountBatch>| {
+            let mut events = Vec::new();
+            for _ in 0..8 {
+                core.run_component_tasks();
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    if let Some(b) = core.commit() {
+                        batches.push(b);
+                    }
+                    break;
+                }
+                for ev in events.drain(..) {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                if let Some(b) = core.commit() {
+                    batches.push(b);
+                }
+            }
+        };
+
+        let find_test_id = |batches: &[MountBatch], target: &str| -> Option<NodeId> {
+            batches.iter().rev().find_map(|batch| {
+                batch.items.iter().rev().find_map(|item| match item {
+                    MountItem::ViewProps { id, props }
+                        if props.test_id.as_deref() == Some(target) =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                })
+            })
+        };
+
+        let find_parent = |batches: &[MountBatch], child: NodeId| -> Option<NodeId> {
+            batches.iter().rev().find_map(|batch| {
+                batch.items.iter().rev().find_map(|item| match item {
+                    MountItem::Insert {
+                        parent, child: c, ..
+                    } if *c == child => Some(*parent),
+                    _ => None,
+                })
+            })
+        };
+
+        let find_input = |batches: &[MountBatch]| -> Option<NodeId> {
+            batches.iter().rev().find_map(|batch| {
+                batch.items.iter().rev().find_map(|item| match item {
+                    MountItem::Input { id, .. } => Some(*id),
+                    _ => None,
+                })
+            })
+        };
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(400.0), px(160.0)));
+        core.set_task_runtime(rt.handle().clone());
+        core.mount_root(&Root::new::<SliderFieldHarness>(
+            SliderFieldHarnessProps::default,
+        ));
+        let mut batches = Vec::new();
+        if let Some(b) = core.commit() {
+            batches.push(b);
+        }
+        flush(&mut core, &mut batches);
+
+        let submit_value = |core: &mut Core<ApproxTextEngine>,
+                            batches: &mut Vec<MountBatch>,
+                            raw_txt: &str,
+                            expected_hz: f64,
+                            ts_base: f64| {
+            let drag_id = find_test_id(batches, "value-slider-drag").expect("slider drag");
+            let outer_id = find_parent(batches, drag_id).expect("slider outer");
+            for (phase, ts) in [
+                (TouchPhase::Start, ts_base),
+                (TouchPhase::End, ts_base + 5.0),
+            ] {
+                let pt = TouchPoint {
+                    id: 1,
+                    target: drag_id,
+                    path: vec![drag_id, outer_id, ROOT_ID],
+                    page: Point::new(px(80.0), px(40.0)),
+                    location: Point::new(px(80.0), px(40.0)),
+                    changed: true,
+                    pointer_type: PointerType::Mouse,
+                    pressure: if phase == TouchPhase::End { 0.0 } else { 0.5 },
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                    coalesced: Vec::new(),
+                    eraser: false,
+                    barrel: false,
+                };
+                core.component_event(
+                    ROOT_ID,
+                    EventKind::Touch,
+                    &EventPayload::Touch(Box::new(TouchEvent {
+                        phase,
+                        timestamp: ts,
+                        points: vec![pt],
+                        activated: None,
+                        modifiers: Default::default(),
+                    })),
+                );
+                if let Some(b) = core.commit() {
+                    batches.push(b);
+                }
+                flush(core, batches);
+            }
+
+            let input_id = find_input(batches).expect("slider input mounted");
+            core.component_event(
+                input_id,
+                EventKind::ChangeText,
+                &EventPayload::Text {
+                    text: raw_txt.to_owned(),
+                    count: 1,
+                },
+            );
+            if let Some(b) = core.commit() {
+                batches.push(b);
+            }
+            core.component_event(
+                input_id,
+                EventKind::SubmitEditing,
+                &EventPayload::Text {
+                    text: raw_txt.to_owned(),
+                    count: 1,
+                },
+            );
+            if let Some(b) = core.commit() {
+                batches.push(b);
+            }
+
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                flush(core, batches);
+                let cur = SAMPLE_HZ.with(|c| c.get());
+                if (cur - expected_hz).abs() < 1e-6 {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "sampleHz did not update to {expected_hz}, got {cur}"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+
+        assert_eq!(SAMPLE_HZ.with(|c| c.get()), 5000.0);
+        submit_value(&mut core, &mut batches, "1000", 1000.0, 10.0);
+        let queried_1 = orch.call("rtlink", "device.query", json!({})).unwrap();
+        assert_eq!(queried_1["connection"]["sampleHz"], 1000.0);
+
+        submit_value(&mut core, &mut batches, "2500", 2500.0, 50.0);
+        let queried_2 = orch.call("rtlink", "device.query", json!({})).unwrap();
+        assert_eq!(queried_2["connection"]["sampleHz"], 2500.0);
+
+        HARNESS_ORCH.with(|slot| *slot.borrow_mut() = None);
+        orch.shutdown();
     }
 }

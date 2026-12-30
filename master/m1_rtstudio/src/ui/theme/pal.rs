@@ -97,12 +97,17 @@ pub const SUCCESS_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xE6FAEA, 0x0F2B15);
 pub const SUCCESS_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x7BE392, 0x186628);
 
 pub const WARNING: AdaptiveColor = AdaptiveColor::rgb(0xE0AA00, 0xFFD400);
+pub const WARNING_BADGE: AdaptiveColor = AdaptiveColor::rgb(0xFFE000, 0xFFE000);
+pub const WARNING_BADGE_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xEBC800, 0xFFE000);
 pub const WARNING_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xFFF9D6, 0x2E2604);
 pub const WARNING_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xFFDA47, 0x8A7000);
 
 pub const DANGER: AdaptiveColor = AdaptiveColor::rgb(0xE61010, 0xFF2424);
 pub const DANGER_SOFT: AdaptiveColor = AdaptiveColor::rgb(0xFFECEC, 0x330E0E);
+pub const DANGER_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0xFFD6D6, 0x4A1414);
 pub const DANGER_BORDER: AdaptiveColor = AdaptiveColor::rgb(0xFF9E9E, 0x851818);
+
+pub const CARD_HOVER_BG: AdaptiveColor = AdaptiveColor::rgb(0xFCFFFC, 0x242830);
 
 pub const DROP_ZONE_BG: AdaptiveColor = AdaptiveColor::rgb(0xE6FAEA, 0x0F2B15);
 pub const DROP_ZONE_BORDER: AdaptiveColor = AdaptiveColor::rgb(0x00B424, 0x00DC30);

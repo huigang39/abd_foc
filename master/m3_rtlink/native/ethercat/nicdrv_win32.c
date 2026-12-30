@@ -279,7 +279,7 @@ ecx_wait_rx_event(ecx_portt *port, osal_timert *timer, int primary_empty, int se
     osal_getrelativetime(&now, NULL);
     remaining = ((int64)timer->stop_time.sec - now.tv_sec) * 1000000 +
                 (int64)timer->stop_time.usec - now.tv_usec;
-    if (remaining < 1200)
+    if (remaining < 1500)
         return;
     if (primary_empty) {
         HANDLE event = pcap_getevent(port->sockhandle);
@@ -312,8 +312,10 @@ static int ecx_waitinframe_red(ecx_portt *port, int idx, osal_timert *timer) {
         if ((wkc == EC_NOFRAME || wkc2 == EC_NOFRAME) && wkc != EC_OTHERFRAME &&
             wkc2 != EC_OTHERFRAME && !ethercat_capture_conflict()) {
             uint64_t elapsed = qpc_now_us() - wait_started_us;
-            if (elapsed < 90ull) {
+            if (elapsed < 600ull) {
                 qpc_spin_us(2);
+            } else if (elapsed < 1800ull) {
+                qpc_spin_us(6);
             } else {
                 ecx_wait_rx_event(port,
                                   timer,

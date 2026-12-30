@@ -24,9 +24,9 @@ pub struct GlobalPrefs {
     #[serde(default)]
     pub realtime_mode: Option<String>,
     #[serde(default)]
-    pub jlink_probe: Option<String>,
+    pub debugger_probe: Option<String>,
     #[serde(default)]
-    pub jlink_mode: Option<String>,
+    pub debugger_mode: Option<String>,
     #[serde(default)]
     pub flash_overwrite_parameters: Option<bool>,
     #[serde(default)]
@@ -34,21 +34,35 @@ pub struct GlobalPrefs {
     #[serde(default)]
     pub flash_clear_logs: Option<bool>,
     #[serde(default)]
-    pub ethercat_nic: Option<String>,
+    pub ethernet_protocol: Option<String>,
     #[serde(default)]
-    pub ethercat_slave: Option<u16>,
+    pub ethernet_nic: Option<String>,
     #[serde(default)]
-    pub ethercat_pdo_profile: Option<String>,
+    pub ethernet_slave: Option<u16>,
     #[serde(default)]
-    pub canfd_adapter: Option<String>,
+    pub ethernet_pdo_profile: Option<String>,
     #[serde(default)]
-    pub canfd_node_id: Option<u8>,
+    pub ethernet_host: Option<String>,
     #[serde(default)]
-    pub canfd_nominal_bps: Option<u32>,
+    pub fsa_v3_ota_version: Option<String>,
     #[serde(default)]
-    pub canfd_data_bps: Option<u32>,
+    pub fsa_v2_comm_ota_version: Option<String>,
     #[serde(default)]
-    pub canfd_termination: Option<bool>,
+    pub fsa_v2_driver_ota_version: Option<String>,
+    #[serde(default)]
+    pub fsa_ota_file: Option<String>,
+    #[serde(default)]
+    pub can_protocol: Option<String>,
+    #[serde(default)]
+    pub can_adapter: Option<String>,
+    #[serde(default)]
+    pub can_node_id: Option<u8>,
+    #[serde(default)]
+    pub can_nominal_bps: Option<u32>,
+    #[serde(default)]
+    pub can_data_bps: Option<u32>,
+    #[serde(default)]
+    pub can_termination: Option<bool>,
     #[serde(default)]
     pub serial_settings: Option<external_device::ExternalDeviceSettings>,
     #[serde(default)]
@@ -139,9 +153,12 @@ impl WaveChannelPrefs {
         }
     }
 
-    fn apply_to(&self, ch: &mut ParametricWaveChannel) {
+    fn apply_to(&self, ch: &mut ParametricWaveChannel, is_feedforward: bool) {
+        let was_none = self.shape.trim().eq_ignore_ascii_case("none");
         ch.shape = ParametricWaveChannel::normalize_shape(&self.shape).to_owned();
-        if self.amplitude.is_finite() {
+        if was_none && is_feedforward {
+            ch.amplitude = 0.0;
+        } else if self.amplitude.is_finite() {
             ch.amplitude = self.amplitude.max(0.0);
         }
         if self.offset.is_finite() {
@@ -201,13 +218,13 @@ pub struct ProjectPrefs {
     #[serde(default)]
     pub transport: Option<String>,
     #[serde(default)]
-    pub jlink_device: Option<String>,
+    pub debugger_device: Option<String>,
     #[serde(default)]
-    pub jlink_interface: Option<String>,
+    pub debugger_interface: Option<String>,
     #[serde(default)]
-    pub jlink_mode: Option<String>,
+    pub debugger_mode: Option<String>,
     #[serde(default)]
-    pub jlink_speed_khz: Option<u32>,
+    pub debugger_speed_khz: Option<u32>,
     #[serde(default)]
     pub sample_hz: Option<f64>,
     #[serde(default)]
@@ -217,7 +234,11 @@ pub struct ProjectPrefs {
     #[serde(default)]
     pub sound_amplitude_a: Option<f64>,
     #[serde(default)]
+    pub command_shaft: Option<motion::CommandShaft>,
+    #[serde(default)]
     pub waveforms: Option<WaveformsPrefs>,
+    #[serde(default)]
+    pub trajectory: Option<motion::trajectory::TrajectoryPrefs>,
     #[serde(default)]
     pub gravity: Option<GravityPrefs>,
     #[serde(default)]
@@ -318,7 +339,7 @@ fn normalize_interface(raw: &str) -> &'static str {
 fn transport_allowed_for_profile(transport: &str, _prof: &DeviceProfile) -> bool {
     matches!(
         transport,
-        "jlink" | "ethercat" | "canfd" | "serial" | "virtual"
+        "debugger" | "ethernet" | "can" | "serial" | "virtual"
     )
 }
 
@@ -366,17 +387,18 @@ impl RtlinkDaemonState {
         }
         if !self.connected
             && let Some(t) = g.transport.as_deref()
-            && matches!(t, "jlink" | "ethercat" | "canfd" | "serial" | "virtual")
+            && matches!(t, "debugger" | "ethernet" | "can" | "serial" | "virtual")
         {
             self.transport = t.to_owned();
             self.transport_user_set = true;
         }
-        if let Some(p) = g.jlink_probe.as_deref()
+        if let Some(p) = g.debugger_probe.as_deref()
             && !p.trim().is_empty()
         {
             self.jlink_probe = p.trim().to_owned();
+            self.jlink_probe_user_set = self.jlink_probe != "auto";
         }
-        if let Some(m) = g.jlink_mode.as_deref() {
+        if let Some(m) = g.debugger_mode.as_deref() {
             self.jlink_mode = normalize_jlink_mode(m).to_owned();
         }
         if let Some(v) = g.flash_overwrite_parameters {
@@ -388,18 +410,24 @@ impl RtlinkDaemonState {
         if let Some(v) = g.flash_clear_logs {
             self.flash_clear_logs = v;
         }
-        if let Some(nic) = g.ethercat_nic.as_deref()
+        if let Some(proto) = g.ethernet_protocol.as_deref() {
+            self.ethernet_protocol = crate::transport::ethernet::EthernetProtocol::parse(proto)
+                .as_str()
+                .to_owned();
+        }
+        if let Some(nic) = g.ethernet_nic.as_deref()
             && !nic.trim().is_empty()
         {
             self.ethercat_nic = nic.to_owned();
         }
-        if let Some(slv) = g.ethercat_slave
+        if let Some(slv) = g.ethernet_slave
             && (1..=255).contains(&slv)
         {
             self.ethercat_slave = slv;
         }
-        if let Some(pdo) = g.ethercat_pdo_profile.as_deref() {
+        if let Some(pdo) = g.ethernet_pdo_profile.as_deref() {
             self.ethercat_pdo_profile = match pdo.trim().to_ascii_lowercase().as_str() {
+                "standard" => "standard",
                 "compact" => "compact",
                 "full" => "full",
                 "slave" => "slave",
@@ -407,21 +435,53 @@ impl RtlinkDaemonState {
             }
             .to_owned();
         }
-        if let Some(adp) = g.canfd_adapter.as_deref()
+        if let Some(host) = g.ethernet_host.as_deref()
+            && !host.trim().is_empty()
+        {
+            self.ethernet_host = host.trim().to_owned();
+        }
+        if let Some(v) = g.fsa_v3_ota_version.as_deref() {
+            self.fsa_v3_ota_version = v.trim().to_owned();
+        }
+        if let Some(v) = g.fsa_v2_comm_ota_version.as_deref() {
+            self.fsa_v2_comm_ota_version = v.trim().to_owned();
+        }
+        if let Some(v) = g.fsa_v2_driver_ota_version.as_deref() {
+            self.fsa_v2_driver_ota_version = v.trim().to_owned();
+        }
+        if let Some(v) = g.fsa_ota_file.as_deref() {
+            self.fsa_ota_file = v.trim().to_owned();
+        }
+        if let Some(proto) = g.can_protocol.as_deref() {
+            self.can_protocol = crate::transport::canfd::CanProtocol::parse(proto)
+                .as_str()
+                .to_owned();
+        }
+        if let Some(adp) = g.can_adapter.as_deref()
             && !adp.trim().is_empty()
         {
             self.canfd_adapter = adp.to_owned();
         }
-        if let Some(nid) = g.canfd_node_id {
-            self.canfd_node_id = nid.clamp(1, 31);
+        if let Some(nid) = g.can_node_id {
+            let max_nid = if self.can_protocol == "canopen" {
+                127
+            } else {
+                31
+            };
+            self.canfd_node_id = nid.clamp(1, max_nid);
         }
-        if let Some(nom) = g.canfd_nominal_bps {
-            self.canfd_nominal_bps = nom.clamp(250_000, 1_000_000);
+        if let Some(nom) = g.can_nominal_bps {
+            let min_nom = if self.can_protocol == "canopen" {
+                10_000
+            } else {
+                250_000
+            };
+            self.canfd_nominal_bps = nom.clamp(min_nom, 1_000_000);
         }
-        if let Some(dat) = g.canfd_data_bps {
+        if let Some(dat) = g.can_data_bps {
             self.canfd_data_bps = dat.clamp(1_000_000, 8_000_000);
         }
-        if let Some(term) = g.canfd_termination {
+        if let Some(term) = g.can_termination {
             self.canfd_termination = term;
         }
         if let Some(serial) = &g.serial_settings {
@@ -582,25 +642,43 @@ impl RtlinkDaemonState {
             self.wave_vel_ff = ParametricWaveChannel::default();
             self.wave_trq_ff = ParametricWaveChannel::default();
             self.waveform_running = false;
+            self.command_shaft = motion::CommandShaft::Output;
+            self.manual_ramp.reset();
+            self.trajectory = motion::trajectory::TrajectoryRuntime::default();
             self.gravity = rt_shared::gravity::GravityRuntime::default();
             self.sysid = rt_shared::sysid::SysIdRuntime::new();
             self.midi.amplitude_a = 1.0;
         }
 
         let global = self.prefs.global.clone();
-        if let Some(m) = global.jlink_mode.as_deref() {
+        if let Some(m) = global.debugger_mode.as_deref() {
             self.jlink_mode = normalize_jlink_mode(m).to_owned();
         }
-        if let Some(nid) = global.canfd_node_id {
-            self.canfd_node_id = nid.clamp(1, 31);
+        if let Some(proto) = global.can_protocol.as_deref() {
+            self.can_protocol = crate::transport::canfd::CanProtocol::parse(proto)
+                .as_str()
+                .to_owned();
         }
-        if let Some(nom) = global.canfd_nominal_bps {
-            self.canfd_nominal_bps = nom.clamp(250_000, 1_000_000);
+        if let Some(nid) = global.can_node_id {
+            let max_nid = if self.can_protocol == "canopen" {
+                127
+            } else {
+                31
+            };
+            self.canfd_node_id = nid.clamp(1, max_nid);
         }
-        if let Some(dat) = global.canfd_data_bps {
+        if let Some(nom) = global.can_nominal_bps {
+            let min_nom = if self.can_protocol == "canopen" {
+                10_000
+            } else {
+                250_000
+            };
+            self.canfd_nominal_bps = nom.clamp(min_nom, 1_000_000);
+        }
+        if let Some(dat) = global.can_data_bps {
             self.canfd_data_bps = dat.clamp(1_000_000, 8_000_000);
         }
-        if let Some(term) = global.canfd_termination {
+        if let Some(term) = global.can_termination {
             self.canfd_termination = term;
         }
         if !self.connected
@@ -632,18 +710,18 @@ impl RtlinkDaemonState {
                 self.external_diagnostic_profile = None;
             }
         }
-        if let Some(dev) = proj.jlink_device.as_deref()
+        if let Some(dev) = proj.debugger_device.as_deref()
             && !dev.trim().is_empty()
         {
             self.jlink_device = dev.to_owned();
         }
-        if let Some(iface) = proj.jlink_interface.as_deref() {
+        if let Some(iface) = proj.debugger_interface.as_deref() {
             self.jlink_interface = normalize_interface(iface).to_owned();
         }
-        if let Some(mode) = proj.jlink_mode.as_deref() {
+        if let Some(mode) = proj.debugger_mode.as_deref() {
             self.jlink_mode = normalize_jlink_mode(mode).to_owned();
         }
-        if let Some(spd) = proj.jlink_speed_khz {
+        if let Some(spd) = proj.debugger_speed_khz {
             self.jlink_speed_khz = spd.clamp(100, 50_000);
             self.jlink_speed_user_set = true;
         }
@@ -668,17 +746,24 @@ impl RtlinkDaemonState {
             self.midi.amplitude_a = amp.clamp(0.05, max_a);
             self.midi.settings_dirty = true;
         }
+        if let Some(shaft) = proj.command_shaft {
+            self.command_shaft = shaft;
+        }
         if let Some(waves) = &proj.waveforms {
             if let Some(ch) = &waves.target {
-                ch.apply_to(&mut self.wave_target);
+                ch.apply_to(&mut self.wave_target, false);
             }
             if let Some(ch) = &waves.velocity_ff {
-                ch.apply_to(&mut self.wave_vel_ff);
+                ch.apply_to(&mut self.wave_vel_ff, true);
             }
             if let Some(ch) = &waves.torque_ff {
-                ch.apply_to(&mut self.wave_trq_ff);
+                ch.apply_to(&mut self.wave_trq_ff, true);
             }
             self.waveform_running = false;
+        }
+        if let Some(traj) = &proj.trajectory {
+            let mode_spec = self.current_trajectory_mode_spec();
+            self.trajectory.apply_prefs(traj, mode_spec);
         }
         if let Some(grav) = &proj.gravity {
             if let Some(m) = grav.id_mode.as_deref().and_then(GravityIdMode::parse) {
@@ -738,10 +823,10 @@ impl RtlinkDaemonState {
         if params.get("realtimeMode").is_some() {
             self.prefs.global.realtime_mode = Some(self.realtime_mode.as_str().to_owned());
         }
-        if params.get("jlinkProbe").is_some() {
-            self.prefs.global.jlink_probe = Some(self.jlink_probe.clone());
+        if params.get("debuggerProbe").is_some() {
+            self.prefs.global.debugger_probe = Some(self.jlink_probe.clone());
         }
-        if params.get("jlinkDevice").is_some()
+        if params.get("debuggerDevice").is_some()
             && !self.jlink_device.trim().is_empty()
             && let Some(key) = &proj_key
         {
@@ -749,35 +834,35 @@ impl RtlinkDaemonState {
                 .projects
                 .entry(key.clone())
                 .or_default()
-                .jlink_device = Some(self.jlink_device.clone());
+                .debugger_device = Some(self.jlink_device.clone());
         }
-        if params.get("jlinkInterface").is_some()
+        if params.get("debuggerInterface").is_some()
             && let Some(key) = &proj_key
         {
             self.prefs
                 .projects
                 .entry(key.clone())
                 .or_default()
-                .jlink_interface = Some(self.jlink_interface.clone());
+                .debugger_interface = Some(self.jlink_interface.clone());
         }
-        if params.get("jlinkMode").is_some() {
-            self.prefs.global.jlink_mode = Some(self.jlink_mode.clone());
+        if params.get("debuggerMode").is_some() {
+            self.prefs.global.debugger_mode = Some(self.jlink_mode.clone());
             if let Some(key) = &proj_key {
                 self.prefs
                     .projects
                     .entry(key.clone())
                     .or_default()
-                    .jlink_mode = Some(self.jlink_mode.clone());
+                    .debugger_mode = Some(self.jlink_mode.clone());
             }
         }
-        if params.get("jlinkSpeedKhz").is_some()
+        if params.get("debuggerSpeedKhz").is_some()
             && let Some(key) = &proj_key
         {
             self.prefs
                 .projects
                 .entry(key.clone())
                 .or_default()
-                .jlink_speed_khz = Some(self.jlink_speed_khz);
+                .debugger_speed_khz = Some(self.jlink_speed_khz);
         }
         if params.get("sampleHz").is_some()
             && let Some(key) = &proj_key
@@ -812,29 +897,52 @@ impl RtlinkDaemonState {
             self.prefs.global.flash_clear_calibration = Some(self.flash_clear_calibration);
             self.prefs.global.flash_clear_logs = Some(self.flash_clear_logs);
         }
-        if params.get("ethercatNic").is_some() {
-            self.prefs.global.ethercat_nic = Some(self.ethercat_nic.clone());
+        if params.get("ethernetProtocol").is_some() {
+            self.prefs.global.ethernet_protocol = Some(self.ethernet_protocol.clone());
         }
-        if params.get("ethercatSlave").is_some() {
-            self.prefs.global.ethercat_slave = Some(self.ethercat_slave);
+        if params.get("ethernetNic").is_some() {
+            self.prefs.global.ethernet_nic = Some(self.ethercat_nic.clone());
         }
-        if params.get("ethercatPdoProfile").is_some() {
-            self.prefs.global.ethercat_pdo_profile = Some(self.ethercat_pdo_profile.clone());
+        if params.get("ethernetSlave").is_some() {
+            self.prefs.global.ethernet_slave = Some(self.ethercat_slave);
         }
-        if params.get("canfdAdapter").is_some() {
-            self.prefs.global.canfd_adapter = Some(self.canfd_adapter.clone());
+        if params.get("ethernetPdoProfile").is_some() {
+            self.prefs.global.ethernet_pdo_profile = Some(self.ethercat_pdo_profile.clone());
         }
-        if params.get("canfdNodeId").is_some() {
-            self.prefs.global.canfd_node_id = Some(self.canfd_node_id);
+        if params.get("ethernetHost").is_some() {
+            self.prefs.global.ethernet_host =
+                (!self.ethernet_host.trim().is_empty()).then(|| self.ethernet_host.clone());
         }
-        if params.get("canfdNominalBitrate").is_some() {
-            self.prefs.global.canfd_nominal_bps = Some(self.canfd_nominal_bps);
+        if params.get("fsaV3OtaVersion").is_some() {
+            self.prefs.global.fsa_v3_ota_version = Some(self.fsa_v3_ota_version.clone());
         }
-        if params.get("canfdDataBitrate").is_some() {
-            self.prefs.global.canfd_data_bps = Some(self.canfd_data_bps);
+        if params.get("fsaV2CommOtaVersion").is_some() {
+            self.prefs.global.fsa_v2_comm_ota_version = Some(self.fsa_v2_comm_ota_version.clone());
         }
-        if params.get("canfdTermination").is_some() {
-            self.prefs.global.canfd_termination = Some(self.canfd_termination);
+        if params.get("fsaV2DriverOtaVersion").is_some() {
+            self.prefs.global.fsa_v2_driver_ota_version =
+                Some(self.fsa_v2_driver_ota_version.clone());
+        }
+        if params.get("fsaOtaFile").is_some() {
+            self.prefs.global.fsa_ota_file = Some(self.fsa_ota_file.clone());
+        }
+        if params.get("canProtocol").is_some() {
+            self.prefs.global.can_protocol = Some(self.can_protocol.clone());
+        }
+        if params.get("canAdapter").is_some() {
+            self.prefs.global.can_adapter = Some(self.canfd_adapter.clone());
+        }
+        if params.get("canNodeId").is_some() {
+            self.prefs.global.can_node_id = Some(self.canfd_node_id);
+        }
+        if params.get("canNominalBitrate").is_some() {
+            self.prefs.global.can_nominal_bps = Some(self.canfd_nominal_bps);
+        }
+        if params.get("canDataBitrate").is_some() {
+            self.prefs.global.can_data_bps = Some(self.canfd_data_bps);
+        }
+        if params.get("canTermination").is_some() {
+            self.prefs.global.can_termination = Some(self.canfd_termination);
         }
         if [
             "serialDevice",
@@ -928,6 +1036,24 @@ impl RtlinkDaemonState {
         self.save_prefs(throttled);
     }
 
+    pub(super) fn record_command_shaft_prefs(&mut self) {
+        if self.prefs_path.is_none() {
+            return;
+        }
+        let Some(key) = self.current_project_prefs_key() else {
+            return;
+        };
+        let entry = self.prefs.projects.entry(key).or_default();
+        entry.command_shaft = Some(self.command_shaft);
+        entry.waveforms = Some(WaveformsPrefs {
+            target: Some(WaveChannelPrefs::from_channel(&self.wave_target)),
+            velocity_ff: Some(WaveChannelPrefs::from_channel(&self.wave_vel_ff)),
+            torque_ff: Some(WaveChannelPrefs::from_channel(&self.wave_trq_ff)),
+        });
+        entry.trajectory = Some(self.trajectory.to_prefs());
+        self.save_prefs(false);
+    }
+
     pub(super) fn record_waveform_prefs(&mut self) {
         if self.prefs_path.is_none() {
             return;
@@ -935,11 +1061,26 @@ impl RtlinkDaemonState {
         let Some(key) = self.current_project_prefs_key() else {
             return;
         };
-        self.prefs.projects.entry(key).or_default().waveforms = Some(WaveformsPrefs {
+        let entry = self.prefs.projects.entry(key).or_default();
+        entry.command_shaft = Some(self.command_shaft);
+        entry.waveforms = Some(WaveformsPrefs {
             target: Some(WaveChannelPrefs::from_channel(&self.wave_target)),
             velocity_ff: Some(WaveChannelPrefs::from_channel(&self.wave_vel_ff)),
             torque_ff: Some(WaveChannelPrefs::from_channel(&self.wave_trq_ff)),
         });
+        self.save_prefs(false);
+    }
+
+    pub(super) fn record_trajectory_prefs(&mut self) {
+        if self.prefs_path.is_none() {
+            return;
+        }
+        let Some(key) = self.current_project_prefs_key() else {
+            return;
+        };
+        let entry = self.prefs.projects.entry(key).or_default();
+        entry.command_shaft = Some(self.command_shaft);
+        entry.trajectory = Some(self.trajectory.to_prefs());
         self.save_prefs(false);
     }
 

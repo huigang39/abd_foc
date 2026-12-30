@@ -167,14 +167,30 @@ fn gain_text(value: f64) -> String {
     (value as f32).to_string()
 }
 
-fn parse_gain(raw: &str, min: Option<f64>, max: Option<f64>) -> Option<f64> {
-    let value = raw.trim().parse::<f64>().ok()?;
+fn parse_gain_checked(
+    raw: &str,
+    min: Option<f64>,
+    max: Option<f64>,
+) -> Result<f64, (&'static str, String)> {
+    let Some(value) = eval_math_expr(raw) else {
+        return Err(explain_raw_number_error(raw));
+    };
     let device_value = value as f32;
-    (device_value.is_finite()
-        && (value == 0.0 || device_value != 0.0)
-        && min.is_none_or(|lo| value >= lo)
-        && max.is_none_or(|hi| value <= hi))
-    .then_some(value)
+    if !device_value.is_finite() || (value != 0.0 && device_value == 0.0) {
+        return Err(("输入值超出范围", "数值超出单精度浮点数可表示范围".into()));
+    }
+    if min.is_some_and(|lo| value < lo) || max.is_some_and(|hi| value > hi) {
+        return Err((
+            "输入值超出范围",
+            format!("有效范围为 {}", format_range_bounds(min, false, max)),
+        ));
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+fn parse_gain(raw: &str, min: Option<f64>, max: Option<f64>) -> Option<f64> {
+    parse_gain_checked(raw, min, max).ok()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -192,6 +208,7 @@ fn slider_impl(
     commit_on_release: bool,
     on_change: impl Fn(f64) + Clone + 'static,
 ) -> AnyElement {
+    let toast_ctx = use_context::<crate::ui::state::StudioCtx>();
     let editing = signal(false);
     let dragging = signal(false);
     let locked_span = signal(None::<f64>);
@@ -199,6 +216,26 @@ fn slider_impl(
     let box_w = signal(60.0_f32);
     let edit_scale = signal(1.0_f64);
     let edit_unit_disp = signal(String::new());
+    let custom_unit = signal(None::<(String, f64)>);
+    let prev_base_unit = Rc::new(RefCell::new(unit_sig.get_untracked()));
+    {
+        let prev_base_unit = Rc::clone(&prev_base_unit);
+        effect(move || {
+            let next_u = unit_sig.get();
+            let mut prev = prev_base_unit.borrow_mut();
+            if *prev != next_u {
+                *prev = next_u;
+                custom_unit.set(None);
+            }
+        });
+    }
+    let active_unit_scale = computed(move || {
+        if let Some((u, sc)) = custom_unit.get() {
+            (u, sc)
+        } else {
+            (normalize_unit_label(&unit_sig.get()), 1.0)
+        }
+    });
     let draft = signal(String::new());
     let initial_draft = Rc::new(RefCell::new(String::new()));
     let drag_state = Rc::new(RefCell::new(ValueSliderDragState::default()));
@@ -228,15 +265,18 @@ fn slider_impl(
         }
         if !raw_gain && v.abs() < 1e-12 { 0.0 } else { v }
     };
-    let parse_edit = move |s: &str| {
-        if raw_gain {
-            parse_gain(s, min_bound, max_bound)
-        } else {
-            parse_si_input(s, edit_scale.get_untracked(), &unit_sig.get_untracked())
-                .filter(|v| v.is_finite())
-                .map(clamp_slider_val)
-        }
-    };
+    let parse_edit =
+        move |s: &str| -> Result<(f64, Option<(String, f64)>), (&'static str, String)> {
+            if raw_gain {
+                parse_gain_checked(s, min_bound, max_bound).map(|v| (v, None))
+            } else {
+                let cur_u = unit_sig.get_untracked();
+                parse_unit_expr(s, edit_scale.get_untracked(), &cur_u)
+                    .filter(|p| p.canonical_value.is_finite())
+                    .map(|p| (clamp_slider_val(p.canonical_value), p.explicit_unit))
+                    .ok_or_else(|| explain_unit_input_error(s, &cur_u))
+            }
+        };
 
     let cb_drag = on_change.clone();
     let cb_commit = on_change;
@@ -251,9 +291,22 @@ fn slider_impl(
             if raw.trim() == initial_draft.borrow().trim() {
                 return;
             }
-            if let Some(parsed) = parse_edit(raw) {
-                val_sig.set(parsed);
-                cb_commit(parsed);
+            match parse_edit(raw) {
+                Ok((parsed, explicit_unit)) => {
+                    if let Some(ref ctx) = toast_ctx {
+                        ctx.clear_input_warning();
+                    }
+                    if let Some(unit_override) = explicit_unit {
+                        custom_unit.set(Some(unit_override));
+                    }
+                    val_sig.set(parsed);
+                    cb_commit(parsed);
+                }
+                Err((title, detail)) => {
+                    if let Some(ref ctx) = toast_ctx {
+                        ctx.notify_input_warning(title, detail);
+                    }
+                }
             }
         }
     };
@@ -466,15 +519,24 @@ fn slider_impl(
                             .unwrap_or_else(|| base_span_sig.get_untracked().max(1e-6));
                         st.visual_span = (st.raw_val - lo).max(min_sp);
                     }
+                    let (_, cur_sc) = active_unit_scale.get_untracked();
+                    let eff_sc = if !raw_gain && cur_sc.is_finite() && cur_sc.abs() > 1e-30 {
+                        cur_sc
+                    } else {
+                        1.0
+                    };
+                    let disp_span = (st.visual_span / eff_sc).abs().max(1e-9);
                     let decimals = if raw_gain {
                         6.0
-                    } else if st.visual_span >= 500.0 {
+                    } else if disp_span >= 500.0 {
                         0.0
                     } else {
-                        (4.0 - st.visual_span.log10().floor()).clamp(1.0, 4.0)
+                        (4.0 - disp_span.log10().floor()).clamp(1.0, 4.0)
                     };
                     let factor = 10.0_f64.powf(decimals);
-                    let next = clamp_slider_val((st.raw_val * factor).round() / factor);
+                    let next = clamp_slider_val(
+                        ((st.raw_val / eff_sc) * factor).round() / factor * eff_sc,
+                    );
                     let visual_span = st.visual_span;
                     drop(st);
                     if fixed_bounds.is_none() {
@@ -510,22 +572,13 @@ fn slider_impl(
                     locked_span.set(None);
                     if st.active && !st.moved {
                         let cur_v = val_sig.get_untracked();
-                        let cur_u = unit_sig.get_untracked();
-                        let use_si =
-                            (cur_v.abs() >= 1000.0 && !cur_u.starts_with('K') && cur_u != "s")
-                                || (cur_v != 0.0 && cur_v.abs() <= 0.001);
                         let init_txt = if raw_gain {
                             gain_text(cur_v)
-                        } else if use_si {
-                            let (txt, disp_u, sc) = format_si_scaled(Some(cur_v), &cur_u);
+                        } else {
+                            let (disp_u, sc) = active_unit_scale.get_untracked();
                             edit_unit_disp.set(disp_u);
                             edit_scale.set(sc);
-                            txt
-                        } else {
-                            let (txt, _, _) = format_si_scaled(Some(cur_v), "%");
-                            edit_unit_disp.set(cur_u);
-                            edit_scale.set(1.0);
-                            txt
+                            format_in_unit(Some(cur_v), sc)
                         };
                         *initial_draft_rel.borrow_mut() = init_txt.clone();
                         draft.set(init_txt);
@@ -558,13 +611,19 @@ fn slider_impl(
                             }
                         });
                         let value = clamp_slider_val(val_sig.get());
+                        let (disp_u, sc) = active_unit_scale.get();
+                        let eff_sc = if !raw_gain && sc.is_finite() && sc.abs() > 1e-30 {
+                            sc
+                        } else {
+                            1.0
+                        };
                         paint_value_slider_canvas(
                             box_w.get(),
                             h_px,
-                            value,
-                            sp,
-                            vis_bounds,
-                            &unit_sig.get(),
+                            value / eff_sc,
+                            sp / eff_sc,
+                            vis_bounds.map(|(lo, hi)| (lo / eff_sc, hi / eff_sc)),
+                            &disp_u,
                             dragging.get(),
                             hovered.get(),
                             dark(),
@@ -630,12 +689,33 @@ mod tests {
 
     #[test]
     fn gain_input_rejects_out_of_range_and_unrepresentable_values() {
-        for input in ["", "-1", "1000.1", "NaN", "inf", "1e-80", "1m", "2k"] {
+        for input in [
+            "", "-1", "1000.1", "NaN", "inf", "1e-80", "1m", "2k", ",100", "100,",
+        ] {
             assert_eq!(parse_gain(input, Some(0.0), Some(1000.0)), None);
         }
         assert_eq!(
             parse_gain(" 1.25e-4 ", Some(0.0), Some(1.0)),
             Some(0.000125)
+        );
+        assert_eq!(parse_gain("1,000", Some(0.0), Some(1000.0)), Some(1000.0));
+        assert_eq!(
+            parse_gain_checked("1,000,", Some(0.0), Some(1000.0))
+                .unwrap_err()
+                .0,
+            "输入格式无效"
+        );
+        assert_eq!(
+            parse_gain_checked("1000.1", Some(0.0), Some(1000.0))
+                .unwrap_err()
+                .0,
+            "输入值超出范围"
+        );
+        assert_eq!(
+            parse_gain_checked("1e-80", Some(0.0), Some(1000.0))
+                .unwrap_err()
+                .0,
+            "输入值超出范围"
         );
     }
 

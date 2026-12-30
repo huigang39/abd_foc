@@ -145,7 +145,7 @@ impl SessionIdentity {
         };
         Self {
             key,
-            transport: "jlink".into(),
+            transport: "debugger".into(),
             probe,
             device,
             source_label,
@@ -156,7 +156,7 @@ impl SessionIdentity {
         let safe_nic = sanitize_nic_token(interface);
         Self {
             key: format!("ethercat-{safe_nic}-{slave}"),
-            transport: "ethercat".into(),
+            transport: "ethernet".into(),
             probe: None,
             device: format!("slave#{slave}"),
             source_label: format!("ethercat:{interface}#slave{slave}@{cycle_us}us"),
@@ -172,7 +172,7 @@ fn sanitize_nic_token(interface: &str) -> String {
 }
 
 fn ethercat_bus_prefix(identity: &SessionIdentity, extras: &SessionExtras) -> Option<String> {
-    if identity.transport != "ethercat" {
+    if identity.transport != "ethernet" {
         return None;
     }
     if let Some(nic) = extras.interface.as_deref().filter(|s| !s.is_empty()) {
@@ -567,7 +567,7 @@ pub fn list_active_sessions() -> Vec<ActiveSessionInfo> {
 pub fn find_jlink_session(probe: Option<u32>) -> Result<Option<ActiveSessionInfo>, String> {
     let jlink_sessions: Vec<_> = list_active_sessions()
         .into_iter()
-        .filter(|s| s.identity.transport == "jlink")
+        .filter(|s| s.identity.transport == "debugger")
         .collect();
     if let Some(serial) = probe {
         return Ok(jlink_sessions
@@ -657,7 +657,7 @@ pub fn find_ethercat_session(interface: &str, slave: u16) -> Option<ActiveSessio
     let prefix = format!("ethercat-{}-", sanitize_nic_token(interface));
     list_active_sessions().into_iter().find(|s| {
         s.identity.key == target.key
-            || (s.identity.transport == "ethercat"
+            || (s.identity.transport == "ethernet"
                 && (s.extras.interface.as_deref() == Some(interface)
                     || s.identity.key.starts_with(&prefix)))
     })
@@ -668,7 +668,7 @@ pub fn find_ethercat_session_any(
 ) -> Result<Option<ActiveSessionInfo>, String> {
     let ecat_sessions: Vec<_> = list_active_sessions()
         .into_iter()
-        .filter(|s| s.identity.transport == "ethercat")
+        .filter(|s| s.identity.transport == "ethernet")
         .collect();
     if let Some(nic) = interface.map(str::trim).filter(|s| !s.is_empty()) {
         let prefix = format!("ethercat-{}-", sanitize_nic_token(nic));
@@ -691,8 +691,8 @@ pub fn find_ethercat_session_any(
 pub fn require_ethercat_session(interface: Option<&str>) -> Result<ActiveSessionInfo, String> {
     find_ethercat_session_any(interface)?.ok_or_else(|| {
         crate::transport::tr(
-            "No active EtherCAT session. Run `rtlink connect --transport ethercat --interface <nic>` or pass `--interface <nic>`",
-            "当前没有已连接的 EtherCAT 共享会话, 请先执行 `rtlink connect --transport ethercat --interface <网卡名>` 或传入 `--interface <网卡名>`",
+            "No active EtherCAT session. Run `rtlink connect --transport ethernet --interface <nic>` or pass `--interface <nic>`",
+            "当前没有已连接的以太网 EtherCAT 共享会话, 请先执行 `rtlink connect --transport ethernet --interface <网卡名>` 或传入 `--interface <网卡名>`",
         )
         .to_owned()
     })
@@ -705,8 +705,8 @@ pub fn ensure_exclusive_access(identity: &SessionIdentity) -> Result<(), String>
             && target_ecat_prefix == ethercat_bus_prefix(&active.identity, &active.extras);
         let same = active.identity.key == identity.key
             || same_ecat
-            || (identity.transport == "jlink"
-                && active.identity.transport == "jlink"
+            || (identity.transport == "debugger"
+                && active.identity.transport == "debugger"
                 && (identity.probe.is_none()
                     || active.identity.probe.is_none()
                     || identity.probe == active.identity.probe));

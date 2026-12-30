@@ -299,6 +299,20 @@ fn flash_plan(
         }
     }
     let mut rows = Vec::new();
+    let mut core_selections = Vec::new();
+    if !layered {
+        for core in &deployment.cores {
+            if deployment.is_core_managed(&core.id) && memory["firmware"][&core.id].is_object() {
+                let ids = selected(&memory["firmware"][&core.id]);
+                if resolved.is_none() {
+                    for &id in &ids {
+                        sectors[id].claim(Owner::Core(&core.id));
+                    }
+                }
+                core_selections.push((core.id.as_str(), ids));
+            }
+        }
+    }
     let mut selections = Vec::new();
     for (index, &(key, _, _, firmware)) in REGIONS.iter().enumerate() {
         if firmware && !layered {
@@ -310,6 +324,48 @@ fn flash_plan(
             sectors[id].claim(Owner::Placement(index));
         }
         selections.push((index, ids));
+    }
+    for (core_id, ids) in core_selections {
+        let count = configuration::items(&memory["firmware"][core_id]["sectorIds"]).len();
+        let first = ids.first().map(|&i| &sectors[i]);
+        let last = ids.last().map(|&i| &sectors[i]);
+        let bytes: u64 = ids
+            .iter()
+            .map(|&i| sectors[i].end - sectors[i].address)
+            .sum();
+        let kib = bytes as f64 / 1024.0;
+        let title = if deployment.cores.len() == 1 {
+            "应用固件".to_owned()
+        } else {
+            format!("{} 固件", core_id.to_uppercase())
+        };
+        let usage_text = if count == 0 {
+            "未分配".to_owned()
+        } else if count != ids.len() {
+            "扇区无效".to_owned()
+        } else if ids
+            .iter()
+            .any(|&i| sectors[i].owner == Some(Owner::Conflict))
+        {
+            "分区重叠".to_owned()
+        } else if let Some(used) = used_kib(usage.as_ref(), core_id, bytes) {
+            format!("{used:.1} KiB ({:.1}%)", used / kib * 100.0)
+        } else if manifest["status"] != "built" || manifest["firmwareReady"] != true {
+            "待编译".to_owned()
+        } else if changed {
+            "分区已变更".to_owned()
+        } else {
+            "用量未知".to_owned()
+        };
+        rows.push(json!({
+            "region": core_id, "title": title,
+            "addressText": first.map(|sector|format!("0x{:08X}",sector.address)).unwrap_or_else(||"—".into()),
+            "startSector": first.map_or("", |s| s.key.as_str()),
+            "endSector": last.map_or("", |s| s.key.as_str()),
+            "endReadonly": !sector_range_mode,
+            "allocatedText": format!("{kib} KiB"),
+            "usageText": usage_text
+        }));
     }
     for (index, ids) in selections {
         let (key, title, _, firmware) = REGIONS[index];

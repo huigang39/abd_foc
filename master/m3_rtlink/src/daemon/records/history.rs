@@ -343,6 +343,7 @@ fn plot_calibration(db: &Connection, model: &str, unit_sn: &str, cal_id: i64) ->
             "motor_position_rad",
             "output_position_rad",
             "output_velocity_rad_s",
+            "phase_current_rms_a",
             "iq_a",
             "load_torque_nm",
         ] {
@@ -489,7 +490,7 @@ fn query(db_path: &Path, model: &str, mut q: Query) -> Result<Value> {
                 })
             } else {
                 if q.action == "plot" && q.channels.is_empty() {
-                    for key in ["bus_voltage_v", "iq_a", "fault_bits"] {
+                    for key in ["bus_voltage_v", "phase_current_rms_a", "iq_a", "fault_bits"] {
                         if names.iter().any(|name| name == key) {
                             q.channels.push(key.to_owned());
                         }

@@ -3,8 +3,6 @@
 #include "drive.h"
 #include <math.h>
 
-#define TAU 6.28318530717958647692f
-
 static float encoder_velocity(
     float angle, float previous, float direction, float velocity, float alpha, float dt) {
     const float delta = angle_wrap_signed(angle - previous);
@@ -38,7 +36,7 @@ TorqueMotion torque_motion_track(DriveState *drive, float dt) {
                                     : 0.0f;
         state->output_velocity = state->motor_velocity * inv_ratio;
     } else {
-        const float k = TAU * config->velocity_cutoff_hz * dt;
+        const float k = MATH_TAU * config->velocity_cutoff_hz * dt;
         const float alpha = k / (1.0f + k);
         state->motor_velocity = motion.motor_ready ? encoder_velocity(frame->motor_angle_rad,
                                                                       state->previous_motor,
@@ -51,7 +49,7 @@ TorqueMotion torque_motion_track(DriveState *drive, float dt) {
             float output_alpha = alpha;
             if (config->output_velocity_cutoff_hz > 0.0f &&
                 config->output_velocity_cutoff_hz != config->velocity_cutoff_hz) {
-                const float output_k = TAU * config->output_velocity_cutoff_hz * dt;
+                const float output_k = MATH_TAU * config->output_velocity_cutoff_hz * dt;
                 output_alpha = output_k / (1.0f + output_k);
             }
             state->output_velocity = encoder_velocity(frame->output_angle_rad,

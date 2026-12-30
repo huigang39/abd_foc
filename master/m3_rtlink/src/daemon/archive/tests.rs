@@ -286,7 +286,7 @@ fn encoder_failure_stage_identifies_axis_independently_of_reason() {
 fn torque_workflows_record_their_own_channels() {
     for (id, expected) in [
         (
-            "torque_ripple",
+            "harmonic_reducer_torque_ripple",
             "time_s,motor_position_rad,output_position_rad,load_torque_nm",
         ),
         (
@@ -360,7 +360,7 @@ fn friction_waits_for_the_device_report_and_exports_fit_and_measurements() {
 #[test]
 fn friction_temperature_buttons_match_individual_device_bits() {
     let (_root, mut state) = setup();
-    for mask in 0..=15u32 {
+    for mask in 0..=7u32 {
         state
             .txpdo_values
             .insert("completed_calibrations".into(), f64::from(16 | (mask << 8)));
@@ -370,14 +370,14 @@ fn friction_temperature_buttons_match_individual_device_bits() {
             .find(|w| w["id"] == "friction_id")
             .unwrap();
         assert_eq!(row["hasResult"], true);
-        assert_eq!(row["calibrated"], mask == 15);
-        assert_eq!(row["variants"][0]["calibrated"], mask == 15);
+        assert_eq!(row["calibrated"], mask == 7);
+        assert_eq!(row["variants"][0]["calibrated"], mask == 7);
         if mask == 0 {
-            assert_eq!(row["completedLabel"], "普通模型 · 0/4");
+            assert_eq!(row["completedLabel"], "普通模型 · 0/3");
         } else {
             assert_eq!(
                 row["completedLabel"],
-                format!("已辨识 {}/4", mask.count_ones())
+                format!("已辨识 {}/3", mask.count_ones())
             );
         }
     }
@@ -389,24 +389,18 @@ fn friction_temperature_buttons_match_individual_device_bits() {
         .into_iter()
         .find(|w| w["id"] == "friction_id")
         .unwrap();
-    assert_eq!(row["completedLabel"], "已辨识 1/4");
-    assert_eq!(row["variants"].as_array().unwrap().len(), 5);
+    assert_eq!(row["completedLabel"], "已辨识 1/3");
+    assert_eq!(row["variants"].as_array().unwrap().len(), 4);
     for v in row["variants"].as_array().unwrap() {
-        assert_eq!(v["calibrated"], v["id"] == "60");
+        assert_eq!(v["calibrated"], v["id"] == "70");
     }
-    state.start_workflow("friction_id", Some("60")).unwrap();
+    state.start_workflow("friction_id", Some("70")).unwrap();
     assert_eq!(state.rxpdo_values.get("cal_command"), Some(&json!(147)));
 }
 
 #[test]
 fn friction_start_checks_the_winding_before_sending_any_pulses() {
-    for (point, high) in [
-        ("all", 30.),
-        ("20", 30.),
-        ("40", 50.),
-        ("60", 70.),
-        ("80", 90.),
-    ] {
+    for (point, high) in [("all", 40.), ("30", 40.), ("50", 60.), ("70", 80.)] {
         let (_root, mut s) = setup();
         s.txpdo_values.insert("valid_flags".into(), 239.);
         s.txpdo_values.insert("statusword".into(), 33.);
@@ -430,20 +424,20 @@ fn friction_start_checks_the_winding_before_sending_any_pulses() {
 fn friction_early_rejection_distinguishes_stale_and_fresh_codes() {
     let (root, mut s) = setup();
     s.txpdo_values.insert("valid_flags".into(), 239.);
-    s.txpdo_values.insert("motor_temp_c".into(), 29.98);
+    s.txpdo_values.insert("motor_temp_c".into(), 39.98);
     s.txpdo_values.insert("error_code".into(), 0x060e as f64);
-    s.start_workflow("friction_id", Some("20")).unwrap();
+    s.start_workflow("friction_id", Some("30")).unwrap();
     sample(&mut s, 1., false, 95., 0.);
     assert_eq!(s.running_calibration(), Some("friction_id"));
     s.txpdo_values.insert("error_code".into(), 0.);
     sample(&mut s, 2., false, 0., 0.);
-    s.txpdo_values.insert("motor_temp_c".into(), 30.222263);
+    s.txpdo_values.insert("motor_temp_c".into(), 40.222263);
     s.txpdo_values.insert("error_code".into(), 0x060e as f64);
     sample(&mut s, 3., false, 95., 0.);
     assert!(s.running_calibration().is_none());
     assert_eq!(s.rxpdo_values["cal_command"], 0x83);
     assert!(s.logs.iter().any(|row| row.message.contains("0x060E")
-        && row.message.contains("30.22")
+        && row.message.contains("40.22")
         && row.message.contains("冷却")));
     assert!(!s.logs.iter().any(|row| row.message.contains("超时")));
     assert!(exports(root.path(), &mut s).is_empty());

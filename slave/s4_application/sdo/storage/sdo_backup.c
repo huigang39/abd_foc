@@ -84,10 +84,11 @@ void sdo_backup_open(SdoService *sdo, const DriveConfig *limits, FlashStorage io
 }
 
 static void capture_model(SdoService *sdo, const DriveState *drive, bool friction) {
-    const uint32_t limit_id = friction ? 0x7202u : 0x7102u;
+    const uint32_t limit_id = friction ? 0x7102u : 0x7202u;
     const uint32_t model_first = friction ? 0xE201u : 0xE301u;
-    float *values = friction ? sdo->backup_migrated + 2 : sdo->backup_harmonic;
-    const unsigned count = friction ? 10u : 2u + TORQUE_HARMONIC_TERMS;
+    float *values =
+        friction ? sdo->backup_migrated + 2 : sdo->backup_harmonic_reducer_torque_harmonic;
+    const unsigned count = friction ? 10u : 2u + HARMONIC_REDUCER_TORQUE_HARMONIC_TERMS;
     values[0] = sdo_config_value(&drive->config, limit_id);
     for (unsigned i = 1; i < count; ++i)
         values[i] = sdo_config_value(&drive->config, model_first + (i - 1u));
@@ -95,7 +96,7 @@ static void capture_model(SdoService *sdo, const DriveState *drive, bool frictio
         sdo->backup_table = drive->friction_table;
         sdo->backup_friction_pending = true;
     } else
-        sdo->backup_ripple_pending = true;
+        sdo->backup_harmonic_reducer_torque_ripple_pending = true;
     sdo->backup_calibration_pending = true;
 }
 
@@ -108,8 +109,9 @@ static void calibration_saved(SdoService *sdo) {
             continue;
         if (id >= 0xE201u && id <= 0xE209u && sdo->backup_friction_pending)
             sdo->saved[i] = sdo->backup_migrated[3 + (id - 0xE201u)];
-        else if (id >= 0xE301u && id <= 0xE30du && sdo->backup_ripple_pending)
-            sdo->saved[i] = sdo->backup_harmonic[1 + (id - 0xE301u)];
+        else if (id >= 0xE301u && id <= 0xE30du &&
+                 sdo->backup_harmonic_reducer_torque_ripple_pending)
+            sdo->saved[i] = sdo->backup_harmonic_reducer_torque_harmonic[1 + (id - 0xE301u)];
         else if (id == 0xE401u && sdo->backup_torque_zero_pending)
             sdo->saved[i] = sdo->backup_migrated[1];
         else if (id == 0xE402u && sdo->backup_residual_pending)
@@ -123,7 +125,7 @@ static void calibration_saved(SdoService *sdo) {
             sdo->edited[i] = false;
     }
     sdo->backup_friction_pending = false;
-    sdo->backup_ripple_pending = false;
+    sdo->backup_harmonic_reducer_torque_ripple_pending = false;
     sdo->backup_cogging_pending = false;
     sdo->backup_torque_zero_pending = false;
     sdo->backup_residual_pending = false;
@@ -213,13 +215,14 @@ void sdo_backup_init(SdoService *sdo, DriveState *drive, const DriveConfig *limi
         (limits->torque.zero.output_step_rad > 0 &&
          (!sdo_value_store(sdo, 0xE402u) || calibration_id_rejected(sdo, 0xE401u, 0xE403u))))
         sdo->completed_calibrations &= ~8u;
-    const unsigned points = (sdo->completed_calibrations >> FT_COMPLETED_SHIFT) & FT_ALL;
+    const unsigned raw_points = (sdo->completed_calibrations >> FT_COMPLETED_SHIFT) & 0xfu;
+    const unsigned points = (raw_points & ~FT_ALL) ? 0u : raw_points;
+    sdo->completed_calibrations &= ~(0xfu << FT_COMPLETED_SHIFT);
     drive->friction_table = (FrictionTable){0};
     if (valid && limits->friction_configured && store->tag == SDO_CAL_STORE_TAG &&
         (sdo->completed_calibrations & 16u))
         drive->friction_table = load_table(store, points);
-    if (!drive->friction_table.mask)
-        sdo->completed_calibrations &= ~(FT_ALL << FT_COMPLETED_SHIFT);
+    sdo->completed_calibrations |= (uint32_t)drive->friction_table.mask << FT_COMPLETED_SHIFT;
     drive->config.torque.cogging.valid = false;
     drive->config.torque.cogging.domain = COGGING_DOMAIN_NONE;
     drive->config.torque.cogging.scale_a = 0.0f;
@@ -265,23 +268,24 @@ void sdo_backup_poll(SdoService *sdo) {
                     }
                 }
                 if (!sdo->backup_friction_pending && sdo->backup_friction_limit_pending) {
-                    const unsigned idx = sdo_find_entry(sdo, 0x7202u);
+                    const unsigned idx = sdo_find_entry(sdo, 0x7102u);
                     if (idx < sdo->count) {
                         sdo->saved[idx] = sdo->backup_migrated[2];
                         if (sdo->values[idx] == sdo->saved[idx])
                             sdo->edited[idx] = false;
                     }
                 }
-                if (!sdo->backup_ripple_pending && sdo->backup_ripple_limit_pending) {
-                    const unsigned idx = sdo_find_entry(sdo, 0x7102u);
+                if (!sdo->backup_harmonic_reducer_torque_ripple_pending &&
+                    sdo->backup_harmonic_reducer_torque_ripple_limit_pending) {
+                    const unsigned idx = sdo_find_entry(sdo, 0x7202u);
                     if (idx < sdo->count) {
-                        sdo->saved[idx] = sdo->backup_harmonic[0];
+                        sdo->saved[idx] = sdo->backup_harmonic_reducer_torque_harmonic[0];
                         if (sdo->values[idx] == sdo->saved[idx])
                             sdo->edited[idx] = false;
                     }
                 }
                 if (!sdo->backup_cogging_pending && sdo->backup_cogging_limit_pending) {
-                    const unsigned idx = sdo_find_entry(sdo, 0x7402u);
+                    const unsigned idx = sdo_find_entry(sdo, 0x7104u);
                     if (idx < sdo->count) {
                         sdo->saved[idx] = sdo->backup_cogging.limit_a;
                         if (sdo->values[idx] == sdo->saved[idx])
@@ -291,8 +295,8 @@ void sdo_backup_poll(SdoService *sdo) {
                 sdo->backup_sdo_pending = false;
                 if (!sdo->backup_friction_pending)
                     sdo->backup_friction_limit_pending = false;
-                if (!sdo->backup_ripple_pending)
-                    sdo->backup_ripple_limit_pending = false;
+                if (!sdo->backup_harmonic_reducer_torque_ripple_pending)
+                    sdo->backup_harmonic_reducer_torque_ripple_limit_pending = false;
                 if (!sdo->backup_cogging_pending)
                     sdo->backup_cogging_limit_pending = false;
             }
@@ -352,19 +356,22 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
     const bool output_direction_changed =
         !drive->calibrating && drive->output_direction_ready &&
         drive->output_encoder_direction != sdo->backup_observed[2] && sdo->backup_observed[3] != 0;
-    if (drive->config.harmonic_configured && (motor_calibrated || direction_changed)) {
-        memset(drive->config.torque.harmonic.cosine_nm,
+    if (drive->config.harmonic_reducer_torque_harmonic_configured &&
+        (motor_calibrated || direction_changed)) {
+        memset(drive->config.torque.harmonic_reducer_torque_harmonic.cosine_nm,
                0,
-               sizeof(drive->config.torque.harmonic.cosine_nm));
-        memset(drive->config.torque.harmonic.sine_nm,
+               sizeof(drive->config.torque.harmonic_reducer_torque_harmonic.cosine_nm));
+        memset(drive->config.torque.harmonic_reducer_torque_harmonic.sine_nm,
                0,
-               sizeof(drive->config.torque.harmonic.sine_nm));
+               sizeof(drive->config.torque.harmonic_reducer_torque_harmonic.sine_nm));
         sdo->completed_calibrations &= ~32u;
         capture_model(sdo, drive, false);
-    } else if (drive->config.harmonic_configured &&
+    } else if (drive->config.harmonic_reducer_torque_harmonic_configured &&
                (output_calibrated || output_direction_changed)) {
-        drive->config.torque.harmonic.cosine_nm[TORQUE_OUTPUT_SECOND] = 0;
-        drive->config.torque.harmonic.sine_nm[TORQUE_OUTPUT_SECOND] = 0;
+        drive->config.torque.harmonic_reducer_torque_harmonic
+            .cosine_nm[HARMONIC_REDUCER_TORQUE_OUTPUT_SECOND] = 0;
+        drive->config.torque.harmonic_reducer_torque_harmonic
+            .sine_nm[HARMONIC_REDUCER_TORQUE_OUTPUT_SECOND] = 0;
         sdo->completed_calibrations &= ~32u;
         capture_model(sdo, drive, false);
     }
@@ -406,8 +413,9 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
     if (sdo->friction_seen && !friction_cal_running && !drive->calibration_error) {
         bool staged_any = false;
         if (drive->config.friction_configured && drive->friction_identification.completed) {
-            sdo->completed_calibrations &= ~(FT_ALL << FT_COMPLETED_SHIFT);
-            sdo->completed_calibrations |= 16u | (drive->friction_table.mask << FT_COMPLETED_SHIFT);
+            sdo->completed_calibrations &= ~(0xfu << FT_COMPLETED_SHIFT);
+            sdo->completed_calibrations |=
+                16u | ((uint32_t)drive->friction_table.mask << FT_COMPLETED_SHIFT);
             capture_model(sdo, drive, true);
             sdo->backup_friction_limit_pending = true;
             staged_any = true;
@@ -425,8 +433,9 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
             sdo->review_awaiting = true;
     }
     sdo->friction_seen = friction_cal_running;
-    if (sdo->ripple_seen && !drive->torque_ripple_identification.active &&
-        drive->torque_ripple_identification.completed) {
+    if (sdo->harmonic_reducer_torque_ripple_seen &&
+        !drive->harmonic_reducer_torque_ripple_identification.active &&
+        drive->harmonic_reducer_torque_ripple_identification.completed) {
         sdo->completed_calibrations |= 32u;
         capture_model(sdo, drive, false);
         if (drive->config.torque.sensor_enabled &&
@@ -434,11 +443,12 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
             sdo->backup_migrated[1] = drive->config.torque.zero_nm;
             sdo->backup_torque_zero_pending = true;
         }
-        sdo->backup_ripple_limit_pending = true;
+        sdo->backup_harmonic_reducer_torque_ripple_limit_pending = true;
         if (sdo->review_hold)
             sdo->review_awaiting = true;
     }
-    sdo->ripple_seen = drive->torque_ripple_identification.active;
+    sdo->harmonic_reducer_torque_ripple_seen =
+        drive->harmonic_reducer_torque_ripple_identification.active;
     if (!drive->calibrating && !drive->torque.zero.active) {
         float values[5];
         calibration_values(drive, values);
@@ -470,19 +480,20 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
             sdo->review_position_zero = false;
             sdo->backup_calibration_pending = false;
             sdo->backup_friction_pending = false;
-            sdo->backup_ripple_pending = false;
+            sdo->backup_harmonic_reducer_torque_ripple_pending = false;
             sdo->backup_cogging_pending = false;
             sdo->backup_torque_zero_pending = false;
             sdo->backup_residual_pending = false;
             sdo->backup_friction_limit_pending = false;
-            sdo->backup_ripple_limit_pending = false;
+            sdo->backup_harmonic_reducer_torque_ripple_limit_pending = false;
             sdo->backup_cogging_limit_pending = false;
             sdo->backup_sdo_pending = false;
             drive->config.torque.friction = sdo->review_friction;
             drive->friction_table = sdo->review_table;
             drive->thermal.finished = 0;
             drive->cogging_captured_this_run = false;
-            drive->config.torque.harmonic = sdo->review_harmonic;
+            drive->config.torque.harmonic_reducer_torque_harmonic =
+                sdo->review_harmonic_reducer_torque_harmonic;
             drive->config.torque.cogging = sdo->review_cogging;
             if (drive->config.position_offset_rad != sdo->review_position_offset_rad) {
                 drive->config.position_offset_rad = sdo->review_position_offset_rad;
@@ -535,12 +546,14 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
     if (!drive->calibrating && !drive->torque.zero.active && !drive->position_zero_requested &&
         !drive->command.calibrate && !drive->command.zero_torque && !drive->command.zero_position &&
         !sdo->review_awaiting && !sdo->backup_calibration_pending && !sdo->backup_sdo_pending &&
-        !sdo->backup_friction_limit_pending && !sdo->backup_ripple_limit_pending &&
+        !sdo->backup_friction_limit_pending &&
+        !sdo->backup_harmonic_reducer_torque_ripple_limit_pending &&
         !sdo->backup_cogging_limit_pending && !sdo->backup_sdo_saving &&
         !sdo->calibration_store.phase) {
         sdo->review_friction = drive->config.torque.friction;
         sdo->review_table = drive->friction_table;
-        sdo->review_harmonic = drive->config.torque.harmonic;
+        sdo->review_harmonic_reducer_torque_harmonic =
+            drive->config.torque.harmonic_reducer_torque_harmonic;
         sdo->review_cogging = drive->config.torque.cogging;
         sdo->review_position_offset_rad = drive->config.position_offset_rad;
         sdo->review_zero_nm = drive->config.torque.zero_nm;
@@ -613,11 +626,13 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
                                 &writer, 0xE211u + i * 0x10u + j, table->point[i][j], generation);
             }
         }
-        if (valid && sdo->backup_ripple_pending) {
+        if (valid && sdo->backup_harmonic_reducer_torque_ripple_pending) {
             const uint64_t generation = model_generation(store, 0xE301u, 0xE30du);
-            for (unsigned i = 1; i < 2u + TORQUE_HARMONIC_TERMS; ++i)
-                valid = writer_number_versioned(
-                            &writer, 0xE301u + (i - 1u), sdo->backup_harmonic[i], generation) &&
+            for (unsigned i = 1; i < 2u + HARMONIC_REDUCER_TORQUE_HARMONIC_TERMS; ++i)
+                valid = writer_number_versioned(&writer,
+                                                0xE301u + (i - 1u),
+                                                sdo->backup_harmonic_reducer_torque_harmonic[i],
+                                                generation) &&
                         valid;
         }
         if (valid && sdo->backup_cogging_pending && sdo->backup_cogging.valid) {
@@ -673,7 +688,8 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
     }
     if (sdo->backup_sdo_pending ||
         ((!sdo->backup_friction_pending && sdo->backup_friction_limit_pending) ||
-         (!sdo->backup_ripple_pending && sdo->backup_ripple_limit_pending) ||
+         (!sdo->backup_harmonic_reducer_torque_ripple_pending &&
+          sdo->backup_harmonic_reducer_torque_ripple_limit_pending) ||
          (!sdo->backup_cogging_pending && sdo->backup_cogging_limit_pending))) {
         SdoStore *store = &sdo->store;
         if (!store->available || store->readonly || store->failed) {
@@ -687,11 +703,13 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
             valid = !drive->config.output_zero_enabled ||
                     writer_number(&writer, 0xDF01u, sdo->backup_migrated[0]);
         if (valid && !sdo->backup_friction_pending && sdo->backup_friction_limit_pending)
-            valid = writer_number(&writer, 0x7202u, sdo->backup_migrated[2]);
-        if (valid && !sdo->backup_ripple_pending && sdo->backup_ripple_limit_pending)
-            valid = writer_number(&writer, 0x7102u, sdo->backup_harmonic[0]);
+            valid = writer_number(&writer, 0x7102u, sdo->backup_migrated[2]);
+        if (valid && !sdo->backup_harmonic_reducer_torque_ripple_pending &&
+            sdo->backup_harmonic_reducer_torque_ripple_limit_pending)
+            valid =
+                writer_number(&writer, 0x7202u, sdo->backup_harmonic_reducer_torque_harmonic[0]);
         if (valid && !sdo->backup_cogging_pending && sdo->backup_cogging_limit_pending)
-            valid = writer_number(&writer, 0x7402u, sdo->backup_cogging.limit_a);
+            valid = writer_number(&writer, 0x7104u, sdo->backup_cogging.limit_a);
         length = writer.size;
         if (!valid || !sdo_store_begin(store, sdo->buffer, length)) {
             sdo->backup_error = 3;

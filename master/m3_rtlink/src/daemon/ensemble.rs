@@ -45,22 +45,22 @@ pub enum EnsembleTransport {
 impl EnsembleTransport {
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Ethercat { .. } => "ethercat",
-            Self::CanFd { .. } => "canfd",
-            Self::Jlink { .. } => "jlink",
+            Self::Ethercat { .. } => "ethernet",
+            Self::CanFd { .. } => "can",
+            Self::Jlink { .. } => "debugger",
             Self::Virtual => "virtual",
         }
     }
 
     pub fn badge(&self) -> String {
         match self {
-            Self::Ethercat { slave_pos, .. } => format!("EtherCAT #{slave_pos}"),
-            Self::CanFd { node_id, .. } => format!("CAN-FD #{node_id}"),
+            Self::Ethercat { slave_pos, .. } => format!("以太网 #{slave_pos}"),
+            Self::CanFd { node_id, .. } => format!("CAN #{node_id}"),
             Self::Jlink { probe_serial, .. } => {
                 if probe_serial.trim().is_empty() {
-                    "J-Link".into()
+                    "调试器".into()
                 } else {
-                    format!("J-Link {}", probe_serial.trim())
+                    format!("调试器 {}", probe_serial.trim())
                 }
             }
             Self::Virtual => "虚拟电机".into(),
@@ -79,7 +79,7 @@ impl EnsembleTransport {
     pub fn to_json(&self) -> Value {
         match self {
             Self::Ethercat { nic, slave_pos } => json!({
-                "transport": "ethercat",
+                "transport": "ethernet",
                 "nic": nic,
                 "slavePos": slave_pos,
             }),
@@ -90,7 +90,7 @@ impl EnsembleTransport {
                 data_bps,
                 termination,
             } => json!({
-                "transport": "canfd",
+                "transport": "can",
                 "adapter": adapter,
                 "nodeId": node_id,
                 "nominalBps": nominal_bps,
@@ -105,7 +105,7 @@ impl EnsembleTransport {
                 mailbox_addr,
                 pcm_addr,
             } => json!({
-                "transport": "jlink",
+                "transport": "debugger",
                 "probeSerial": probe_serial,
                 "device": device,
                 "interface": interface,
@@ -466,9 +466,9 @@ impl EnsembleHost {
         self.members.iter().any(|m| {
             m.enabled
                 && match (&m.transport, transport) {
-                    (EnsembleTransport::Ethercat { .. }, "ethercat") => true,
-                    (EnsembleTransport::CanFd { .. }, "canfd") => true,
-                    (EnsembleTransport::Jlink { .. }, "jlink") => true,
+                    (EnsembleTransport::Ethercat { .. }, "ethernet") => true,
+                    (EnsembleTransport::CanFd { .. }, "can") => true,
+                    (EnsembleTransport::Jlink { .. }, "debugger") => true,
                     _ => false,
                 }
         })
@@ -1627,7 +1627,7 @@ impl EnsembleHost {
                     m.status = "EtherCAT 写输出失败".into();
                 }
             }
-            if let Err(e) = bus.master.exchange_cycle(2_000) {
+            if let Err(e) = bus.master.exchange_periodic(2_000) {
                 for (_, (member_id, _)) in &bus.slaves {
                     if let Some(m) = self.members.iter_mut().find(|m| m.id == *member_id) {
                         m.connected = false;
@@ -2134,7 +2134,7 @@ mod tests {
             known_jlink_probes: vec![609021416],
             existing_candidates: vec![
                 EnsembleCandidate {
-                    label: "YITA_100P".into(),
+                    label: "YITA_100P_C".into(),
                     detail: "从站 #1".into(),
                     transport: EnsembleTransport::Ethercat {
                         nic: "eth-active".into(),
@@ -2142,7 +2142,7 @@ mod tests {
                     },
                 },
                 EnsembleCandidate {
-                    label: "YITA_100P".into(),
+                    label: "YITA_100P_C".into(),
                     detail: "从站 #1".into(),
                     transport: EnsembleTransport::Ethercat {
                         nic: "eth-active".into(),
@@ -2191,7 +2191,7 @@ mod tests {
 
     #[test]
     fn band_offlock_dispatch_connects_disconnects_and_roundtrips_project() {
-        let state = Mutex::new(RtlinkDaemonState::initialize(None, None));
+        let state = StateMutex::new(RtlinkDaemonState::initialize(None, None));
         sdo::dispatch(
             &state,
             "band.ensemble_add",

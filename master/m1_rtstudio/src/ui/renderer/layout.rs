@@ -54,7 +54,15 @@ pub(super) fn render_card_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
             },
         ));
         let c = ctx.clone();
+        let saved_toc = use_context::<PageTocRegistry>();
+        let saved_cols = use_context::<PageParamColumns>();
         let body = dynamic(move || {
+            if let Some(ref t) = saved_toc {
+                provide_context(t.clone());
+            }
+            if let Some(ref cols) = saved_cols {
+                provide_context(cols.clone());
+            }
             let is_on = is_on_memo.get();
             let mut body = view().flex().flex_col().w_full().gap_3();
             for ch in &children {

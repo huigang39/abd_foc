@@ -28,17 +28,17 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
     };
     let transport = if let Some(raw) = find_option(args, "--transport") {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "ethercat" => Some(TransportKind::Ethercat),
-            "jlink" | "j-link" => Some(TransportKind::Jlink),
-            "canfd" | "can-fd" => Some(TransportKind::CanFd),
+            "ethernet" => Some(TransportKind::Ethernet),
+            "debugger" => Some(TransportKind::Debugger),
+            "can" => Some(TransportKind::Can),
             _ => None,
         }
     } else if explicit_ecat_nic.is_some() {
-        Some(TransportKind::Ethercat)
+        Some(TransportKind::Ethernet)
     } else if let Some(tr) = profile.as_ref().and_then(DeviceProfile::default_transport) {
         Some(tr)
     } else if active_ecat.is_some() && active_jlink.is_none() {
-        Some(TransportKind::Ethercat)
+        Some(TransportKind::Ethernet)
     } else {
         None
     };
@@ -177,7 +177,7 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
         discover_adapters: Vec::new(),
         discover_focus: if active_jlink.is_some() || active_ecat.is_some() {
             DiscoverFocus::Sessions
-        } else if transport == Some(TransportKind::Ethercat) {
+        } else if transport == Some(TransportKind::Ethernet) {
             DiscoverFocus::Adapters
         } else {
             DiscoverFocus::Probes
@@ -185,13 +185,13 @@ pub(super) fn initialize(args: &[String]) -> Result<AppState, String> {
         session_table: TableState::default(),
         discover_table: TableState::default(),
         adapter_table: TableState::default(),
-        shared_session: if transport != Some(TransportKind::Ethercat) {
+        shared_session: if transport != Some(TransportKind::Ethernet) {
             active_jlink
         } else {
             None
         },
         ecat_share_host: None,
-        shared_ethercat: if transport == Some(TransportKind::Ethercat) {
+        shared_ethercat: if transport == Some(TransportKind::Ethernet) {
             active_ecat
         } else {
             None

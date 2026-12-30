@@ -105,7 +105,11 @@ impl RtscopeDaemonState {
         } else if action == "set_window_s" {
             if let Some(w) = value
                 .as_f64()
-                .or_else(|| value.as_str().and_then(|s| s.parse::<f64>().ok()))
+                .or_else(|| {
+                    value
+                        .as_str()
+                        .and_then(|s| rt_shared::strip_number_separators(s).parse::<f64>().ok())
+                })
                 .or_else(|| params["windowS"].as_f64())
                 .filter(|v| v.is_finite())
             {
@@ -149,7 +153,11 @@ impl RtscopeDaemonState {
         } else if action == "set_trigger_level" {
             if let Some(lvl) = value
                 .as_f64()
-                .or_else(|| value.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+                .or_else(|| {
+                    value
+                        .as_str()
+                        .and_then(|s| rt_shared::strip_number_separators(s).parse::<f64>().ok())
+                })
                 .or_else(|| params["level"].as_f64())
                 .filter(|v| v.is_finite())
             {

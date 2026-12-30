@@ -124,7 +124,24 @@ fn normalize_toast_detail(detail: String) -> String {
     }
 }
 
+pub const INPUT_WARNING_TOAST_KEY: &str = "input:invalid";
+
 impl StudioCtx {
+    pub fn notify_input_warning(&self, title: impl Into<String>, detail: impl Into<String>) {
+        let _ = self.push_keyed_toast(INPUT_WARNING_TOAST_KEY, "warning", title, detail);
+    }
+
+    pub fn clear_input_warning(&self) {
+        let active_id = self
+            .keyed_toast_ids
+            .borrow()
+            .get(INPUT_WARNING_TOAST_KEY)
+            .copied();
+        if let Some(id) = active_id {
+            self.dismiss_toast(id);
+        }
+    }
+
     fn default_toast_timeout(tone: &str) -> Option<Duration> {
         match tone {
             "loading" => None,
@@ -507,7 +524,7 @@ mod tests {
 
     #[test]
     fn toast_detail_normalizes_punctuation_and_appends_period_for_cjk_prose_only() {
-        assert_eq!(normalize_toast_detail("YITA_100P".into()), "YITA_100P");
+        assert_eq!(normalize_toast_detail("YITA_100P_C".into()), "YITA_100P_C");
         assert_eq!(
             normalize_toast_detail("请先连接设备\u{ff0c}再重试".into()),
             "请先连接设备, 再重试."

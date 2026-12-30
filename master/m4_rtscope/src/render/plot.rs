@@ -376,7 +376,12 @@ fn simplify_polyline_into(
     keep[0] = true;
     keep[points.len() - 1] = true;
     pending.clear();
-    pending.push((0, points.len() - 1));
+    pending.reserve(points.len().div_ceil(64) + 64);
+    for start in (0..points.len() - 1).step_by(64) {
+        let end = (start + 64).min(points.len() - 1);
+        keep[end] = true;
+        pending.push((start, end));
+    }
     let limit = tolerance * tolerance;
     while let Some((first, last)) = pending.pop() {
         let a = points[first];

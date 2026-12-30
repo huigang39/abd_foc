@@ -3,10 +3,11 @@ use crate::{
         constant_time_eq, hash_password_async, normalize_username, now_ms, sha256_hex,
         validate_password,
     },
+    collab::CollabLobby,
     store::{MetadataBackend, ObjectBackend, StoreError},
 };
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::Bytes,
     extract::{DefaultBodyLimit, Path as AxumPath, Query, State},
     http::{HeaderMap, StatusCode, header},
@@ -14,9 +15,11 @@ use axum::{
     routing::{get, post, put},
 };
 use rt_shared::cloud_sync::{
-    AuthResponse, AuthUser, BlobUploadResponse, HealthResponse, LoginRequest, MissingBlobsRequest,
-    MissingBlobsResponse, RegisterRequest, SessionBlocksUploadResponse, SyncPullResponse,
-    SyncPushRequest, SyncPushResponse, UsersListResponse, rtblk::inspect_bundle_header,
+    AuthResponse, AuthUser, BlobUploadResponse, CollabDeleteResponse, CollabPublishRequest,
+    CollabSessionEntry, CollabSessionsListResponse, HealthResponse, LoginRequest,
+    MissingBlobsRequest, MissingBlobsResponse, RegisterRequest, SessionBlocksUploadResponse,
+    SyncPullResponse, SyncPushRequest, SyncPushResponse, UsersListResponse,
+    rtblk::inspect_bundle_header,
 };
 use serde::Deserialize;
 use std::sync::Arc;
@@ -334,7 +337,51 @@ async fn sync_pull(
     Ok(Json(resp))
 }
 
+async fn publish_collab(
+    State(state): State<Arc<AppState>>,
+    Extension(lobby): Extension<Arc<CollabLobby>>,
+    headers: HeaderMap,
+    Json(req): Json<CollabPublishRequest>,
+) -> Result<Json<CollabSessionEntry>, StoreError> {
+    let user = require_user(&state, &headers).await?;
+    let entry = lobby.publish(&user, req)?;
+    Ok(Json(entry))
+}
+
+async fn list_collab(
+    State(state): State<Arc<AppState>>,
+    Extension(lobby): Extension<Arc<CollabLobby>>,
+    headers: HeaderMap,
+) -> Result<Json<CollabSessionsListResponse>, StoreError> {
+    let _user = require_user(&state, &headers).await?;
+    let sessions = lobby.list_active()?;
+    Ok(Json(CollabSessionsListResponse { sessions }))
+}
+
+async fn get_collab(
+    State(state): State<Arc<AppState>>,
+    Extension(lobby): Extension<Arc<CollabLobby>>,
+    headers: HeaderMap,
+    AxumPath(code): AxumPath<String>,
+) -> Result<Json<CollabSessionEntry>, StoreError> {
+    let _user = require_user(&state, &headers).await?;
+    let entry = lobby.resolve(&code)?;
+    Ok(Json(entry))
+}
+
+async fn delete_collab(
+    State(state): State<Arc<AppState>>,
+    Extension(lobby): Extension<Arc<CollabLobby>>,
+    headers: HeaderMap,
+    AxumPath(code): AxumPath<String>,
+) -> Result<Json<CollabDeleteResponse>, StoreError> {
+    let user = require_user(&state, &headers).await?;
+    let removed = lobby.remove(&user, &code)?;
+    Ok(Json(CollabDeleteResponse { ok: true, removed }))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
+    let lobby = Arc::new(CollabLobby::new());
     let upload_routes = Router::new()
         .route(
             "/api/v1/blobs/{sha256}",
@@ -356,6 +403,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/v1/blobs/missing", post(missing_blobs))
         .route("/api/v1/sync/push", post(sync_push))
         .route("/api/v1/sync/pull", get(sync_pull))
+        .route(
+            "/api/v1/collab/sessions",
+            get(list_collab).post(publish_collab),
+        )
+        .route(
+            "/api/v1/collab/sessions/{code}",
+            get(get_collab).delete(delete_collab),
+        )
+        .layer(Extension(lobby))
         .layer(DefaultBodyLimit::max(MAX_JSON_BODY_BYTES));
 
     upload_routes.merge(json_routes).with_state(state)

@@ -69,7 +69,7 @@ impl Definition {
             if workflow["id"] == "friction_id" {
                 let per_point = us / 1e6 + 1800. + 25. * 18.;
                 for v in workflow["variants"].as_array_mut().into_iter().flatten() {
-                    let n = if v["id"] == "all" { 4. } else { 1. };
+                    let n = if v["id"] == "all" { 3. } else { 1. };
                     v["timeoutSeconds"] = json!(n * per_point + 15.);
                 }
             }

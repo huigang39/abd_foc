@@ -7,7 +7,8 @@ pub(crate) const HISTORY_SCOPE_PREFIX: &str = "hist-";
 const SCOPE_CODEC: &str = "f64-xor-le-zlib-v1";
 const BLOCK_MAX_ROWS: usize = 512;
 const BLOCK_MAX_WIDTH: usize = 4096;
-pub(crate) const MAX_HISTORY_ROWS: usize = 200_000;
+const STREAM_RING_THRESHOLD_ROWS: usize = 65_536;
+pub(crate) const MAX_HISTORY_ROWS: usize = 1_073_741_824;
 
 #[derive(Clone)]
 pub(crate) struct HistoryScopeData {
@@ -28,6 +29,7 @@ pub(crate) struct DecodedHistoryScope {
     pub channel_labels: BTreeMap<String, String>,
     pub preferred_channels: Vec<String>,
     pub flat_rows: Vec<f64>,
+    pub ring: Option<rt_shared::sample_pyramid::PyramidRing>,
     pub records_db: Option<PathBuf>,
     pub session_id: Option<i64>,
     pub calibration_id: Option<i64>,
@@ -107,13 +109,37 @@ fn open_ro(path: &Path) -> Result<Connection, String> {
     Ok(db)
 }
 
-fn session_started_at(db: &Connection, session_id: i64) -> Option<String> {
+fn session_meta(db: &Connection, session_id: i64) -> (String, String) {
     db.query_row(
-        "SELECT started_at FROM sessions WHERE id = ?",
+        "SELECT started_at, model FROM sessions WHERE id = ?",
         [session_id],
-        |r| r.get::<_, String>(0),
+        |r| {
+            Ok((
+                r.get::<_, String>(0).unwrap_or_default(),
+                r.get::<_, String>(1).unwrap_or_default(),
+            ))
+        },
     )
-    .ok()
+    .unwrap_or_default()
+}
+
+fn apply_legacy_external_channel_labels(
+    model: &str,
+    all_channels: &[String],
+    labels: &mut BTreeMap<String, String>,
+) {
+    if !all_channels.iter().any(|c| c == "iq_a") || labels.contains_key("iq_a") {
+        return;
+    }
+    match model {
+        "TCHL" => {
+            labels.insert("iq_a".into(), "Tx 相电流有效值".into());
+        }
+        "Huayan" | "YT" => {
+            labels.insert("iq_a".into(), "Tx 电机电流".into());
+        }
+        _ => {}
+    }
 }
 
 fn format_sn_label(sn: &str) -> String {
@@ -176,6 +202,7 @@ fn collect_session_channels(db: &Connection, session_id: i64) -> Result<Vec<Stri
     Ok(names)
 }
 
+#[allow(clippy::type_complexity)]
 fn load_blocks_range(
     db: &Connection,
     session_id: i64,
@@ -183,11 +210,37 @@ fn load_blocks_range(
     first_row: i64,
     end_row: i64,
     total_rows: usize,
-) -> Result<(Vec<f64>, usize, usize, f64), String> {
+) -> Result<
+    (
+        Vec<f64>,
+        Option<rt_shared::sample_pyramid::PyramidRing>,
+        usize,
+        usize,
+        f64,
+    ),
+    String,
+> {
     let stride = total_rows.div_ceil(MAX_HISTORY_ROWS).max(1);
     let width = all_channels.len() + 1;
     let est_rows = total_rows.div_ceil(stride).saturating_add(2);
-    let mut flat = Vec::with_capacity(est_rows.saturating_mul(width));
+    let stream_to_ring = est_rows > STREAM_RING_THRESHOLD_ROWS;
+    let mut flat = if stream_to_ring {
+        Vec::with_capacity(BLOCK_MAX_ROWS.saturating_mul(width))
+    } else {
+        Vec::with_capacity(est_rows.saturating_mul(width))
+    };
+    let cols_1based: Vec<usize> = (1..=all_channels.len()).collect();
+    let mut stream_ring = stream_to_ring.then(|| {
+        let mut r = rt_shared::sample_pyramid::PyramidRing::new(est_rows.max(1), false);
+        let mask: Vec<bool> = all_channels
+            .iter()
+            .map(|id| PositionView::axis(id).is_some())
+            .collect();
+        if !all_channels.is_empty() {
+            r.configure_channels(all_channels.len(), &mask);
+        }
+        r
+    });
 
     let mut stmt = db
         .prepare(
@@ -277,12 +330,18 @@ fn load_blocks_range(
             }
             loaded += 1;
         }
+        if let Some(ref mut r) = stream_ring
+            && !flat.is_empty()
+        {
+            r.push_flat_mapped(&flat, width, all_channels.len(), &cols_1based, true);
+            flat.clear();
+        }
     }
 
     if loaded < 2 {
         return Err("有效采样点不足 (少于 2 点)".to_owned());
     }
-    Ok((flat, loaded, stride, last_t))
+    Ok((flat, stream_ring, loaded, stride, last_t))
 }
 
 pub(crate) fn load_session_history_scope(
@@ -306,7 +365,7 @@ pub(crate) fn load_session_history_scope(
     if total_rows < 2 {
         return Err("该录波采样点不足 (少于 2 点)".to_owned());
     }
-    let (flat_rows, loaded, stride, duration_s) = load_blocks_range(
+    let (flat_rows, ring, loaded, stride, duration_s) = load_blocks_range(
         &db,
         session_id,
         &all_channels,
@@ -315,7 +374,9 @@ pub(crate) fn load_session_history_scope(
         total_rows as usize,
     )?;
 
-    let started = session_started_at(&db, session_id).unwrap_or_default();
+    let (started, model) = session_meta(&db, session_id);
+    let mut channel_labels = BTreeMap::new();
+    apply_legacy_external_channel_labels(&model, &all_channels, &mut channel_labels);
     let sn_label = format_sn_label(sn);
     let title = match format_time_hms(&started) {
         Some(hms) => format!("历史 · {sn_label} · {hms}"),
@@ -344,9 +405,10 @@ pub(crate) fn load_session_history_scope(
         title,
         subtitle,
         channels: all_channels,
-        channel_labels: BTreeMap::new(),
+        channel_labels,
         preferred_channels: Vec::new(),
         flat_rows,
+        ring,
         records_db: Some(db_path.to_path_buf()),
         session_id: Some(session_id),
         calibration_id: None,
@@ -389,7 +451,7 @@ pub(crate) fn load_calibration_history_scope(
 
     let all_channels = collect_session_channels(&db, session_id)?;
     let total_rows = (end_row - first_row) as usize;
-    let (flat_rows, loaded, stride, duration_s) = load_blocks_range(
+    let (flat_rows, ring, loaded, stride, duration_s) = load_blocks_range(
         &db,
         session_id,
         &all_channels,
@@ -425,12 +487,15 @@ pub(crate) fn load_calibration_history_scope(
             }
         }
     }
+    let (_, model) = session_meta(&db, session_id);
+    apply_legacy_external_channel_labels(&model, &all_channels, &mut channel_labels);
     if preferred_channels.is_empty() {
         for key in [
             "electrical_angle_rad",
             "motor_position_rad",
             "output_position_rad",
             "output_velocity_rad_s",
+            "phase_current_rms_a",
             "iq_a",
             "load_torque_nm",
         ] {
@@ -468,6 +533,7 @@ pub(crate) fn load_calibration_history_scope(
         channel_labels,
         preferred_channels,
         flat_rows,
+        ring,
         records_db: Some(db_path.to_path_buf()),
         session_id: None,
         calibration_id: Some(calibration_id),
@@ -565,6 +631,14 @@ fn builtin_channel_meta(
             "#0EA5E9",
             false,
         ),
+        "phase_current_rms_a" => (
+            "Tx 相电流有效值",
+            "TxPDO · 电流电压",
+            "A",
+            "current",
+            "#0EA5E9",
+            false,
+        ),
         "id_ref_a" => (
             "Rx d 轴电流",
             "RxPDO · 实际接收",
@@ -587,6 +661,30 @@ fn builtin_channel_meta(
             "V",
             "voltage",
             "#EAB308",
+            false,
+        ),
+        "input_power_w" => (
+            "Tx 输入功率",
+            "TxPDO · 功率",
+            "W",
+            "power",
+            "#F59E0B",
+            false,
+        ),
+        "output_power_w" => (
+            "Tx 输出功率",
+            "TxPDO · 功率",
+            "W",
+            "power",
+            "#22C55E",
+            false,
+        ),
+        "loss_power_w" => (
+            "Tx 损耗功率",
+            "TxPDO · 功率",
+            "W",
+            "power",
+            "#EF4444",
             false,
         ),
         "inverter_temp_c" => (
@@ -736,14 +834,14 @@ fn builtin_channel_meta(
         "mode" => ("控制模式", "控制与参数", "", "control", "#64748B", true),
         "target" => ("目标给定", "控制与参数", "", "control", "#3B82F6", true),
         "velocity_ff" => (
-            "速度前馈",
+            "前馈速度",
             "控制与参数",
             "rad/s",
             "velocity",
             "#10B981",
             true,
         ),
-        "torque_ff" => ("电流前馈", "控制与参数", "A", "current", "#F59E0B", true),
+        "torque_ff" => ("前馈电流", "控制与参数", "A", "current", "#F59E0B", true),
         "torque_limit" => ("力矩限幅", "控制与参数", "N·m", "torque", "#F97316", true),
         "cal_command" => ("校准指令", "控制与参数", "", "control", "#64748B", true),
         "cal_confirm" => ("校准确认字", "控制与参数", "", "control", "#64748B", true),
@@ -965,6 +1063,7 @@ pub(crate) fn pick_initial_channels(
         return picked;
     }
     for candidate in [
+        "phase_current_rms_a",
         "iq_a",
         "output_velocity_rad_s",
         "bus_voltage_v",
@@ -1127,5 +1226,34 @@ mod tests {
         assert!(!is_history_scope_id("op::scope"));
         assert!(!is_history_scope_id("op::scope:2"));
         assert!(!is_history_scope_id("op::scope:electrical_zero"));
+    }
+
+    #[test]
+    fn phase_current_rms_and_legacy_tchl_sessions_resolve_phase_rms_labels() {
+        let mut live_foc = ScopeSampleBuffer::default();
+        live_foc.channels = vec!["id_a".into(), "iq_a".into()];
+        live_foc.channel_defs = vec![
+            json!({"id":"id_a","label":"Tx d 轴电流","unit":"A"}),
+            json!({"id":"iq_a","label":"Tx q 轴电流","unit":"A"}),
+        ];
+
+        let defs_new = build_history_channel_defs(
+            &["phase_current_rms_a".to_owned()],
+            &live_foc,
+            &Value::Null,
+            &BTreeMap::new(),
+        );
+        assert_eq!(defs_new[0]["label"], "Tx 相电流有效值");
+        assert_eq!(defs_new[0]["unit"], "A");
+
+        let mut legacy_labels = BTreeMap::new();
+        apply_legacy_external_channel_labels("TCHL", &["iq_a".to_owned()], &mut legacy_labels);
+        let defs_legacy = build_history_channel_defs(
+            &["iq_a".to_owned()],
+            &live_foc,
+            &Value::Null,
+            &legacy_labels,
+        );
+        assert_eq!(defs_legacy[0]["label"], "Tx 相电流有效值");
     }
 }

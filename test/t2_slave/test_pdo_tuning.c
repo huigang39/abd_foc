@@ -474,7 +474,8 @@ static void test_pdo_velocity_tuning_allowed_during_calibration(void) {
 
 static void test_cst_d_axis_current_command(void) {
     DriveConfig cfg = {0};
-    cfg.supported_modes = CONTROL_MODE_BIT(CONTROL_MODE_CST) | CONTROL_MODE_BIT(CONTROL_MODE_CSV);
+    cfg.supported_modes = CONTROL_MODE_BIT(CONTROL_MODE_CST) | CONTROL_MODE_BIT(CONTROL_MODE_CSV) |
+                          CONTROL_MODE_BIT(CONTROL_MODE_HM);
     cfg.current.current_limit_a = 10.0f;
     DriveOutput prev = {.offset_ready = true, .alignment_ready = true};
     HostState host = {0};
@@ -498,10 +499,16 @@ static void test_cst_d_axis_current_command(void) {
     cmd = host_command(&host, &mailbox, 3000u, &cfg, &prev);
     assert(cmd.valid && !host.command_bad && fabsf(cmd.id_a - 10.0f) < 1e-6f);
 
-    EthercatCommand wrong_mode = {
-        .controlword = 15u, .mode = 9, .sequence = 4u, .reserved_current = 1.0f};
-    ethercat_publish_command(&mailbox, 88u, &wrong_mode, 1u);
+    EthercatCommand csv_d_cmd = {
+        .controlword = 15u, .mode = 9, .sequence = 4u, .velocity = 1.5f, .reserved_current = -3.5f};
+    ethercat_publish_command(&mailbox, 88u, &csv_d_cmd, 1u);
     cmd = host_command(&host, &mailbox, 4000u, &cfg, &prev);
+    assert(cmd.valid && !host.command_bad && fabsf(cmd.id_a + 3.5f) < 1e-6f);
+
+    EthercatCommand wrong_mode = {
+        .controlword = 15u, .mode = 6, .sequence = 5u, .reserved_current = 1.0f};
+    ethercat_publish_command(&mailbox, 88u, &wrong_mode, 1u);
+    cmd = host_command(&host, &mailbox, 5000u, &cfg, &prev);
     assert(!cmd.valid);
 }
 

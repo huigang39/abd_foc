@@ -84,7 +84,24 @@ fn modal(ui_auto_ctx: &StudioCtx, cmd: &Value) {
         ui_auto_ctx.show_device_status(v);
     }
     if let Some(v) = cmd["connectionSettings"].as_bool() {
+        if v {
+            ui_auto_ctx.connection_prompt.set(None);
+        }
         ui_auto_ctx.show_connection_settings.set(v);
+    }
+    if let Some(v) = cmd["connectionPrompt"].as_bool() {
+        if v {
+            ui_auto_ctx.show_connection_settings.set(false);
+            ui_auto_ctx.show_remote_collab.set(false);
+            if ui_auto_ctx.connection_prompt.get_untracked().is_none() {
+                ui_auto_ctx.connection_prompt.set(Some(json!({
+                    "params": {},
+                    "project": ui_auto_ctx.code_state.get_untracked()["projectPath"]
+                })));
+            }
+        } else {
+            ui_auto_ctx.connection_prompt.set(None);
+        }
     }
     if let Some(id) = cmd["notificationId"].as_u64() {
         let found = ui_auto_ctx

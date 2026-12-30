@@ -24,19 +24,23 @@ if (ref->sensorless) {
             realtime->sensorless.hfi.configuration_valid = true;
             realtime->sensorless.hfi.angle_rad = seed_angle;
             realtime->sensorless.hfi.velocity_rad_s =
-                observer.valid && isfinite(observer.velocity_rad_s) ? observer.velocity_rad_s : 0.0f;
-            realtime->sensorless.hfi.velocity_filtered_rad_s = realtime->sensorless.hfi.velocity_rad_s;
+                observer.valid && isfinite(observer.velocity_rad_s) ? observer.velocity_rad_s
+                                                                    : 0.0f;
+            realtime->sensorless.hfi.velocity_filtered_rad_s =
+                realtime->sensorless.hfi.velocity_rad_s;
             realtime->sensorless.hfi.initialized = true;
             realtime->sensorless.hfi.stage = 3;
             realtime->sensorless.hfi_active = true;
             realtime->sensorless.hfi_fade = 1.0f;
         } else {
             realtime->sensorless.low_velocity_rad_s =
-                observer.valid && isfinite(observer.velocity_rad_s) ? observer.velocity_rad_s : 0.0f;
+                observer.valid && isfinite(observer.velocity_rad_s) ? observer.velocity_rad_s
+                                                                    : 0.0f;
             realtime->sensorless.low_id_a = ref->sensorless_config.current_a;
             realtime->sensorless.elapsed_us = 300000u;
         }
     }
+    const float cmd_id_a = id_a;
     realtime->sensorless.hfi.defer_update =
         drive_config->sample_period_us < 40u && (observer_ran_this_tick || ref_updated);
     if (!sensorless_drive_step(&ref->sensorless_config,
@@ -58,6 +62,13 @@ if (ref->sensorless) {
     angle = realtime->sensorless.output.angle_rad;
     id_a = realtime->sensorless.output.id_a;
     iq_a = realtime->sensorless.output.iq_a;
+    const bool allow_cmd_id = ref->sensorless_config.startup != 0u
+                                  ? (realtime->sensorless.output.valid &&
+                                     fabsf(realtime->sensorless.output.hfi.bias_a) <= 1e-3f)
+                                  : (realtime->sensorless.output.stage >= 4u ||
+                                     realtime->sensorless.elapsed_us >= 300000u);
+    if (allow_cmd_id && isfinite(cmd_id_a))
+        id_a += cmd_id_a;
     sensorless_alpha_v = realtime->sensorless.output.alpha_v;
     sensorless_beta_v = realtime->sensorless.output.beta_v;
     if (ref->sensorless_config.startup && realtime->sensorless.hfi_active) {

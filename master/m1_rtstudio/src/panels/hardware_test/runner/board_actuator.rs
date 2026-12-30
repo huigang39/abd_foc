@@ -4,7 +4,7 @@ use crate::panels::hardware_test::spec::{
 };
 
 fn snapshot_channel_errors(orch: &SharedOrchestrator) -> Vec<(u64, u64, u64)> {
-    let Ok(full) = rpc_ok(orch, "rtlink", "device.query", json!({"view": "full"})) else {
+    let Ok(full) = call_ok(orch, "rtlink", "device.query", json!({"view": "full"})) else {
         return Vec::new();
     };
     full["diagnostics"]["sample"]["channels"]
@@ -81,7 +81,7 @@ pub(super) fn run_board_mcu_clock(
         let deadline = Instant::now() + Duration::from_millis(800);
         loop {
             check_cancelled(cancel)?;
-            let f = rpc_ok(orch, "rtlink", "device.query", json!({"view": "feedback"}))?;
+            let f = call_ok(orch, "rtlink", "device.query", json!({"view": "feedback"}))?;
             let seq = f["feedbackSequence"].as_u64().unwrap_or(0);
             if seq > 0 && prev_seq != Some(seq) {
                 let sample_us = f["txpdoValues"]["sample_us"]

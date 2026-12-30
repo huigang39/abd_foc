@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Sequence
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT_DIR = ROOT / "test" / "t2_slave" / "snapshots"
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
-REPRESENTATIVE_PROJECTS = ("NEO_75H_LD", "YITA_100P")
+REPRESENTATIVE_PROJECTS = ("NEO_75H_LD", "YITA_100P_C")
 
 
 def resolve_cc(explicit: Optional[str]) -> str:

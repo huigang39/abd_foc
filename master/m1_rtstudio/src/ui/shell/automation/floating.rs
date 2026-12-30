@@ -122,6 +122,7 @@ fn open(ctx: &StudioCtx, id: &str, at: Option<Point<Points>>) -> Result<Value, S
             let id = body_id.clone();
             let workspace = ws.clone();
             let view_ctx = c.clone();
+            provide_context(view_ctx.clone());
             if let Some(ws_id) = workspace.as_str() {
                 view_ctx.bind_floating_scope_clear_key(ws_id, &id);
             }

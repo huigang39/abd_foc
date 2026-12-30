@@ -2,7 +2,11 @@ use super::*;
 
 impl RtlinkDaemonState {
     pub(in crate::daemon) fn serialize_workflows(&self) -> Vec<Value> {
-        let workflow_defs: &[Value] = if let Some(t) = &self.tchl_active {
+        let workflow_defs: &[Value] = if let Some(f) = &self.fsa_active {
+            &f.workflows
+        } else if let Some(c) = &self.canopen_active {
+            &c.workflows
+        } else if let Some(t) = &self.tchl_active {
             &t.workflows
         } else if let Some(h) = &self.huayan_active {
             &h.workflows
@@ -35,10 +39,9 @@ impl RtlinkDaemonState {
             let cal_bits = if self.connected && wf_id == "friction_id" && self.has_canfd_pdo() {
                 self.sdo.thermal_models.iter().fold(cal_bits, |bits, p| {
                     bits | match p["targetC"].as_u64() {
-                        Some(20) => 0x100,
-                        Some(40) => 0x200,
-                        Some(60) => 0x400,
-                        Some(80) => 0x800,
+                        Some(30) => 0x100,
+                        Some(50) => 0x200,
+                        Some(70) => 0x400,
                         _ => 0,
                     }
                 })
@@ -81,7 +84,7 @@ impl RtlinkDaemonState {
                 })
                 .collect();
             let thermal = wf_id == "friction_id" && !variants_out.is_empty();
-            let point_count = ((cal_bits >> 8) & 15).count_ones();
+            let point_count = ((cal_bits >> 8) & 7).count_ones();
             let idle = self.connected
                 && !matches!(
                     phase,
@@ -89,7 +92,7 @@ impl RtlinkDaemonState {
                 );
             let calibrated = idle
                 && if thermal {
-                    point_count == 4
+                    point_count == 3
                 } else if variants_out.is_empty() || wf_id == "friction_id" {
                     hw_calibrated
                         || (wf["completedMask"].is_null()
@@ -150,9 +153,9 @@ impl RtlinkDaemonState {
                 .unwrap_or(&default_done_lbl);
             let has_result = calibrated || (idle && thermal && (point_count != 0 || hw_calibrated));
             let completed_lbl = if thermal && point_count != 0 {
-                format!("已辨识 {point_count}/4")
+                format!("已辨识 {point_count}/3")
             } else if thermal && hw_calibrated {
-                "普通模型 · 0/4".to_owned()
+                "普通模型 · 0/3".to_owned()
             } else {
                 completed_lbl.to_owned()
             };

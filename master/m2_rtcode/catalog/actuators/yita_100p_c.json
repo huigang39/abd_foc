@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "kind": "actuator",
+  "asset": {
+    "id": "yita_100p_c",
+    "name": "YITA_100P_C",
+    "motor": {
+      "polePairs": 14,
+      "statorSlots": null,
+      "resistanceOhm": 0.095833333,
+      "inductanceDH": 8.9633333333e-05,
+      "inductanceQH": 9.32e-05,
+      "fluxWb": 0.006063,
+      "torqueConstantNmA": null,
+      "ratedCurrentA": 18.0,
+      "maxCurrentA": 80.0,
+      "ratedVelocityRpm": 1000.0,
+      "maxVelocityRpm": 3000.0,
+      "inertiaKgM2": 8.6353e-05,
+      "ratedTorqueNm": 4.5139,
+      "maxTorqueNm": 9.0278,
+      "warningTemperatureC": 85.0,
+      "maxTemperatureC": 105.0,
+      "ntcModel": "B3900_100K"
+    },
+    "reducer": {
+      "ratio": 22.1538,
+      "efficiency": null,
+      "backlashArcmin": null,
+      "ratedOutputTorqueNm": 100.0,
+      "maxOutputTorqueNm": 200.0,
+      "peakTorqueMargin": 1.2
+    },
+    "torqueCalibration": [],
+    "sensors": {
+      "torque": "NONE"
+    },
+    "torqueCalibrationEnabled": false,
+    "boardConfig": {
+      "shuntResistanceOhm": 0.002,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 50.0,
+      "gateDriver": "discrete",
+      "motorNtcDividerOhm": 10000
+    }
+  }
+}

@@ -314,6 +314,19 @@ fn host_value(
 }
 
 impl RtlinkDaemonState {
+    fn host_command_value(&self, entry: &ObjectEntry, packet: &[u8]) -> Option<f64> {
+        let raw = host_value(entry, packet, &self.rxpdo_values)?;
+        match entry.key() {
+            "cmd_torque_nm" if !self.effort_is_torque_nm() => {
+                Some(self.current_a_to_output_torque_nm(raw))
+            }
+            "cmd_iq_a" if self.effort_is_torque_nm() => {
+                Some(self.output_torque_nm_to_current_a(raw))
+            }
+            _ => Some(raw),
+        }
+    }
+
     pub fn compute_host_command_values(&self) -> BTreeMap<String, f64> {
         if let Some(dev) = &self.external_device {
             return dev.host_command_values();
@@ -354,13 +367,20 @@ impl RtlinkDaemonState {
             out.insert("cmd_controlword".into(), f64::from(yt.last_rx.controlword));
             return out;
         }
+        if let Some(fsa) = &self.fsa_active {
+            return fsa.host_commands_map();
+        }
+        if let Some(co) = &self.canopen_active {
+            return co.host_commands_map();
+        }
         let packet = self.build_host_command_preview_packet(self.started.elapsed().as_secs_f64());
         self.profile
             .pdo
             .host_commands
             .iter()
             .filter_map(|entry| {
-                host_value(entry, &packet, &self.rxpdo_values).map(|v| (entry.key().to_owned(), v))
+                self.host_command_value(entry, &packet)
+                    .map(|v| (entry.key().to_owned(), v))
             })
             .collect()
     }
@@ -408,6 +428,30 @@ impl RtlinkDaemonState {
         {
             return unit.to_owned();
         }
+        if let Some(fsa) = &self.fsa_active
+            && let Some(unit) = fsa
+                .txpdo_entries
+                .iter()
+                .chain(fsa.rxpdo_entries.iter())
+                .chain(fsa.host_command_entries.iter())
+                .find(|entry| entry["id"].as_str() == Some(key))
+                .and_then(|entry| entry["unit"].as_str())
+                .filter(|u| !u.is_empty())
+        {
+            return unit.to_owned();
+        }
+        if let Some(co) = &self.canopen_active
+            && let Some(unit) = co
+                .txpdo_entries
+                .iter()
+                .chain(co.rxpdo_entries.iter())
+                .chain(co.host_command_entries.iter())
+                .find(|entry| entry["id"].as_str() == Some(key))
+                .and_then(|entry| entry["unit"].as_str())
+                .filter(|u| !u.is_empty())
+        {
+            return unit.to_owned();
+        }
         self.profile
             .pdo
             .txpdo
@@ -424,6 +468,8 @@ impl RtlinkDaemonState {
         let suppress_host = self.tchl_active.is_some()
             || self.huayan_active.is_some()
             || self.yt_active.is_some()
+            || self.fsa_active.is_some()
+            || self.canopen_active.is_some()
             || self.external_device.is_some();
         let commands: &[ObjectEntry] = if suppress_host {
             &[]
@@ -449,9 +495,13 @@ impl RtlinkDaemonState {
             commands,
             |key| self.channel_unit(key),
         );
+        let same_columns =
+            !self.scope_layout.channels.is_empty() && self.scope_layout.channels == next.channels;
         self.scope_layout = next;
-        self.scope_channel_version = self.scope_channel_version.wrapping_add(1).max(1);
-        self.pending_scope_rows.clear();
+        if !same_columns {
+            self.scope_channel_version = self.scope_channel_version.wrapping_add(1).max(1);
+            self.pending_scope_rows.clear();
+        }
     }
 
     pub(in crate::daemon) fn clamp_monotonic_scope_time(
@@ -482,6 +532,8 @@ impl RtlinkDaemonState {
         let commands: &[ObjectEntry] = if self.tchl_active.is_some()
             || self.huayan_active.is_some()
             || self.yt_active.is_some()
+            || self.fsa_active.is_some()
+            || self.canopen_active.is_some()
             || self.external_device.is_some()
         {
             &[]
@@ -489,7 +541,17 @@ impl RtlinkDaemonState {
             &self.profile.pdo.host_commands
         };
         let layout = &self.scope_layout;
-        let packet = (!layout.host.is_empty()).then(|| self.build_host_command_preview_packet(t_s));
+        let host_vals: Option<Vec<f64>> = (!layout.host.is_empty()).then(|| {
+            let packet = self.build_host_command_preview_packet(t_s);
+            layout
+                .host
+                .iter()
+                .map(|&idx| {
+                    self.host_command_value(&commands[idx], &packet)
+                        .unwrap_or(f64::NAN)
+                })
+                .collect()
+        });
         let rows = &mut self.pending_scope_rows;
         let start = rows.append(layout.channels.len(), t_s);
         rows.data.extend(tx.values().copied());
@@ -498,10 +560,8 @@ impl RtlinkDaemonState {
                 .zip(&layout.rx)
                 .filter_map(|(&v, (_, include))| include.then_some(v)),
         );
-        if let Some(packet) = packet {
-            rows.data.extend(layout.host.iter().map(|&idx| {
-                host_value(&commands[idx], &packet, &self.rxpdo_values).unwrap_or(f64::NAN)
-            }));
+        if let Some(vals) = host_vals {
+            rows.data.extend(vals);
         }
         debug_assert_eq!(rows.data.len() - start, rows.stride);
         self.last_scope_t_s = self.last_scope_t_s.max(t_s);
@@ -525,6 +585,8 @@ impl RtlinkDaemonState {
         let commands: &[ObjectEntry] = if self.tchl_active.is_some()
             || self.huayan_active.is_some()
             || self.yt_active.is_some()
+            || self.fsa_active.is_some()
+            || self.canopen_active.is_some()
             || self.external_device.is_some()
         {
             &[]
@@ -542,7 +604,8 @@ impl RtlinkDaemonState {
         );
         if let Some(packet) = packet {
             row.extend(layout.host.iter().map(|&idx| {
-                host_value(&commands[idx], &packet, &self.rxpdo_values).unwrap_or(f64::NAN)
+                self.host_command_value(&commands[idx], &packet)
+                    .unwrap_or(f64::NAN)
             }));
         }
         Some(row)

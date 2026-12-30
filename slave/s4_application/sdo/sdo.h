@@ -86,17 +86,18 @@ typedef struct {
     bool backup_log_preparing, backup_log_writing, backup_log_overflow, backup_zero_pending;
     bool calibration_seen, backup_calibration_pending;
     bool torque_zero_seen, friction_seen, backup_friction_pending;
-    bool ripple_seen, backup_ripple_pending;
+    bool harmonic_reducer_torque_ripple_seen, backup_harmonic_reducer_torque_ripple_pending;
     bool backup_cogging_pending;
-    bool backup_friction_limit_pending, backup_ripple_limit_pending, backup_cogging_limit_pending;
-    float backup_harmonic[2 + TORQUE_HARMONIC_TERMS];
+    bool backup_friction_limit_pending, backup_harmonic_reducer_torque_ripple_limit_pending,
+        backup_cogging_limit_pending;
+    float backup_harmonic_reducer_torque_harmonic[2 + HARMONIC_REDUCER_TORQUE_HARMONIC_TERMS];
     float backup_observed[5], backup_migrated[12];
     TorqueResidualModel backup_residual, review_residual;
     bool backup_torque_zero_pending, backup_residual_pending;
     bool backup_sdo_pending, backup_sdo_saving;
     FrictionConfig review_friction;
     FrictionTable review_table, backup_table;
-    TorqueHarmonicConfig review_harmonic;
+    HarmonicReducerTorqueHarmonicConfig review_harmonic_reducer_torque_harmonic;
     CoggingConfig review_cogging, backup_cogging;
     float review_position_offset_rad, review_zero_nm;
     float review_alignment[5];

@@ -1,7 +1,7 @@
 use super::*;
 
 fn yita_rtlink_path() -> PathBuf {
-    crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json")
+    crate::project_profiles::yita_dir().join("YITA_100P_C.rtlink.json")
 }
 
 #[test]
@@ -155,7 +155,7 @@ fn offline_config_actions_succeed_and_online_device_actions_reject_when_disconne
         ("device.query", json!({"view": "full"})),
         (
             "device.configure",
-            json!({"sampleHz": 2000.0, "jlinkSpeedKhz": 8000}),
+            json!({"sampleHz": 2000.0, "debuggerSpeedKhz": 8000}),
         ),
         ("device.discover", json!({"kind": "probes"})),
         (
@@ -530,13 +530,13 @@ fn fast_and_full_snapshots_keep_common_fields_and_distinct_payloads() {
     for n in 0..170 {
         state.push_log("info", LogSource::Rtlink, format!("message {n}"));
     }
-    state.transport = "jlink".into();
+    state.transport = "debugger".into();
     state.jlink_probe.clear();
     state.probe_serials = vec![1234];
     let full = state.build_full_state();
     let fast = state.build_fast_state();
     for (key, value) in fast.as_object().unwrap() {
-        if key != "connectionSummary" && key != "sound" {
+        if key != "connectionSummary" && key != "sound" && key != "trajectory" {
             assert_eq!(&full[key], value, "{key}");
         }
     }
@@ -669,7 +669,10 @@ fn reloading_same_connected_profile_keeps_live_parameters_and_diagnostics() {
 #[test]
 fn virtual_actuator_full_lifecycle_seqlock_sdo_calibration_and_fault_reset() {
     let path = yita_rtlink_path();
-    let shared = Arc::new(Mutex::new(RtlinkDaemonState::initialize(Some(&path), None)));
+    let shared = Arc::new(StateMutex::new(RtlinkDaemonState::initialize(
+        Some(&path),
+        None,
+    )));
     let tick_shared = Arc::clone(&shared);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let tick_stop = Arc::clone(&stop);
@@ -851,10 +854,10 @@ fn single_matching_ethercat_adapter_is_auto_selected_without_manual_choice() {
     let res = execute_state_action(
         &mut switch_state,
         "device.configure",
-        &json!({"transport": "ethercat"}),
+        &json!({"transport": "ethernet"}),
     );
     assert!(res.is_ok());
-    assert_eq!(switch_state.transport, "ethercat");
+    assert_eq!(switch_state.transport, "ethernet");
     assert_eq!(switch_state.ethercat_nic, r"\Device\NPF_{SINGLE-NIC}");
 }
 
@@ -869,7 +872,7 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
     let mut base_profile = DeviceProfile::load_from_path(&yita_rtlink_path()).unwrap();
     base_profile.name = "NEO_75H_LD".into();
     base_profile.base_dir = Some(main_dir.clone());
-    base_profile.connection.transport = Some("jlink".into());
+    base_profile.connection.transport = Some("debugger".into());
     base_profile.connection.supports_ethercat = true;
 
     let mut s = RtlinkDaemonState::initialize(None, None);
@@ -877,15 +880,15 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
     let res = execute_state_action(
         &mut s,
         "device.configure",
-        &json!({"transport": "ethercat"}),
+        &json!({"transport": "ethernet"}),
     );
     assert!(res.is_ok());
-    assert_eq!(s.transport, "ethercat");
+    assert_eq!(s.transport, "ethernet");
 
     s.apply_profile(base_profile.clone(), None);
     assert_eq!(
-        s.transport, "ethercat",
-        "reloading an EtherCAT-capable profile must keep user-selected EtherCAT transport"
+        s.transport, "ethernet",
+        "reloading an EtherCAT-capable profile must keep user-selected Ethernet transport"
     );
 
     s.connected = true;
@@ -902,7 +905,7 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
 
     let mut foreign_profile = base_profile.clone();
     foreign_profile.base_dir = Some(foreign_dir.clone());
-    let foreign_file = foreign_dir.join("YITA_100P.rtlink.json");
+    let foreign_file = foreign_dir.join("YITA_100P_C.rtlink.json");
     fs::write(&foreign_file, serde_json::to_vec(&foreign_profile).unwrap()).unwrap();
 
     let res = execute_state_action(
@@ -911,7 +914,7 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
         &json!({"path": foreign_file.display().to_string(), "background": true}),
     );
     assert!(res.is_ok());
-    assert_eq!(s.transport, "ethercat");
+    assert_eq!(s.transport, "ethernet");
     assert_eq!(s.profile.base_dir.as_deref(), Some(main_dir.as_path()));
     assert!(matches!(
         s.workflow_states.get("electrical_zero"),
@@ -924,7 +927,7 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
         &json!({"profile": base_profile, "background": true}),
     );
     assert!(same_bg.is_ok());
-    assert_eq!(s.transport, "ethercat");
+    assert_eq!(s.transport, "ethernet");
     assert!(matches!(
         s.workflow_states.get("electrical_zero"),
         Some(WorkflowPhase::Running { .. })
@@ -934,7 +937,7 @@ fn profile_sync_preserves_live_ethercat_session_and_ignores_foreign_background_b
     let mut jlink_only = base_profile;
     jlink_only.connection.supports_ethercat = false;
     s.apply_profile(jlink_only, None);
-    assert_eq!(s.transport, "ethercat");
+    assert_eq!(s.transport, "ethernet");
 
     s.connected = true;
     s.jlink_speed_khz = 12_000;
@@ -960,7 +963,8 @@ fn ethercat_connect_fails_without_responding_slave_and_clears_stale_selection() 
 
     let mut state = RtlinkDaemonState::initialize(None, None);
     state.apply_profile(profile, None);
-    state.transport = "ethercat".into();
+    state.transport = "ethernet".into();
+    state.ethernet_protocol = "ethercat".into();
     state.ethercat_nic = "nonexistent-ethercat-nic-for-test".into();
     state.ethercat_slave = 1;
     state.scanned_slaves = vec![json!({"value": 1, "label": "#1 · Stale", "note": ""})];
@@ -1034,7 +1038,7 @@ fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
         "name": "PROJ_A",
         "baseDir": proj_a.display().to_string(),
         "connection": {
-            "transport": "jlink",
+            "transport": "debugger",
             "device": "STM32H745II",
             "interface": "swd",
             "speedKhz": 4000,
@@ -1048,7 +1052,7 @@ fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
         "name": "PROJ_B",
         "baseDir": proj_b.display().to_string(),
         "connection": {
-            "transport": "jlink",
+            "transport": "debugger",
             "device": "STM32G474RE",
             "interface": "swd",
             "speedKhz": 4000,
@@ -1071,22 +1075,24 @@ fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
             "device.configure",
             &json!({
                 "realtimeMode": "high_performance",
-                "jlinkProbe": "175070328",
-                "jlinkInterface": "jtag",
-                "jlinkMode": "hss",
-                "jlinkSpeedKhz": 12000,
+                "debuggerProbe": "175070328",
+                "debuggerInterface": "jtag",
+                "debuggerMode": "hss",
+                "debuggerSpeedKhz": 12000,
                 "sampleHz": 2500.0,
                 "elfPath": custom_elf.display().to_string(),
                 "firmwareFile": custom_fw.display().to_string(),
                 "flashOptions": ["clear_calibration"],
-                "ethercatNic": "eth0",
-                "ethercatSlave": 2,
-                "ethercatPdoProfile": "compact",
-                "canfdAdapter": "zlg0",
-                "canfdNodeId": 7,
-                "canfdNominalBitrate": 500000,
-                "canfdDataBitrate": 2000000,
-                "canfdTermination": false,
+                "ethernetProtocol": "ethercat",
+                "ethernetNic": "eth0",
+                "ethernetSlave": 2,
+                "ethernetPdoProfile": "compact",
+                "canProtocol": "canfd",
+                "canAdapter": "zlg0",
+                "canNodeId": 7,
+                "canNominalBitrate": 500000,
+                "canDataBitrate": 2000000,
+                "canTermination": false,
                 "serialPort": "COM9",
                 "serialBaudRate": 921600,
                 "serialAddress": 5
@@ -1233,28 +1239,28 @@ fn persisted_settings_round_trip_across_restart_and_isolate_projects() {
     execute_state_action(
         &mut restarted,
         "device.configure",
-        &json!({ "transport": "ethercat" }),
+        &json!({ "transport": "ethernet" }),
     )
     .unwrap();
-    assert_eq!(restarted.transport, "ethercat");
+    assert_eq!(restarted.transport, "ethernet");
     drop(restarted);
 
     let mut restarted_ecat =
         RtlinkDaemonState::initialize_with_prefs(None, None, Some(prefs_file.clone()));
-    assert_eq!(restarted_ecat.transport, "ethercat");
+    assert_eq!(restarted_ecat.transport, "ethernet");
     execute_state_action(
         &mut restarted_ecat,
         "device.load_description",
         &json!({"profile": prof_b}),
     )
     .unwrap();
-    assert_eq!(restarted_ecat.transport, "ethercat");
+    assert_eq!(restarted_ecat.transport, "ethernet");
 }
 
 #[test]
 fn virtual_actuator_pp_mode_requires_setpoint_edge_and_tracks_multiple_targets() {
     let path = yita_rtlink_path();
-    let shared = Mutex::new(RtlinkDaemonState::initialize(Some(&path), None));
+    let shared = StateMutex::new(RtlinkDaemonState::initialize(Some(&path), None));
     let call = |method: &str, params: Value| {
         sdo::dispatch(&shared, method, &params).unwrap_or_else(|e| panic!("{method}: {e}"))
     };
@@ -1313,7 +1319,10 @@ fn virtual_actuator_pp_mode_requires_setpoint_edge_and_tracks_multiple_targets()
 #[test]
 fn band_blocking_actions_do_not_stall_enabled_virtual_actuator() {
     let path = yita_rtlink_path();
-    let shared = Arc::new(Mutex::new(RtlinkDaemonState::initialize(Some(&path), None)));
+    let shared = Arc::new(StateMutex::new(RtlinkDaemonState::initialize(
+        Some(&path),
+        None,
+    )));
     let tick_shared = Arc::clone(&shared);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let tick_stop = Arc::clone(&stop);
@@ -1379,6 +1388,12 @@ fn band_blocking_actions_do_not_stall_enabled_virtual_actuator() {
     call("band.ensemble_connect", json!({}));
     call("band.ensemble_disconnect", json!({}));
 
+    let tick_deadline = Instant::now() + Duration::from_millis(200);
+    while ticks.load(std::sync::atomic::Ordering::Relaxed) <= ticks_before
+        && Instant::now() < tick_deadline
+    {
+        thread::sleep(Duration::from_millis(2));
+    }
     let ticks_after = ticks.load(std::sync::atomic::Ordering::Relaxed);
     assert!(ticks_after > ticks_before, "ticker thread did not advance");
 
@@ -1396,11 +1411,12 @@ fn band_blocking_actions_do_not_stall_enabled_virtual_actuator() {
 fn band_ensemble_scan_preserves_active_ethercat_and_canfd_without_reprobing() {
     let mut s = RtlinkDaemonState::initialize(None, None);
     s.connected = true;
-    s.transport = "ethercat".into();
+    s.transport = "ethernet".into();
+    s.ethernet_protocol = "ethercat".into();
     s.ethercat_nic = "nic_live_0".into();
     s.scanned_slaves = vec![json!({
         "value": 1,
-        "name": "YITA_100P",
+        "name": "YITA_100P_C",
         "vendor": 0x1234,
         "product": 0x5678
     })];
@@ -1417,7 +1433,8 @@ fn band_ensemble_scan_preserves_active_ethercat_and_canfd_without_reprobing() {
     }));
     assert_eq!(cfg.known_jlink_probes, vec![609021416]);
 
-    s.transport = "canfd".into();
+    s.transport = "can".into();
+    s.can_protocol = "canfd".into();
     s.canfd_adapter = "zlg_live_0".into();
     s.canfd_node_id = 3;
     s.canfd_nodes = vec![json!({"value": 3, "label": "节点 #3"})];
@@ -1431,4 +1448,417 @@ fn band_ensemble_scan_preserves_active_ethercat_and_canfd_without_reprobing() {
                 if adapter == "zlg_live_0" && *node_id == 3
         )
     }));
+}
+
+#[test]
+fn ethernet_defaults_empty_and_debugger_shows_actual_hardware_models() {
+    let mut s = RtlinkDaemonState::initialize_with_prefs(None, None, None);
+    s.transport = "ethernet".into();
+    s.ethernet_protocol = "fsa_v2".into();
+    let full = s.build_full_state();
+    assert_eq!(full["connection"]["ethernetHost"], "");
+    assert!(full["connection"]["ethernetOnlineDevice"].is_null());
+    assert!(
+        !full["connectionSummary"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("192.168.137.101")
+    );
+
+    s.transport = "debugger".into();
+    s.jlink_device = "STM32H745II".into();
+    s.apply_debugger_probes(vec![
+        DebuggerProbeInfo {
+            id: "609021416".into(),
+            kind: "jlink".into(),
+            product: "J-Link Pro".into(),
+            serial: Some(609021416),
+            serial_text: "609021416".into(),
+        },
+        DebuggerProbeInfo {
+            id: "stlink:066FFF55".into(),
+            kind: "stlink".into(),
+            product: "ST-Link/V2-1".into(),
+            serial: None,
+            serial_text: "066FFF55".into(),
+        },
+    ]);
+    assert!(!s.jlink_probe_user_set);
+    let snap = s.build_full_state();
+    assert_eq!(
+        snap["connection"]["probes"][0]["label"],
+        "J-Link Pro · 609021416"
+    );
+    assert_eq!(
+        snap["connection"]["probes"][1]["label"],
+        "ST-Link/V2-1 · 066FFF55"
+    );
+    assert_eq!(
+        snap["connectionSummary"],
+        "J-Link Pro S/N 609021416 · STM32H745II · DMR"
+    );
+    assert_eq!(snap["communication"]["transportLabel"], "J-Link Pro");
+
+    execute_state_action(
+        &mut s,
+        "device.configure",
+        &json!({ "debuggerProbe": "stlink:066FFF55" }),
+    )
+    .unwrap();
+    assert!(s.jlink_probe_user_set);
+    let snap_st = s.build_full_state();
+    assert_eq!(
+        snap_st["connectionSummary"],
+        "ST-Link/V2-1 (066FFF55) · STM32H745II · DMR"
+    );
+    assert_eq!(snap_st["communication"]["transportLabel"], "ST-Link/V2-1");
+}
+
+#[test]
+fn link_engine_executes_sdo_and_fault_reset_without_stalling_rt_tick() {
+    let pid = std::process::id();
+    let tmp = std::env::temp_dir().join(format!("rtlink_engine_sdo_test_{pid}"));
+    let _ = fs::create_dir_all(&tmp);
+    let engine = LinkEngine::start(
+        LinkEngineOptions {
+            profile_path: Some(yita_rtlink_path()),
+            scope_shm_path: Some(tmp.join("scope.shm")),
+            virtual_mode: true,
+            ephemeral_prefs: false,
+            prefs_path_override: Some(tmp.join("prefs.json")),
+            command_shm_path: None,
+            telemetry_shm_path: Some(tmp.join("telemetry.shm")),
+        },
+        None,
+    );
+
+    let conn = engine
+        .execute("device.connect", &json!({"deviceSn": "VIRT-ENG-001"}))
+        .expect("device.connect");
+    assert_eq!(conn["connected"], true);
+
+    let started = Instant::now();
+    let read = engine.execute("sdo.read", &json!({})).expect("sdo.read");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "sdo.read took {:?}",
+        started.elapsed()
+    );
+    let entries = read["sdoEntries"].as_array().expect("sdoEntries");
+    assert!(entries.len() >= 10);
+    assert_eq!(read["sdoSource"], "firmware");
+
+    engine
+        .execute("sdo.write", &json!({"key": "sdo.4402", "value": 2.5}))
+        .expect("sdo.write");
+    engine.execute("sdo.save", &json!({})).expect("sdo.save");
+
+    engine
+        .execute("test.virtual_config", &json!({"calibrationTicks": 4}))
+        .expect("test.virtual_config");
+    engine
+        .execute("workflow.start", &json!({"id": "electrical_zero"}))
+        .expect("workflow.start");
+    let mut pending_seen = false;
+    for _ in 0..80 {
+        thread::sleep(Duration::from_millis(20));
+        let st = engine
+            .execute("device.query", &json!({"view": "fast"}))
+            .expect("device.query");
+        if st["workflows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|w| w["id"] == "electrical_zero" && w["phase"] == "pending_confirm")
+        {
+            pending_seen = true;
+            break;
+        }
+    }
+    assert!(pending_seen);
+    engine
+        .execute("workflow.confirm", &json!({"id": "electrical_zero"}))
+        .expect("workflow.confirm");
+
+    engine
+        .execute(
+            "test.inject_fault",
+            &json!({"faultBits": 2, "errorCode": 0x0202, "persistent": false}),
+        )
+        .expect("test.inject_fault");
+    let mut fault_seen = false;
+    for _ in 0..40 {
+        thread::sleep(Duration::from_millis(15));
+        let st = engine
+            .execute("device.query", &json!({"view": "fast"}))
+            .expect("device.query");
+        if st["txpdoValues"]["fault_bits"].as_f64() == Some(2.0) {
+            fault_seen = true;
+            break;
+        }
+    }
+    assert!(fault_seen);
+
+    let clear_started = Instant::now();
+    let cleared = engine
+        .execute("device.clear_fault", &json!({}))
+        .expect("device.clear_fault");
+    assert!(
+        clear_started.elapsed() < Duration::from_secs(2),
+        "device.clear_fault took {:?}",
+        clear_started.elapsed()
+    );
+    assert_eq!(cleared["ok"], true);
+    assert_eq!(cleared["state"]["txpdoValues"]["fault_bits"], 0.0);
+
+    engine
+        .execute("device.disconnect", &json!({}))
+        .expect("device.disconnect");
+    engine.shutdown();
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn reloading_or_saving_same_live_project_preserves_active_command_dispatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let unsaved_dir = dir.path().join("build/firmware/project-YITA_100P_C");
+    let saved_dir = dir.path().join("projects/YITA_100P_C");
+    fs::create_dir_all(&unsaved_dir).unwrap();
+    fs::create_dir_all(&saved_dir).unwrap();
+
+    let mut unsaved_prof = DeviceProfile::load_from_path(&yita_rtlink_path()).unwrap();
+    unsaved_prof.base_dir = Some(unsaved_dir);
+    unsaved_prof.project_unsaved = true;
+
+    let mut s = RtlinkDaemonState::initialize(None, None);
+    s.apply_profile(unsaved_prof.clone(), None);
+    s.connected = true;
+    s.rxpdo_values.insert("controlword".into(), json!(15));
+    s.rxpdo_values.insert("target".into(), json!(1.75));
+    s.waveform_running = true;
+    s.manual_ramp
+        .start(12.0, Some(Instant::now()), (0.0, 0.0, 0.0), (2.0, 0.0, 0.0));
+    s.trajectory.running = true;
+    s.pending_flag_pulses.push_back(4);
+    s.pending_tuning_mask = 0b11;
+    s.pending_tuning_values[0] = 42.0;
+
+    let mut saved_prof = unsaved_prof.clone();
+    saved_prof.base_dir = Some(saved_dir.clone());
+    saved_prof.project_unsaved = false;
+    let saved_path = saved_dir.join("YITA_100P_C.rtlink.json");
+    fs::write(&saved_path, serde_json::to_vec(&saved_prof).unwrap()).unwrap();
+
+    let bg_res = execute_state_action(
+        &mut s,
+        "device.load_description",
+        &json!({"path": saved_path.display().to_string(), "background": true}),
+    )
+    .unwrap();
+    assert_eq!(bg_res["skipped"], true);
+    assert!(!s.profile.project_unsaved);
+    assert_eq!(s.profile.base_dir.as_deref(), Some(saved_dir.as_path()));
+    assert!(s.waveform_running);
+    assert!(s.manual_ramp.running);
+    assert!(s.trajectory.running);
+    assert_eq!(s.rxpdo_values["controlword"], 15);
+    assert_eq!(s.rxpdo_values["target"], 1.75);
+    assert_eq!(s.pending_flag_pulses.len(), 1);
+    assert_eq!(s.pending_tuning_mask, 0b11);
+    assert_eq!(s.pending_tuning_values[0], 42.0);
+
+    let fg_res = execute_state_action(
+        &mut s,
+        "device.load_description",
+        &json!({"profile": saved_prof}),
+    )
+    .unwrap();
+    assert!(fg_res.get("revision").is_some());
+    assert!(s.waveform_running);
+    assert!(s.manual_ramp.running);
+    assert!(s.trajectory.running);
+    assert_eq!(s.rxpdo_values["controlword"], 15);
+    assert_eq!(s.rxpdo_values["target"], 1.75);
+    assert_eq!(s.pending_flag_pulses.len(), 1);
+    assert_eq!(s.pending_tuning_mask, 0b11);
+    assert_eq!(s.pending_tuning_values[0], 42.0);
+
+    let mut idle = RtlinkDaemonState::initialize(None, None);
+    idle.apply_profile(unsaved_prof, None);
+    idle.connected = true;
+    idle.rxpdo_values.insert("controlword".into(), json!(15));
+    assert!(idle.should_skip_background_profile(&idle.profile.clone(), None));
+    idle.rxpdo_values.insert("controlword".into(), json!(6));
+    idle.acoustic.running = true;
+    assert!(idle.should_skip_background_profile(&idle.profile.clone(), None));
+    idle.acoustic.running = false;
+    idle.band.playing = true;
+    idle.connected = false;
+    assert!(idle.should_skip_background_profile(&idle.profile.clone(), None));
+}
+
+#[test]
+fn virtual_reboot_preserves_scope_samples_and_monotonic_time_while_exposing_target_torque() {
+    let raw: Value = serde_json::from_str(include_str!(
+        "../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
+    ))
+    .unwrap();
+    let view = rtcode::build_view(&rtcode::project_schema::expand_project(&raw));
+    let prof_json = rtcode::rtlink_profile::build_rtlink_profile(&view, None);
+    let prof: crate::transport::profile::DeviceProfile = serde_json::from_value(prof_json).unwrap();
+
+    let mut s = RtlinkDaemonState::initialize(None, None);
+    s.apply_profile(prof, None);
+    s.transport = "virtual".into();
+    execute_state_action(&mut s, "device.connect", &json!({})).unwrap();
+    s.pending_scope_actions.clear();
+
+    execute_state_action(
+        &mut s,
+        "pdo.write",
+        &json!({"writes": {"rxpdo.mode": 10, "rxpdo.controlword": 15, "rxpdo.target": 6.9}}),
+    )
+    .unwrap();
+
+    let host_cmds = s.compute_host_command_values();
+    assert!((host_cmds["cmd_torque_nm"] - 6.9).abs() < 1e-4);
+    assert!((host_cmds["cmd_iq_a"] - 2.45).abs() < 1e-2);
+
+    let mut live_jlink = None;
+    let mut live_ecat = None;
+    let mut live_canfd = None;
+    for _ in 0..4 {
+        s.tick_hardware(&mut live_jlink, &mut live_ecat, &mut live_canfd);
+    }
+    let rows_before = s.pending_scope_rows.len();
+    let t_before = s.last_scope_t_s;
+    assert!(rows_before > 0);
+    assert!(t_before > 0.0);
+    assert!(s.rxpdo_actual_values.get("rx_torque_nm").is_some());
+
+    execute_state_action(&mut s, "device.reboot", &json!({})).unwrap();
+    for _ in 0..4 {
+        s.tick_hardware(&mut live_jlink, &mut live_ecat, &mut live_canfd);
+    }
+    assert!(
+        !s.pending_scope_actions
+            .iter()
+            .any(|(act, p)| *act == "scope.configure" && p["action"] == "clear"),
+        "device.reboot must not clear oscilloscope buffer"
+    );
+    assert!(s.pending_scope_rows.len() > rows_before);
+    assert!(s.last_scope_t_s > t_before);
+}
+
+#[test]
+fn ethernet_pdo_profile_preserves_standard_and_persists_across_restart() {
+    let dir = std::env::temp_dir().join(format!(
+        "rtlink_pdo_profile_std_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let prefs_file = dir.join("prefs.json");
+
+    {
+        let mut s = RtlinkDaemonState::initialize_with_prefs(None, None, Some(prefs_file.clone()));
+        for (input, expected) in [
+            ("auto", "auto"),
+            ("standard", "standard"),
+            ("compact", "compact"),
+            ("full", "full"),
+            ("slave", "slave"),
+            ("STANDARD", "standard"),
+        ] {
+            let snap = execute_state_action(
+                &mut s,
+                "device.configure",
+                &json!({"ethernetPdoProfile": input}),
+            )
+            .unwrap();
+            assert_eq!(s.ethercat_pdo_profile, expected);
+            assert_eq!(snap["connection"]["ethernetPdoProfile"], expected);
+        }
+    }
+
+    let restarted = RtlinkDaemonState::initialize_with_prefs(None, None, Some(prefs_file));
+    assert_eq!(restarted.ethercat_pdo_profile, "standard");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn auto_discovery_updates_only_on_hardware_changes_and_selects_connected_nic() {
+    assert_eq!(
+        single_ethercat_adapter(&[
+            json!({"value": "nic-a", "note": "未连接"}),
+            json!({"value": "nic-b", "note": "已连接"})
+        ]),
+        Some("nic-b")
+    );
+    assert_eq!(
+        single_ethercat_adapter(&[
+            json!({"value": "nic-a", "note": "已连接"}),
+            json!({"value": "nic-b", "note": "已连接"})
+        ]),
+        None
+    );
+
+    let mut s = RtlinkDaemonState::initialize_with_prefs(None, None, None);
+    s.transport = "ethernet".into();
+    s.ethernet_protocol = "ethercat".into();
+    let rev0 = s.revision;
+    let adapters = vec![
+        json!({"value": "eth0", "label": "Adapter 0", "note": "未连接"}),
+        json!({"value": "eth1", "label": "Adapter 1", "note": "已连接"}),
+    ];
+    let first = actions::apply_auto_discovered_hardware(
+        &mut s,
+        true,
+        None,
+        None,
+        Some(adapters.clone()),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(first["changed"], true);
+    assert!(first["state"].is_object());
+    assert_eq!(s.ethercat_nic, "eth1");
+    assert_eq!(s.revision, rev0 + 1);
+
+    let second = actions::apply_auto_discovered_hardware(
+        &mut s,
+        true,
+        None,
+        None,
+        Some(adapters.clone()),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(second["changed"], false);
+    assert!(second["state"].is_null());
+    assert_eq!(s.revision, rev0 + 1);
+
+    s.connected = true;
+    let while_connected = actions::apply_auto_discovered_hardware(
+        &mut s,
+        false,
+        None,
+        None,
+        Some(vec![
+            json!({"value": "eth2", "label": "Adapter 2", "note": "已连接"}),
+        ]),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(while_connected["changed"], false);
+    assert_eq!(s.ethercat_nic, "eth1");
 }

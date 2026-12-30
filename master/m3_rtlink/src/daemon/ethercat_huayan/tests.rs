@@ -8,7 +8,8 @@ use std::time::Duration;
 
 fn make_huayan_daemon(model_preset: u8) -> (RtlinkDaemonState, EthercatProtocol) {
     let mut state = RtlinkDaemonState::new(None, None);
-    state.transport = "ethercat".into();
+    state.transport = "ethernet".into();
+    state.ethernet_protocol = "ethercat".into();
     state.ethercat_nic = "eth0".into();
     state.ethercat_slave = 1;
     state.connected = true;

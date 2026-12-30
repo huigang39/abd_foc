@@ -28,7 +28,10 @@ pub use tabs::*;
 
 use crate::ui::{
     canvas_plot::paint_value_slider_canvas,
-    format::{format_range_bounds, format_si_scaled, parse_si_input},
+    format::{
+        eval_math_expr, explain_raw_number_error, explain_unit_input_error, format_in_unit,
+        format_range_bounds, normalize_unit_label, parse_unit_expr,
+    },
     theme::{dark, icon_svg, pal},
 };
 use nsh_base::{

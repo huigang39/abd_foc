@@ -2,8 +2,6 @@
 #include "angle_math.h"
 #include <math.h>
 
-#define INV_TAU 0.15915494309189533577f
-
 float report_harmonics_step(ReportHarmonics *state,
                             float phase,
                             float motor_velocity,
@@ -14,7 +12,7 @@ float report_harmonics_step(ReportHarmonics *state,
     angle_sincos(p2, &s2, &c2);
     const float c4 = c2 * c2 - s2 * s2, s4 = 2.0f * s2 * c2;
     const float abs_wm = fabsf(motor_velocity);
-    const float wm_cycles = abs_wm * INV_TAU * sample_dt;
+    const float wm_cycles = abs_wm * MATH_INV_TAU * sample_dt;
     const float f2 = wm_cycles * 2.0f;
     const float f4 = wm_cycles * 4.0f;
     const float fade2 = fmaxf(0.0f, fminf(1.0f, (0.45f - f2) * 10.0f));

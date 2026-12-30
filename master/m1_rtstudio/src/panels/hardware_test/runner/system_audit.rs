@@ -27,7 +27,7 @@ pub(super) fn run_sched_foc_isr_timing(
         Duration::from_secs_f64(d.duration_for("sched_foc_isr_timing", 0.6).max(0.35)),
         cancel,
     )?;
-    let full = rpc_ok(orch, "rtlink", "device.query", json!({"view": "full"}))?;
+    let full = call_ok(orch, "rtlink", "device.query", json!({"view": "full"}))?;
     let prof_doc = orch
         .call("rtlink", "diagnostics.profiling", json!({}))
         .unwrap_or(Value::Null);
@@ -134,10 +134,10 @@ pub(super) fn run_sched_periodic_tasks(
 ) -> Result<(String, Value), String> {
     ensure_connected(orch)?;
     let _drive = Drive::idle(orch, cancel)?;
-    let full1 = rpc_ok(orch, "rtlink", "device.query", json!({"view": "full"}))?;
+    let full1 = call_ok(orch, "rtlink", "device.query", json!({"view": "full"}))?;
     let dur = d.duration_for("sched_periodic_tasks", 0.5).max(0.3);
     sleep_cancellable(Duration::from_secs_f64(dur), cancel)?;
-    let full2 = rpc_ok(orch, "rtlink", "device.query", json!({"view": "full"}))?;
+    let full2 = call_ok(orch, "rtlink", "device.query", json!({"view": "full"}))?;
     let prof_doc = orch
         .call("rtlink", "diagnostics.profiling", json!({}))
         .unwrap_or(Value::Null);
@@ -221,13 +221,13 @@ fn check_pdo_switches_tuning(
         }
     }
 
-    rpc_ok(
+    call_ok(
         orch,
         "rtlink",
         "pdo.write",
         json!({"writes": {"rxpdo.mode": 9, "rxpdo.target": 0.0}}),
     )?;
-    let fast = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+    let fast = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
     let mut notes = Vec::new();
     let mut guard = TuningGuard {
         orch,
@@ -245,14 +245,14 @@ fn check_pdo_switches_tuning(
             (orig - 0.25).max(0.1)
         };
         guard.velocity_kp = Some(orig);
-        rpc_ok(
+        call_ok(
             orch,
             "rtlink",
             "pdo.tune",
             json!({"values": {"velocity_kp": probe}}),
         )?;
         sleep_cancellable(Duration::from_millis(80), cancel)?;
-        rpc_ok(
+        call_ok(
             orch,
             "rtlink",
             "pdo.tune",
@@ -279,7 +279,7 @@ pub(super) fn run_comm_pdo_link(
     let mut fast = Value::Null;
     while Instant::now() < deadline {
         check_cancelled(cancel)?;
-        fast = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+        fast = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
         let hz = fast["actualSampleHz"].as_f64().unwrap_or(0.0);
         if hz >= d.min_sample_hz && fast["txpdoValues"].is_object() {
             break;
@@ -295,7 +295,7 @@ pub(super) fn run_comm_pdo_link(
     while Instant::now() < hold_deadline {
         check_cancelled(cancel)?;
         sleep_cancellable(Duration::from_millis(50), cancel)?;
-        fast = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+        fast = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
         if fast["connected"] != true {
             return Err("PDO 持续校验期间设备已断开连接".into());
         }
@@ -433,7 +433,7 @@ pub(super) fn run_comm_sdo_defense(
     let over_max = max_v + span_v + 100.0;
     let under_min = min_v - span_v - 100.0;
     let ctx = mutation_context(&full, session)?;
-    if rpc_ok(
+    if call_ok(
         orch,
         "rtlink",
         "sdo.write",
@@ -445,7 +445,7 @@ pub(super) fn run_comm_sdo_defense(
             "SDO 越界防御失败: {oob_key} 接受了超上限非法写入 ({over_max} > max {max_v})"
         ));
     }
-    if rpc_ok(
+    if call_ok(
         orch,
         "rtlink",
         "sdo.write",
@@ -474,7 +474,7 @@ pub(super) fn run_comm_sdo_defense(
         if let Some(&cand) = sdo_probe_candidates(porig, pmin, pmax, is_bool, is_int).first() {
             let mut drive = Drive::idle(orch, cancel)?;
             drive.enable(9, d.max_low_velocity_current_a)?;
-            let attempt = rpc_ok(
+            let attempt = call_ok(
                 orch,
                 "rtlink",
                 "sdo.write",
@@ -738,7 +738,7 @@ pub(super) fn run_comm_watchdog_timeout(
 
     let pause_ms = 380u64;
     let started = Instant::now();
-    rpc_ok(
+    call_ok(
         orch,
         "rtlink",
         "device.pause_keepalive",
@@ -749,7 +749,7 @@ pub(super) fn run_comm_watchdog_timeout(
     let mut tripped_ms = None;
     while Instant::now() < deadline {
         check_cancelled(cancel)?;
-        let fast = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+        let fast = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
         if fast["enabled"] == false {
             tripped_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
             break;
@@ -762,7 +762,7 @@ pub(super) fn run_comm_watchdog_timeout(
         sleep_cancellable(remain, cancel)?;
     }
     let _ = orch.call("rtlink", "device.disable", json!({}));
-    let post = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+    let post = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
     let sw = post["txpdoValues"]["statusword"].as_f64().unwrap_or(0.0) as u16;
     if (sw & 0x0008) != 0 || post["statusSummary"]["state"] == "fault" {
         let _ = orch.call("rtlink", "device.clear_fault", json!({}));

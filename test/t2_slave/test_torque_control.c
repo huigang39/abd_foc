@@ -103,7 +103,7 @@ static void sensorless_transition_and_limits(void) {
 
 static void reporting_filter_is_independent(void) {
     DriveState drive = fixture();
-    drive.config.torque.harmonic.gain = 1;
+    drive.config.torque.harmonic_reducer_torque_harmonic.gain = 1;
     sample(&drive);
     sample(&drive);
     assert(drive.torque.valid && drive.torque.report_harmonics.ready);
@@ -111,7 +111,7 @@ static void reporting_filter_is_independent(void) {
     sample(&drive);
     assert(drive.torque.controller.measured_nm == 2);
     assert(drive.sample.frame.load_torque_nm == 1.875f);
-    drive.config.torque.harmonic.gain = 0;
+    drive.config.torque.harmonic_reducer_torque_harmonic.gain = 0;
     sample(&drive);
     assert(!drive.torque.report_harmonics.ready);
     assert(drive.torque.controller.measured_nm == drive.sample.frame.load_torque_nm);
@@ -213,7 +213,7 @@ static void calibrated_report_does_not_change_current(float sensor_gain, bool us
     c->controller.kv = 0;
     c->sensor_gain = sensor_gain;
     c->zero_nm = -.625f;
-    c->harmonic = (TorqueHarmonicConfig){
+    c->harmonic_reducer_torque_harmonic = (HarmonicReducerTorqueHarmonicConfig){
         .gain = use_harmonic ? .5f : 0, .limit_nm = 1, .cosine_nm = {0, .25f}};
     const float correction = use_harmonic ? .125f : 0;
     c->zero_enabled = c->zero_output_encoder = true;

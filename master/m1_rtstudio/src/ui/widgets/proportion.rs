@@ -477,6 +477,60 @@ mod tests {
         }
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct YitaLegendRowsProps {}
+
+    #[component]
+    fn YitaLegendRows(_props: YitaLegendRowsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let plan = json!({
+            "totalKib": 1024,
+            "freeKib": 0,
+            "segments": [
+                {"region": "loader", "label": "引导程序", "color": "#6366F1", "kib": 32.0, "usedKib": 22.6, "isFirmware": true},
+                {"region": "journal-a", "label": "升级日志 A", "color": "#06B6D4", "kib": 4.0, "isFirmware": false},
+                {"region": "journal-b", "label": "升级日志 B", "color": "#0891B2", "kib": 4.0, "isFirmware": false},
+                {"region": "parameters", "label": "参数区", "color": "#F59E0B", "kib": 4.0, "isFirmware": false},
+                {"region": "motion-calibration", "label": "校准区", "color": "#EC4899", "kib": 4.0, "isFirmware": false},
+                {"region": "fault-records", "label": "日志区", "color": "#EF4444", "kib": 4.0, "isFirmware": false},
+                {"region": "rv32", "label": "应用固件", "color": "#0EA5E9", "kib": 324.0, "usedKib": 279.2, "isFirmware": true},
+                {"region": "package-a", "label": "升级包 A", "color": "#14B8A6", "kib": 324.0, "isFirmware": false},
+                {"region": "package-b", "label": "升级包 B", "color": "#0D9488", "kib": 324.0, "isFirmware": false}
+            ]
+        });
+        render_proportion_bar(&plan)
+    }
+
+    #[test]
+    fn upgrade_and_storage_legends_split_into_two_distinct_rows() {
+        for width in [680.0_f32, 900.0, 1408.0] {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(width), px(800.0)));
+            core.mount_root(&Root::new::<YitaLegendRows>(YitaLegendRowsProps::default));
+            let mount = core.commit().unwrap();
+            let ja_y = find_y(&core, &mount.items, "升级日志 A");
+            let jb_y = find_y(&core, &mount.items, "升级日志 B");
+            let pa_y = find_y(&core, &mount.items, "升级包 A");
+            let pb_y = find_y(&core, &mount.items, "升级包 B");
+            assert!(
+                (ja_y - jb_y).abs() < 0.5 && (ja_y - pa_y).abs() < 0.5 && (ja_y - pb_y).abs() < 0.5,
+                "{width}: upgrade journals and packages must share row 1: ja={ja_y}, jb={jb_y}, pa={pa_y}, pb={pb_y}"
+            );
+            let param_y = find_y(&core, &mount.items, "参数区");
+            let calib_y = find_y(&core, &mount.items, "校准区");
+            let log_y = find_y(&core, &mount.items, "日志区");
+            let total_y = find_y(&core, &mount.items, "共 1 MiB");
+            assert!(
+                param_y > ja_y + 12.0,
+                "{width}: storage row must sit below upgrade row: row1={ja_y}, row2={param_y}"
+            );
+            assert!(
+                (param_y - calib_y).abs() < 0.5
+                    && (param_y - log_y).abs() < 0.5
+                    && (param_y - total_y).abs() < 0.5,
+                "{width}: parameters, calibration, logs and total must share row 2: param={param_y}, calib={calib_y}, log={log_y}, total={total_y}"
+            );
+        }
+    }
+
     fn find_y(core: &Core<ApproxTextEngine>, items: &[MountItem], needle: &str) -> f32 {
         items
             .iter()

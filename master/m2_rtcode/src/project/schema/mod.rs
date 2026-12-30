@@ -12,6 +12,29 @@ use serde_json::{Map, Value, json};
 
 pub use rt_shared::model::project::{SCHEMA_V1, is_v1};
 
+pub(crate) fn json_num_eq(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(na), Value::Number(nb)) => match (na.as_f64(), nb.as_f64()) {
+            (Some(fa), Some(fb)) => {
+                let za = if fa == 0.0 { 0.0 } else { fa };
+                let zb = if fb == 0.0 { 0.0 } else { fb };
+                za.to_bits() == zb.to_bits()
+            }
+            _ => na == nb,
+        },
+        (Value::Array(aa), Value::Array(ab)) => {
+            aa.len() == ab.len() && aa.iter().zip(ab.iter()).all(|(x, y)| json_num_eq(x, y))
+        }
+        (Value::Object(oa), Value::Object(ob)) => {
+            oa.len() == ob.len()
+                && oa
+                    .iter()
+                    .all(|(k, va)| ob.get(k).is_some_and(|vb| json_num_eq(va, vb)))
+        }
+        _ => a == b,
+    }
+}
+
 const MOTOR_KEYS: &[&str] = &[
     "polePairs",
     "statorSlots",
@@ -158,7 +181,9 @@ fn prune_same_as_default(
             out.insert(k.clone(), v.clone());
             continue;
         }
-        let same = defaults.and_then(|d| d.get(k)).is_some_and(|dv| dv == v);
+        let same = defaults
+            .and_then(|d| d.get(k))
+            .is_some_and(|dv| json_num_eq(dv, v));
         if !same && !v.is_null() {
             out.insert(k.clone(), v.clone());
         } else if !same

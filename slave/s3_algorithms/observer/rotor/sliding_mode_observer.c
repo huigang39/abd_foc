@@ -3,8 +3,6 @@
 #include <stddef.h>
 #include <string.h>
 
-static const float tau = 6.28318530717958647692f;
-
 COLD_FUNC bool sliding_mode_observer_validate(const SlidingModeObserverConfig *config) {
     return config && isfinite(config->resistance_ohm) && config->resistance_ohm >= 0 &&
            isfinite(config->inductance_d_h) && config->inductance_d_h > 0 &&
@@ -98,9 +96,9 @@ FAST_FUNC bool sliding_mode_observer_step(const SlidingModeObserverConfig *confi
             config, state, input->current_alpha_a, input->current_beta_a, 0, 0))
         return invalid(state, output);
     if (state->coefficients_period_us != input->elapsed_us) {
-        const float filter = tau * config->emf_filter_hz;
-        const float bandwidth =
-            tau * (config->extraction == 0 ? config->pll_bandwidth_hz : config->velocity_filter_hz);
+        const float filter = MATH_TAU * config->emf_filter_hz;
+        const float bandwidth = MATH_TAU * (config->extraction == 0 ? config->pll_bandwidth_hz
+                                                                    : config->velocity_filter_hz);
         if (filter * dt > 1 || bandwidth * dt > 0.25f)
             return invalid(state, output);
         const float delta =
@@ -184,8 +182,8 @@ FAST_FUNC bool sliding_mode_observer_step(const SlidingModeObserverConfig *confi
         const uint32_t flip_us = fabsf(state->velocity_rad_s) > 80.0f ? 8000u : 20000u;
         if (state->direction_elapsed_us >= flip_us) {
             state->direction = -state->direction;
-            state->angle_rad = observer_wrap_angle(state->angle_rad + tau * 0.5f);
-            state->previous_angle_rad = observer_wrap_angle(state->previous_angle_rad + tau * 0.5f);
+            state->angle_rad = observer_wrap_angle(state->angle_rad + MATH_PI);
+            state->previous_angle_rad = observer_wrap_angle(state->previous_angle_rad + MATH_PI);
             state->valid_elapsed_us = state->invalid_elapsed_us = state->direction_elapsed_us = 0;
         }
     } else if (magnitude < config->signal_floor_v) {

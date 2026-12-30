@@ -9,7 +9,7 @@ use serde_json::json;
 #[test]
 fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
     crate::install();
-    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let wb_file = project_profiles::yita_dir().join("YITA_100P_C.rtstudio.json");
     let loaded = workbench::load_workbench(Some(&wb_file), None, None);
 
     assert_eq!(loaded.doc["schema"], workbench::SCHEMA_RTSTUDIO_V1);
@@ -17,19 +17,19 @@ fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
         loaded
             .project_path
             .as_ref()
-            .is_some_and(|p| p.ends_with("YITA_100P.rtcode.json"))
+            .is_some_and(|p| p.ends_with("YITA_100P_C.rtcode.json"))
     );
     assert!(
         loaded
             .rtlink_profile_path
             .as_ref()
-            .is_some_and(|p| p.ends_with("YITA_100P.rtlink.json"))
+            .is_some_and(|p| p.ends_with("YITA_100P_C.rtlink.json"))
     );
     assert!(
         loaded
             .rtscope_profile_path
             .as_ref()
-            .is_some_and(|p| p.ends_with("YITA_100P.rtscope.json"))
+            .is_some_and(|p| p.ends_with("YITA_100P_C.rtscope.json"))
     );
 
     let workspaces = loaded.doc["workspaces"].as_array().unwrap();
@@ -63,7 +63,7 @@ fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
 #[test]
 fn every_declarative_invoke_in_workbench_template_uses_supported_backend_methods() {
     crate::install();
-    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let wb_file = project_profiles::yita_dir().join("YITA_100P_C.rtstudio.json");
     let loaded = workbench::load_workbench(Some(&wb_file), None, None);
 
     const RTCODE_METHODS: &[&str] = &[
@@ -176,14 +176,14 @@ fn all_yita_selections_resolve_the_same_project() {
     let dir = crate::project_profiles::yita_dir();
     for item in [
         "",
-        "YITA_100P.rtcode.json",
-        "YITA_100P.rtstudio.json",
-        "YITA_100P.rtlink.json",
-        "YITA_100P.rtscope.json",
+        "YITA_100P_C.rtcode.json",
+        "YITA_100P_C.rtstudio.json",
+        "YITA_100P_C.rtlink.json",
+        "YITA_100P_C.rtscope.json",
     ] {
         let wb = workbench::resolve_selection(&dir.join(item)).unwrap();
-        assert_eq!(wb.doc["name"], "YITA_100P");
-        assert_eq!(wb.project_path, Some(dir.join("YITA_100P.rtcode.json")));
+        assert_eq!(wb.doc["name"], "YITA_100P_C");
+        assert_eq!(wb.project_path, Some(dir.join("YITA_100P_C.rtcode.json")));
     }
 }
 
@@ -246,7 +246,15 @@ fn rejects_device_profile_as_project() {
 #[test]
 fn pdo_group_icons_are_registered_in_the_workbench() {
     crate::install();
-    for label in ["全部", "输出轴", "电机轴", "电流电压", "温度", "状态"] {
+    for label in [
+        "全部",
+        "输出轴",
+        "电机轴",
+        "电流电压",
+        "功率",
+        "温度",
+        "状态",
+    ] {
         assert!(crate::ui::theme::tab_icon(label).is_some(), "{label}");
     }
 }
@@ -338,7 +346,7 @@ fn transient_observation_and_characteristic_docks_are_stripped_from_persistence(
                 "op::scope:electrical_zero",
                 "op::scope:encoder_joint",
                 "op::friction_result",
-                "op::ripple_result",
+                "op::harmonic_reducer_torque_ripple_result",
                 "op::zero_result"
             ]
         },
@@ -356,7 +364,7 @@ fn transient_observation_and_characteristic_docks_are_stripped_from_persistence(
             "op::scope:electrical_zero",
             "op::scope:encoder_joint",
             "op::friction_result",
-            "op::ripple_result",
+            "op::harmonic_reducer_torque_ripple_result",
             "op::zero_result",
         ] {
             assert!(!state::layout_has_panel(&cleaned, transient), "{transient}");
@@ -458,7 +466,7 @@ fn neo_communication_page_binds_shared_memory_cards_and_tables() {
 #[test]
 fn flash_card_exposes_three_partition_option_buttons() {
     crate::install();
-    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let wb_file = project_profiles::yita_dir().join("YITA_100P_C.rtstudio.json");
     let loaded = workbench::load_workbench(Some(&wb_file), None, None);
     let build_page = loaded.doc["workspaces"][0]["pages"]
         .as_array()
@@ -500,7 +508,7 @@ fn flash_card_exposes_three_partition_option_buttons() {
 #[test]
 fn build_page_header_exposes_build_and_flash_actions_and_stats_headers_are_bilingual() {
     crate::install();
-    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let wb_file = project_profiles::yita_dir().join("YITA_100P_C.rtstudio.json");
     let loaded = workbench::load_workbench(Some(&wb_file), None, None);
     let build_page = loaded.doc["workspaces"][0]["pages"]
         .as_array()
@@ -673,7 +681,7 @@ fn all_page_workspaces_share_single_outer_border_frame() {
     }
 
     crate::install();
-    let wb_file = project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let wb_file = project_profiles::yita_dir().join("YITA_100P_C.rtstudio.json");
     let loaded = workbench::load_workbench(Some(&wb_file), None, None);
 
     let mut baseline_pos = None;
@@ -733,4 +741,304 @@ fn all_page_workspaces_share_single_outer_border_frame() {
             "header title position for {ws_id} ({title_pos:?}) diverged from baseline ({expected_pos:?})"
         );
     }
+}
+
+#[test]
+fn zhifang_bench_console_mounts_and_executes_safety_interlocked_workflow() {
+    use nsh_core::{
+        ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PressEvent,
+        element::Root, prelude::*,
+    };
+    use std::{cell::RefCell, sync::Arc};
+
+    type StepFn = Box<dyn FnOnce(&crate::ui::state::StudioCtx)>;
+
+    thread_local! {
+        static WB_DOC: RefCell<serde_json::Value> = const { RefCell::new(serde_json::Value::Null) };
+        static ZF_STEP: RefCell<Option<StepFn>> = const { RefCell::new(None) };
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct ZhifangProbeProps {}
+
+    #[component]
+    fn ZhifangProbe(_props: ZhifangProbeProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let doc = WB_DOC.with(|slot| slot.borrow().clone());
+        let mut ctx = crate::ui::state::StudioCtx::new_headless(doc.clone(), true);
+        ctx.active_workspace.set("test".into());
+        ctx.orch = Arc::new(crate::ui::cli_client::CliOrchestrator::for_test(None, None));
+        crate::panels::bind(&ctx);
+        let ws_spec = doc["workspaces"]
+            .as_array()
+            .and_then(|arr| arr.iter().find(|w| w["id"].as_str() == Some("test")))
+            .cloned()
+            .expect("test workspace spec");
+        let rendered = crate::ui::renderer::render_workspace(&ctx, &ws_spec);
+        let driver_ctx = ctx.clone();
+        view()
+            .size_full()
+            .on_press(move || {
+                if let Some(step) = ZF_STEP.with(|slot| slot.borrow_mut().take()) {
+                    step(&driver_ctx);
+                }
+            })
+            .child(rendered)
+    }
+
+    fn fire_zf_step(
+        core: &mut Core<ApproxTextEngine>,
+        driver: NodeId,
+        f: impl FnOnce(&crate::ui::state::StudioCtx) + 'static,
+    ) {
+        ZF_STEP.with(|slot| *slot.borrow_mut() = Some(Box::new(f)));
+        assert!(core.component_event(
+            driver,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+    }
+
+    crate::install();
+    let wb_file = project_profiles::yita_dir().join("YITA_100P_C.rtstudio.json");
+    let loaded = workbench::load_workbench(Some(&wb_file), None, None);
+    WB_DOC.with(|slot| *slot.borrow_mut() = loaded.doc);
+
+    let mut core = Core::new(ApproxTextEngine, Size::new(px(1280.0), px(820.0)));
+    core.mount_root(&Root::new::<ZhifangProbe>(ZhifangProbeProps::default));
+    let initial_commit = core.commit().expect("initial test workspace commit");
+    let driver = initial_commit
+        .items
+        .iter()
+        .find_map(|item| match item {
+            MountItem::Create { id, .. } if core.listens(*id, EventKind::Press) => Some(*id),
+            _ => None,
+        })
+        .expect("mounted ZhifangProbe driver node");
+    assert!(
+        initial_commit.items.iter().any(
+            |item| matches!(item, MountItem::Text { text, .. } if text.text.as_str() == "志方台架")
+        ),
+        "test header must expose the 志方台架 dock toggle button"
+    );
+
+    fire_zf_step(&mut core, driver, |ctx| {
+        let snap0 = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({"action": "hw_test", "op": "open_bench_dock"}),
+        )
+        .expect("open Zhifang bench dock");
+        assert_eq!(snap0["hardwareTest"]["suiteKind"], "release");
+    });
+    let commit_a = core.commit();
+    let commit_b = core.commit();
+
+    let all_mounted_texts: Vec<String> = initial_commit
+        .items
+        .iter()
+        .chain(commit_a.iter().flat_map(|c| c.items.iter()))
+        .chain(commit_b.iter().flat_map(|c| c.items.iter()))
+        .filter_map(|item| match item {
+            MountItem::Text { text, .. } => Some(text.text.as_str().to_owned()),
+            _ => None,
+        })
+        .collect();
+    for expected_label in ["连接台架", "负载使能", "转速", "扭矩", "气缸"] {
+        assert!(
+            all_mounted_texts.iter().any(|t| t == expected_label),
+            "bench dock panel missing control label: {expected_label}"
+        );
+    }
+
+    fire_zf_step(&mut core, driver, |ctx| {
+        let snap_conn = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({
+                "action": "hw_test",
+                "op": "zhifang_connect",
+                "params": {
+                    "virtual": true,
+                    "netId": "192.168.2.100.1.1",
+                    "adsPort": 801
+                }
+            }),
+        )
+        .expect("connect virtual TwinCAT ADS PLC");
+        assert_eq!(
+            snap_conn["hardwareTest"]["zhifangBench"]["plc"]["connected"],
+            true
+        );
+        assert!(
+            snap_conn["hardwareTest"]["zhifangBench"]["plc"]["resolvedCount"]
+                .as_u64()
+                .unwrap_or(0)
+                >= 14
+        );
+
+        let snap_scan = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({
+                "action": "hw_test",
+                "op": "zhifang_scan_symbols",
+                "params": {"filter": "RmtInt"}
+            }),
+        )
+        .expect("scan PLC symbols");
+        assert!(
+            snap_scan["hardwareTest"]["zhifangBench"]["scannedSymbolCount"]
+                .as_u64()
+                .unwrap_or(0)
+                >= 10
+        );
+
+        assert!(
+            crate::panels::hardware_test::handle_action(
+                ctx,
+                &json!({"action": "hw_test", "op": "zhifang_enable_load"}),
+            )
+            .is_err(),
+            "enable_load before claiming ownership must be rejected"
+        );
+        let after_err = crate::panels::hardware_test::snapshot(ctx);
+        assert!(
+            !after_err["zhifangBench"]["retainedError"].is_null(),
+            "rejected action must surface retainedError"
+        );
+
+        crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({"action": "hw_test", "op": "zhifang_claim"}),
+        )
+        .expect("claim control ownership");
+
+        crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({
+                "action": "hw_test",
+                "op": "zhifang_cylinder",
+                "params": {"lock": true}
+            }),
+        )
+        .expect("lock cylinder");
+        assert!(
+            crate::panels::hardware_test::handle_action(
+                ctx,
+                &json!({"action": "hw_test", "op": "zhifang_enable_load"}),
+            )
+            .is_err(),
+            "enable_load while cylinder is locked must be rejected"
+        );
+
+        crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({
+                "action": "hw_test",
+                "op": "zhifang_cylinder",
+                "params": {"lock": false}
+            }),
+        )
+        .expect("release cylinder");
+
+        crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({
+                "action": "hw_test",
+                "op": "zhifang_set_draft",
+                "unit": "speed",
+                "input": "120"
+            }),
+        )
+        .expect("set target draft");
+        let snap_mode = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({
+                "action": "hw_test",
+                "op": "zhifang_select_mode",
+                "params": {"mode": "torque"}
+            }),
+        )
+        .expect("select torque mode");
+        assert_eq!(snap_mode["hardwareTest"]["zhifangBench"]["targetInput"], "");
+        assert_eq!(
+            snap_mode["hardwareTest"]["zhifangBench"]["plc"]["selectedMode"],
+            "torque"
+        );
+
+        let snap_en = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({"action": "hw_test", "op": "zhifang_enable_load"}),
+        )
+        .expect("enable load servo");
+        assert_eq!(
+            snap_en["hardwareTest"]["zhifangBench"]["plc"]["feedback"]["loadRunning"],
+            true
+        );
+        assert!(
+            snap_en["hardwareTest"]["zhifangBench"]["plc"]["commandedTarget"].is_null(),
+            "enabling load must not automatically transmit a motion target"
+        );
+
+        let snap_tgt = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({
+                "action": "hw_test",
+                "op": "zhifang_set_target",
+                "params": {"mode": "torque", "value": 4.25}
+            }),
+        )
+        .expect("set torque target");
+        assert_eq!(
+            snap_tgt["hardwareTest"]["zhifangBench"]["plc"]["commandedTarget"],
+            4.25
+        );
+
+        let snap_stop = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({"action": "hw_test", "op": "zhifang_stop_load"}),
+        )
+        .expect("stop load servo");
+        assert_eq!(
+            snap_stop["hardwareTest"]["zhifangBench"]["plc"]["feedback"]["loadRunning"],
+            false
+        );
+
+        crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({"action": "hw_test", "op": "zhifang_release_control"}),
+        )
+        .expect("release control ownership");
+
+        let snap_char = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({
+                "action": "hw_test",
+                "op": "set_bench_rig",
+                "preset": "zhifang_dual_motor"
+            }),
+        )
+        .expect("select Zhifang dual-motor preset");
+        assert_eq!(
+            snap_char["hardwareTest"]["benchRig"]["companionTransport"],
+            "twincat_ads"
+        );
+        assert_eq!(
+            snap_char["hardwareTest"]["benchRig"]["adsNetId"],
+            "192.168.2.100.1.1"
+        );
+        assert_eq!(snap_char["hardwareTest"]["benchRig"]["adsPort"], 801);
+    });
+    let _ = core.commit().expect("post-workflow UI commit");
+
+    fire_zf_step(&mut core, driver, |ctx| {
+        let snap_disc = crate::panels::hardware_test::handle_action(
+            ctx,
+            &json!({"action": "hw_test", "op": "zhifang_disconnect"}),
+        )
+        .expect("disconnect PLC");
+        assert_eq!(
+            snap_disc["hardwareTest"]["zhifangBench"]["plc"]["connected"],
+            false
+        );
+        ctx.orch.shutdown();
+    });
+    let _ = core.commit();
 }

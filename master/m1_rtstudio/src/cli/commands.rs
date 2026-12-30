@@ -14,7 +14,8 @@ fn on_off(value: &str) -> Result<bool, String> {
 }
 
 fn number(raw: &str) -> Result<f64, String> {
-    raw.parse::<f64>()
+    rt_shared::strip_number_separators(raw)
+        .parse::<f64>()
         .ok()
         .filter(|n| n.is_finite())
         .ok_or_else(|| format!("无效数值 {raw}"))
@@ -52,7 +53,7 @@ fn scope(args: &[&str]) -> Result<Value, String> {
         }
         ["labels" | "fft", v] => cmd["value"] = on_off(v)?.into(),
         ["points", v] => {
-            let n = v
+            let n = rt_shared::strip_number_separators(v)
                 .parse::<usize>()
                 .ok()
                 .filter(|n| (64..=16384).contains(n) && n.is_power_of_two())
@@ -249,7 +250,10 @@ mod tests {
                 .get("panel")
                 .is_none()
         );
-        assert_eq!(cmd(&["open", "YITA_100P"]).unwrap()["path"], "YITA_100P");
+        assert_eq!(
+            cmd(&["open", "YITA_100P_C"]).unwrap()["path"],
+            "YITA_100P_C"
+        );
         assert_eq!(
             cmd(&["set", "/name", "中文 名称"]).unwrap()["value"],
             "中文 名称"

@@ -7,6 +7,7 @@ pub(super) fn render_nav_matrix_block(ctx: &StudioCtx, block: &Value) -> AnyElem
     for col_spec in &cols {
         let col_title = col_spec["title"].as_str().unwrap_or("").to_owned();
         let mut col = view()
+            .app_class(crate::ui::theme::CARD_HOVER_CLASS)
             .flex()
             .flex_col()
             .flex_1()
@@ -17,6 +18,7 @@ pub(super) fn render_nav_matrix_block(ctx: &StudioCtx, block: &Value) -> AnyElem
             .bg(pal::card_subtle())
             .border_1()
             .border_color(pal::BORDER)
+            .hover(|h| h.border_color(pal::brand_border()))
             .child(
                 text(col_title)
                     .text_xs()
@@ -33,6 +35,7 @@ pub(super) fn render_nav_matrix_block(ctx: &StudioCtx, block: &Value) -> AnyElem
 
                 col = col.child(
                     button()
+                        .app_class(crate::ui::theme::BTN_HOVER_CLASS)
                         .flex()
                         .flex_row()
                         .items_center()
@@ -45,7 +48,7 @@ pub(super) fn render_nav_matrix_block(ctx: &StudioCtx, block: &Value) -> AnyElem
                         .bg(pal::card_bg())
                         .border_1()
                         .border_color(pal::BORDER)
-                        .hover(|h| h.bg(pal::HOVER_SURFACE))
+                        .hover(|h| h.bg(pal::HOVER_SURFACE).border_color(pal::brand_border()))
                         .on_press(move || {
                             c_nav.navigate_page(ws_opt.as_deref(), &page);
                         })
@@ -55,10 +58,18 @@ pub(super) fn render_nav_matrix_block(ctx: &StudioCtx, block: &Value) -> AnyElem
                                 .flex_row()
                                 .items_center()
                                 .gap_2()
-                                .child(icon_svg(icon, 13.0).text_color(pal::TEXT_MUTED))
+                                .child(
+                                    icon_svg(icon, 13.0)
+                                        .app_class("transition-transform ease-spring-[540,30] group-hover:scale-110")
+                                        .text_color(pal::TEXT_MUTED),
+                                )
                                 .child(text(title).text_xs().text_color(pal::TEXT_PRIMARY)),
                         )
-                        .child(icon_svg("chevron-right", 12.0).text_color(pal::TEXT_FAINT)),
+                        .child(
+                            icon_svg("chevron-right", 12.0)
+                                .app_class("transition-transform ease-spring-[520,32] group-hover:translate-x-[2px]")
+                                .text_color(pal::TEXT_FAINT),
+                        ),
                 );
             }
         }

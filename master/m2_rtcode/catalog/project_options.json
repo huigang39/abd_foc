@@ -2096,8 +2096,8 @@
               "label": "摩擦与齿槽辨识"
             },
             {
-              "value": "torque_ripple",
-              "label": "负载力矩倍频辨识"
+              "value": "harmonic_reducer_torque_ripple",
+              "label": "谐波减速机力矩倍频辨识"
             }
           ],
           "phase": "compile",
@@ -2132,8 +2132,8 @@
               "label": "摩擦与齿槽辨识"
             },
             {
-              "value": "torque_ripple",
-              "label": "负载力矩倍频辨识"
+              "value": "harmonic_reducer_torque_ripple",
+              "label": "谐波减速机力矩倍频辨识"
             }
           ],
           "phase": "runtime",
@@ -2275,7 +2275,7 @@
           "description": "多温点摩擦辨识预热时的 d 轴电流限幅, 0 表示按电机额定相电流与温升率自动估算"
         },
         {
-          "key": "rippleVelocityRadS",
+          "key": "harmonicReducerTorqueRippleVelocityRadS",
           "label": "辨识速度",
           "unit": "rad/s",
           "type": "number",
@@ -2285,7 +2285,7 @@
           "phase": "init"
         },
         {
-          "key": "rippleCurrentA",
+          "key": "harmonicReducerTorqueRippleCurrentA",
           "label": "q 轴电流限幅",
           "unit": "A",
           "type": "number",
@@ -2313,7 +2313,7 @@
           "electrical_zero",
           "nonlinear",
           "friction",
-          "torque_ripple"
+          "harmonic_reducer_torque_ripple"
         ]
       }
     },
@@ -4088,7 +4088,8 @@
           "angle_delay",
           "cogging",
           "friction",
-          "torque_harmonic",
+          "harmonic_reducer_torque_harmonic",
+          "torque_thermal_gradient",
           "vibration_damping"
         ]
       }
@@ -4232,7 +4233,7 @@
         ],
         "functions": [
           "load_torque_low_pass",
-          "load_torque_motor_velocity_notch",
+          "harmonic_reducer_load_torque_motor_velocity_notch",
           "temperature_low_pass"
         ]
       }
@@ -9053,6 +9054,45 @@
         }
       },
       {
+        "id": "temperature_low_pass",
+        "moduleId": "algo-filter",
+        "title": "温度低通滤波器",
+        "source": "sensor.temperature",
+        "inputs": [],
+        "fields": [
+          {
+            "key": "motorCutoffHz",
+            "label": "电机",
+            "unit": "Hz",
+            "type": "number",
+            "min": 0.001,
+            "defaultValue": 0.8
+          },
+          {
+            "key": "boardCutoffHz",
+            "label": "驱动板",
+            "unit": "Hz",
+            "type": "number",
+            "min": 0.001,
+            "defaultValue": 0.8
+          }
+        ],
+        "outputs": [],
+        "fixedFunction": true,
+        "template": {
+          "id": "temperature_low_pass",
+          "type": "temperature_low_pass",
+          "name": "温度低通滤波器",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "motorCutoffHz": 0.8,
+            "boardCutoffHz": 0.8
+          }
+        }
+      },
+      {
         "id": "load_torque_low_pass",
         "moduleId": "algo-filter",
         "title": "负载力矩低通滤波器",
@@ -9102,9 +9142,9 @@
         }
       },
       {
-        "id": "load_torque_motor_velocity_notch",
+        "id": "harmonic_reducer_load_torque_motor_velocity_notch",
         "moduleId": "algo-filter",
-        "title": "负载力矩动态陷波器",
+        "title": "谐波减速机力矩动态陷波器",
         "source": "sensor.torque",
         "inputs": [
           {
@@ -9231,7 +9271,7 @@
         },
         "outputs": [
           {
-            "id": "load_torque_motor_velocity_notch.output",
+            "id": "harmonic_reducer_load_torque_motor_velocity_notch.output",
             "port": "output",
             "label": "动态陷波后的负载力矩",
             "quantity": "sensor-torque",
@@ -9242,9 +9282,9 @@
         ],
         "fixedFunction": true,
         "template": {
-          "id": "load_torque_motor_velocity_notch",
-          "type": "load_torque_motor_velocity_notch",
-          "name": "负载力矩动态陷波器",
+          "id": "harmonic_reducer_load_torque_motor_velocity_notch",
+          "type": "harmonic_reducer_load_torque_motor_velocity_notch",
+          "name": "谐波减速机力矩动态陷波器",
           "compiled": true,
           "enabled": false,
           "routing": {},
@@ -9258,45 +9298,6 @@
             "multiplier7": null,
             "multiplier8": null,
             "q": 2
-          }
-        }
-      },
-      {
-        "id": "temperature_low_pass",
-        "moduleId": "algo-filter",
-        "title": "温度低通滤波器",
-        "source": "sensor.temperature",
-        "inputs": [],
-        "fields": [
-          {
-            "key": "motorCutoffHz",
-            "label": "电机",
-            "unit": "Hz",
-            "type": "number",
-            "min": 0.001,
-            "defaultValue": 0.8
-          },
-          {
-            "key": "boardCutoffHz",
-            "label": "驱动板",
-            "unit": "Hz",
-            "type": "number",
-            "min": 0.001,
-            "defaultValue": 0.8
-          }
-        ],
-        "outputs": [],
-        "fixedFunction": true,
-        "template": {
-          "id": "temperature_low_pass",
-          "type": "temperature_low_pass",
-          "name": "温度低通滤波器",
-          "compiled": true,
-          "enabled": true,
-          "routing": {},
-          "parameters": {
-            "motorCutoffHz": 0.8,
-            "boardCutoffHz": 0.8
           }
         }
       }
@@ -9461,9 +9462,9 @@
         "outputs": []
       },
       {
-        "id": "torque_harmonic",
+        "id": "harmonic_reducer_torque_harmonic",
         "moduleId": "algo-compensator",
-        "title": "负载力矩倍频补偿",
+        "title": "谐波减速机力矩倍频补偿",
         "fixedFunction": true,
         "source": "sensor.torque",
         "inputs": [
@@ -9502,15 +9503,108 @@
           }
         ],
         "template": {
-          "id": "torque_harmonic",
-          "type": "torque_harmonic",
-          "name": "负载力矩倍频补偿",
+          "id": "harmonic_reducer_torque_harmonic",
+          "type": "harmonic_reducer_torque_harmonic",
+          "name": "谐波减速机力矩倍频补偿",
           "compiled": true,
           "enabled": true,
           "routing": {},
           "parameters": {
             "gain": 1,
             "limitNm": 1
+          }
+        }
+      },
+      {
+        "id": "torque_thermal_gradient",
+        "moduleId": "algo-compensator",
+        "title": "力矩传感器热梯度补偿",
+        "fixedFunction": true,
+        "source": "sensor.torque",
+        "inputs": [
+          {
+            "key": "torque",
+            "reference": "sensor.torque",
+            "quantity": "sensor-torque",
+            "unit": "N·m"
+          }
+        ],
+        "outputs": [],
+        "fields": [
+          {
+            "key": "gain",
+            "label": "增益",
+            "description": "0 表示关闭力矩传感器热梯度补偿",
+            "unit": "",
+            "type": "number",
+            "defaultValue": 1,
+            "min": 0,
+            "max": 5
+          },
+          {
+            "key": "tempGainNmPerC",
+            "label": "电机温差系数",
+            "description": "定子与传感器内圈温差对应的零漂系数",
+            "unit": "N·m/°C",
+            "type": "number",
+            "defaultValue": 0.012,
+            "min": -1,
+            "max": 1
+          },
+          {
+            "key": "conductionTauS",
+            "label": "热传导时间常数",
+            "description": "外壳至传感器内圈径向热传导时间常数",
+            "unit": "s",
+            "type": "number",
+            "defaultValue": 80,
+            "min": 5,
+            "max": 1800
+          },
+          {
+            "key": "frictionGain",
+            "label": "减速器发热系数",
+            "description": "谐波减速器粘滞摩擦发热引起内圈温升的零漂系数",
+            "unit": "N·m·s²/rad²",
+            "type": "number",
+            "defaultValue": 0.06,
+            "min": -1,
+            "max": 1
+          },
+          {
+            "key": "frictionTauS",
+            "label": "减速器散热时间常数",
+            "description": "柔轮与波发生器内圈热量散出的热时间常数",
+            "unit": "s",
+            "type": "number",
+            "defaultValue": 960,
+            "min": 10,
+            "max": 3600
+          },
+          {
+            "key": "limitNm",
+            "label": "力矩限幅",
+            "unit": "N·m",
+            "type": "number",
+            "defaultValue": 0.3,
+            "min": 0,
+            "max": 10
+          }
+        ],
+        "template": {
+          "id": "torque_thermal_gradient",
+          "type": "torque_thermal_gradient",
+          "name": "力矩传感器热梯度补偿",
+          "compiled": true,
+          "enabled": true,
+          "routing": {},
+          "parameters": {
+            "gain": 1,
+            "tempGainNmPerC": 0.012,
+            "conductionTauS": 80,
+            "frictionGain": 0.06,
+            "frictionTauS": 960,
+            "limitNm": 0.3
           }
         }
       },
@@ -9691,7 +9785,7 @@
           "title": "低通"
         },
         {
-          "id": "load_torque_motor_velocity_notch",
+          "id": "harmonic_reducer_load_torque_motor_velocity_notch",
           "title": "陷波"
         }
       ],
@@ -10506,16 +10600,16 @@
       ]
     },
     {
-      "id": "torque_ripple",
-      "title": "负载力矩倍频辨识",
+      "id": "harmonic_reducer_torque_ripple",
+      "title": "谐波减速机力矩倍频辨识",
       "procedures": [
-        "torque_ripple"
+        "harmonic_reducer_torque_ripple"
       ],
       "icon": "wave",
-      "description": "低速整周扫描辨识与转子位置相关的齿槽/负载倍频力矩脉动谐波",
+      "description": "低速整周扫描辨识与转子及输出轴位置相关的谐波减速机力矩倍频脉动谐波",
       "fields": [
-        "rippleVelocityRadS",
-        "rippleCurrentA"
+        "harmonicReducerTorqueRippleVelocityRadS",
+        "harmonicReducerTorqueRippleCurrentA"
       ]
     }
   ],
@@ -12284,7 +12378,7 @@
         {
           "id": "algo-calibration",
           "title": "校准",
-          "description": "配置电角度零位, 编码器非线性, 摩擦辨识与负载力矩倍频辨识流程及限幅参数"
+          "description": "配置电角度零位, 编码器非线性, 摩擦辨识与谐波减速机力矩倍频辨识流程及限幅参数"
         }
       ]
     },

@@ -16,7 +16,8 @@ pub(super) fn build_fft_plot(
     units: DisplayUnits,
 ) -> ScopePlot {
     let range = samples.start..samples.end.min(buf.len());
-    let Some(mut fft) = crate::ui::spectrum_math::WindowFft::new(range, n_fft, |i| buf.time_at(i))
+    let Some(mut fft) =
+        crate::ui::spectrum_math::WindowFft::new(range.clone(), n_fft, |i| buf.time_at(i))
     else {
         return ScopePlot {
             axes: json!({"compact":true, "xMin": 0.0, "xMax": 500.0, "binHz": 0.0, "emptyHint": "样本不足, 等待更多采样数据以计算频谱"}),
@@ -39,9 +40,19 @@ pub(super) fn build_fft_plot(
         let right_axis = axes.right(ch_id, ch_def, ch_style);
 
         let display = DisplayColumn::with_units(col, ch_id, native_unit, &view, units);
-        let Some((mean, pts)) = fft.spectrum(|i| buf.display_at(i, display)) else {
+        let stats = buf.ring.column_stats(c_idx, range.clone(), display.single);
+        let Some(raw_mean) = stats.mean() else {
             continue;
         };
+        let mean = if display.scale == 1.0 {
+            raw_mean
+        } else {
+            raw_mean * display.scale
+        };
+        let pts = fft.spectrum_precomputed(mean, |offset, dst| {
+            buf.ring
+                .fill_display_slice(c_idx, display.single, display.scale, offset, mean, dst);
+        });
         means.insert(col.to_string(), json!(mean));
         let mut curve = make_curve(buf, c_idx, ch_style, is_dark, right_axis, units);
         curve.points = pts;
@@ -66,7 +77,7 @@ pub(super) fn build_fft_plot(
 }
 
 pub(super) fn panel(
-    data: Memo<Option<Rc<ScopePlot>>>,
+    data: Memo<Option<crate::ui::canvas_plot::SharedScopePlot>>,
     window: Signal<Band>,
     fft_points: Signal<usize>,
 ) -> AnyElement {
@@ -85,24 +96,26 @@ pub(super) fn panel(
         Some((left, width, limit, bin, band))
     });
     let base_layer = computed(move || {
-        let plot = data.get()?;
+        let Some(plot) = data.get() else {
+            return (Painter::new().finish(), None);
+        };
         let (w, h) = size.get();
         let range = dimensions
             .get()
             .map(|(_, _, _, _, band)| (band.start, band.start + band.span));
         let (painter, layout) =
             crate::ui::canvas_plot::paint_scope_base(&plot, w, h, dark(), range);
-        Some((plot, painter.finish(), Rc::new(layout)))
+        (painter.finish(), Some((plot, Rc::new(layout))))
     });
-    let drawing = computed(move || {
-        let Some((plot, base, layout)) = base_layer.get() else {
+    let hover_drawing = computed(move || {
+        let Some(hx) = hover.get() else {
             return Painter::new().finish();
         };
-        let Some(hx) = hover.get() else {
-            return base;
+        let (_, Some((plot, layout))) = base_layer.get() else {
+            return Painter::new().finish();
         };
         crate::ui::canvas_plot::paint_scope_hover(
-            Painter::from(base),
+            Painter::new(),
             &plot,
             dark(),
             Some(hx),
@@ -156,7 +169,14 @@ pub(super) fn panel(
             });
         }
     })
-    .child(canvas(move || Painter::from(drawing.get())).size_full())
+    .child(canvas(move || Painter::from(base_layer.get().0)).size_full())
+    .child(
+        view()
+            .pointer_events(PointerEvents::None)
+            .absolute()
+            .inset(px(0.0))
+            .child(canvas(move || Painter::from(hover_drawing.get())).size_full()),
+    )
     .child(dynamic(move || {
         let Some(doc) = data.get() else {
             return view().into_element();

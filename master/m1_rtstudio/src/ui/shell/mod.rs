@@ -4,6 +4,7 @@ mod dialogs;
 pub(crate) mod guide;
 mod navigation;
 mod notifications;
+mod remote_collab;
 mod status;
 mod titlebar;
 mod toolbar;
@@ -14,6 +15,7 @@ use automation::*;
 use dialogs::*;
 use navigation::*;
 use notifications::*;
+use remote_collab::*;
 use status::*;
 use titlebar::*;
 use toolbar::*;
@@ -34,7 +36,7 @@ use crate::ui::{
     theme::{animated_tab_icon, icon_svg, pal, toast_kind_icon_and_color},
     widgets::{
         BtnTone, CommandSearchEntry, action_btn, action_btn_fixed, choice_bar_reactive,
-        command_search_box, empty_state, estimate_action_btn_width,
+        command_search_box, compact_icon_btn, empty_state, estimate_action_btn_width,
     },
     workbench::{empty_workbench, load_startup_workbench},
 };
@@ -175,6 +177,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         view_state.fault_expanded.iter().cloned().collect();
     let init_motion_input_mode = match view_state.motion_input_mode.as_deref() {
         Some("waveform") => "waveform",
+        Some("trajectory") => "trajectory",
         _ => "manual",
     }
     .to_owned();
@@ -224,7 +227,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         link_fast: signal(Rc::new(Value::Null)),
         device_diagnostics: signal(Rc::new(Value::Null)),
         scope_frame: signal(Rc::new(Value::Null)),
-        scope_buf: Rc::new(RefCell::new(ScopeSampleBuffer::default())),
+        scope_buf: Rc::new(RefCell::new(ScopeSampleBuffer::new_live())),
         history_scopes: Default::default(),
         history_scopes_rev: signal(0),
         scope_paints: Rc::new(std::cell::Cell::new(0)),
@@ -243,6 +246,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         scope_spectra: Default::default(),
         scope_selections: Rc::new(RefCell::new(scope_selections)),
         scope_groups: Rc::new(RefCell::new(scope_groups)),
+        scope_save_seq: Default::default(),
         active_scope_channels: signal(Vec::new()),
         scope_channels_rev: signal(0),
         media_panel: signal(String::new()),
@@ -250,8 +254,16 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         active_job: signal(None),
         pending_edits: signal(0),
         connection_pending: signal(false),
+        auto_discover_busy: Default::default(),
+        auto_discover_pending: Default::default(),
         sdo_pending: signal(None),
-        connection_prompt: signal(None),
+        connection_prompt: signal(
+            matches!(
+                cfg.initial_open_menu.as_deref(),
+                Some("connect-device" | "connection-prompt")
+            )
+            .then(|| json!({ "params": {} })),
+        ),
         job_reply: Default::default(),
         job_progress: signal(None),
         pdo_group: signal(init_pdo_group),
@@ -267,6 +279,10 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         show_connection_settings: signal(matches!(
             cfg.initial_open_menu.as_deref(),
             Some("connection-settings" | "connection")
+        )),
+        show_remote_collab: signal(matches!(
+            cfg.initial_open_menu.as_deref(),
+            Some("remote-collab" | "remote")
         )),
         show_components: signal(false),
         show_updates: signal(false),
@@ -292,6 +308,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         pending_captures: signal(BTreeMap::new()),
         next_capture_id: Rc::new(RefCell::new(0)),
     };
+    provide_context(ctx.clone());
 
     ctx.bind_workflow_scopes();
     (crate::ui::extension::current().bind)(&ctx);
@@ -346,36 +363,41 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         let scope_sync = ctx.clone();
         let active_chs = ctx.active_scope_channels;
         let channels_rev = ctx.scope_channels_rev;
+        let meta_rev = ctx.scope_metadata;
         let dock_layouts = ctx.dock_layouts;
-        let active_ws = ctx.active_workspace;
         let floating = ctx.floating_panels;
         let fast_sig = ctx.link_fast;
         let scope_channels_memo = computed(move || {
             let _ = channels_rev.get();
+            let _ = meta_rev.get();
             let mut out = Vec::new();
             for ch in active_chs.get() {
                 if !out.contains(&ch) {
                     out.push(ch);
                 }
             }
-            let ws = active_ws.get();
             let layouts = dock_layouts.get();
             let mut panels = Vec::new();
-            if let Some(layout) = layouts.get(&ws) {
-                crate::ui::state::collect_visible_scope_panels(layout, &mut panels);
+            for layout in layouts.values() {
+                crate::ui::state::collect_all_scope_panels(layout, &mut panels);
             }
             floating.with(|open| {
                 for id in open.keys() {
-                    if id.starts_with("op::scope") && !panels.contains(id) {
+                    if id.starts_with("op::scope")
+                        && !crate::ui::state::is_history_scope_id(id)
+                        && !panels.contains(id)
+                    {
                         panels.push(id.clone());
                     }
                 }
             });
             let selections = scope_sync.scope_selections.borrow();
-            for panel in panels {
+            let mut any_panel_configured = false;
+            for panel in &panels {
                 let sub_prefix = format!("{panel}::sub");
                 for (id, sel) in selections.iter() {
-                    if id == &panel || id.starts_with(&sub_prefix) {
+                    if id == panel || id.starts_with(&sub_prefix) {
+                        any_panel_configured = true;
                         for ch in &sel.channels {
                             if !sel.hidden.contains(ch) && !out.contains(ch) {
                                 out.push(ch.clone());
@@ -384,12 +406,20 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
                     }
                 }
             }
+            if !panels.is_empty() && !any_panel_configured && out.is_empty() {
+                for ch in &scope_sync.scope_buf.borrow().default_visible {
+                    if !out.contains(ch) {
+                        out.push(ch.clone());
+                    }
+                }
+            }
             out
         });
         let sync_ctx = ctx.clone();
+        let connected_memo = computed(move || fast_sig.get()["connected"] == true);
         let last_synced = Rc::new(RefCell::new(None::<(bool, Vec<String>)>));
         effect(move || {
-            let connected = fast_sig.get()["connected"] == true;
+            let connected = connected_memo.get();
             let channels = scope_channels_memo.get();
             let key = (connected, channels.clone());
             if last_synced.borrow().as_ref() == Some(&key) {
@@ -420,6 +450,49 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         set_interval(Duration::from_millis(50), move || {
             let paused = toast_tick_ctx.toast_stack_state.is_expanded();
             toast_tick_ctx.advance_toasts(paused);
+        });
+    }
+    {
+        let c_disc = ctx.clone();
+        let open_sig = ctx.show_connection_settings;
+        let prompt_sig = ctx.connection_prompt;
+        let was_open = Rc::new(std::cell::Cell::new(false));
+        let had_prompt = Rc::new(std::cell::Cell::new(false));
+        effect(move || {
+            let now_open = open_sig.get();
+            let now_prompt = prompt_sig.get().is_some();
+            let opened = now_open && !was_open.get();
+            let prompted = now_prompt && !had_prompt.get();
+            was_open.set(now_open);
+            had_prompt.set(now_prompt);
+            if opened || prompted {
+                c_disc.trigger_auto_discover(None);
+            }
+        });
+    }
+    {
+        let c_build = ctx.clone();
+        let ws_sig = ctx.active_workspace;
+        let pages_sig = ctx.active_pages;
+        let was_build = Rc::new(std::cell::Cell::new(false));
+        effect(move || {
+            let ws = ws_sig.get();
+            let on_build = pages_sig.get().get(&ws).map(String::as_str) == Some("build");
+            if on_build && !was_build.get() {
+                c_build.trigger_auto_discover(Some("probes"));
+            }
+            was_build.set(on_build);
+        });
+    }
+    {
+        let poll_ctx = ctx.clone();
+        set_interval(Duration::from_millis(2500), move || {
+            if poll_ctx.show_connection_settings.get_untracked()
+                && !poll_ctx.connection_pending.get_untracked()
+                && poll_ctx.link_fast.get_untracked()["connected"] != true
+            {
+                poll_ctx.trigger_auto_discover_poll();
+            }
         });
     }
     {
@@ -609,7 +682,6 @@ pub fn render_workbench(ctx: &StudioCtx) -> AnyElement {
     let c_toast = ctx.clone();
     let c_exit = ctx.clone();
     let c_tools = ctx.clone();
-    let c_connect = ctx.clone();
 
     view()
         .relative()
@@ -632,6 +704,7 @@ pub fn render_workbench(ctx: &StudioCtx) -> AnyElement {
                 .gap_2()
                 .overflow_hidden()
                 .child(render_top_titlebar(&c_top))
+                .child(render_remote_collab_banner(&c_top))
                 .child(
                     view()
                         .flex()
@@ -692,7 +765,9 @@ pub fn render_workbench(ctx: &StudioCtx) -> AnyElement {
                                         .size_full()
                                         .min_w(px(0.0))
                                         .min_h(px(0.0))
-                                        .child(render_workspace(&c_body, ws_spec))
+                                        .child(nsh_core::element::untracked(|| {
+                                            render_workspace(&c_body, ws_spec)
+                                        }))
                                         .into_element()
                                 })),
                         ),
@@ -707,10 +782,6 @@ pub fn render_workbench(ctx: &StudioCtx) -> AnyElement {
         .child(render_components_modal(&c_tools))
         .child(render_updates_modal(&c_tools))
         .child(render_toast_overlay(&c_toast))
-        .child(match crate::ui::extension::current().connection_prompt {
-            Some(render) => render(&c_connect),
-            None => view().into_element(),
-        })
         .child(match crate::ui::extension::current().developer_prompt {
             Some(render) => render(ctx),
             None => view().into_element(),

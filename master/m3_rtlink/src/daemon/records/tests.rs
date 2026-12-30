@@ -41,7 +41,7 @@ fn calibration_history_plot_returns_curve_channels_and_samples() {
         "joint",
         Some("7"),
         "joint",
-        "jlink",
+        "debugger",
     )
     .unwrap();
     let session_id = device.id;
@@ -115,7 +115,7 @@ fn reconnect_restores_the_matching_measured_friction_run_only() {
             "joint",
             Some(sn),
             "joint",
-            "jlink",
+            "debugger",
         )
         .unwrap()
     };
@@ -131,8 +131,8 @@ fn reconnect_restores_the_matching_measured_friction_run_only() {
     let mut truncated = captured.clone();
     truncated["sampleCount"] = json!(36);
     let mut point = captured.clone();
-    point["targetC"] = json!(60);
-    point["meanC"] = json!(64.52);
+    point["targetC"] = json!(70);
+    point["meanC"] = json!(74.52);
     let thermal = json!({"temperatures":[point]});
     for report in [&captured, &rejected, &truncated, &thermal] {
         db.execute(
@@ -164,10 +164,10 @@ fn reconnect_restores_the_matching_measured_friction_run_only() {
     assert_eq!(device.saved_friction(&params), Some(&captured));
     let mut installed = point.clone();
     installed["samples"] = json!([]);
-    installed["meanC"] = json!(64.524);
+    installed["meanC"] = json!(74.524);
     let view = device.thermal_report(&[installed.clone()], &Value::Null);
     assert_eq!(view["temperatures"][0], point);
-    installed["targetC"] = json!(40);
+    installed["targetC"] = json!(50);
     let view = device.thermal_report(&[installed], &Value::Null);
     assert_eq!(view["samples"], json!([]));
     assert!(open("003").saved_friction(&params).is_none());
@@ -203,7 +203,7 @@ fn connection_summary_shows_device_and_probe_then_target_mode_and_live_hz() {
     let root = tempfile::tempdir().unwrap();
     let mut s = test_state(root.path());
     connect(&mut s, "002");
-    s.transport = "jlink".into();
+    s.transport = "debugger".into();
     s.jlink_probe = "175070275".into();
     s.jlink_device = "STM32H745II".into();
     s.jlink_mode = "hss".into();
@@ -319,7 +319,8 @@ fn failed_attempts_are_logged_without_starting_capture_or_leaking_snapshots() {
     let mut s = test_state(root.path());
     assert!(connect(&mut s, "../other")["error"].is_object());
     assert!(!root.path().join("devices").exists());
-    s.transport = "ethercat".into();
+    s.transport = "ethernet".into();
+    s.ethernet_protocol = "ethercat".into();
     s.network_adapters = vec![
         json!({"value": "nic0", "label": "NIC 0"}),
         json!({"value": "nic1", "label": "NIC 1"}),
@@ -402,7 +403,7 @@ fn fault_clear_never_emits_phantom_error_from_stale_diagnostics() {
         }]
     });
     connect(&mut s, "2");
-    s.transport = "jlink".into();
+    s.transport = "debugger".into();
     let fault_words = [0, 0, 1u32 << 6, 0, 0, 0];
     s.txpdo_values.insert("statusword".into(), 8.);
     s.txpdo_values.insert("error_code".into(), 0x0309 as f64);
@@ -465,7 +466,7 @@ fn cleared_statusword_and_reset_warnings_suppress_stale_diagnostics() {
     let root = tempfile::tempdir().unwrap();
     let mut s = test_state(root.path());
     connect(&mut s, "2");
-    s.transport = "jlink".into();
+    s.transport = "debugger".into();
 
     s.txpdo_values.insert("statusword".into(), 8.);
     s.txpdo_values.insert("fault_bits".into(), 0.);
@@ -683,7 +684,7 @@ fn unsaved_project_and_external_devices_use_workspace_devices_dir() {
     s.profile.base_dir = Some(build_dir);
     s.profile.devices_dir = Some(devices_dir.clone());
     s.profile.project_unsaved = true;
-    s.transport = "jlink".into();
+    s.transport = "debugger".into();
     assert_eq!(s.device_root(), devices_dir.join("New FOC"));
     assert!(s.device_project_bound());
 
@@ -691,7 +692,8 @@ fn unsaved_project_and_external_devices_use_workspace_devices_dir() {
     assert_eq!(s.device_root(), devices_dir.join("ld_torque"));
     assert!(!s.device_project_bound());
 
-    s.transport = "ethercat".into();
+    s.transport = "ethernet".into();
+    s.ethernet_protocol = "ethercat".into();
     s.ethercat_slave = 1;
     s.scanned_slaves = vec![json!({
         "value": 1,

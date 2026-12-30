@@ -614,3 +614,98 @@ fn perf_scope_trigger() {
         start.elapsed()
     );
 }
+
+#[test]
+fn applying_external_phase_rms_profile_replaces_in_house_dq_current_channels() {
+    let mut state = RtscopeDaemonState::default();
+    state
+        .execute(
+            "scope.configure",
+            &json!({
+                "action": "apply_profile",
+                "profile": {
+                    "name": "NEO_80E",
+                    "channels": [
+                        {"id": "output_position_rad", "label": "Tx 输出轴位置", "unit": "rad"},
+                        {"id": "id_a", "label": "Tx d 轴电流", "unit": "A"},
+                        {"id": "iq_a", "label": "Tx q 轴电流", "unit": "A"},
+                        {"id": "rx_id_a", "label": "Rx d 轴电流", "unit": "A", "dashed": true},
+                        {"id": "rx_iq_a", "label": "Rx q 轴电流", "unit": "A", "dashed": true}
+                    ]
+                }
+            }),
+        )
+        .unwrap();
+    state.ingest(0.01, &["id_a".into(), "iq_a".into()], &[0.02, 1.5]);
+
+    state
+        .execute(
+            "scope.configure",
+            &json!({
+                "action": "apply_profile",
+                "profile": {
+                    "name": "TCHL · TCHL_17 (TC600E)",
+                    "channels": [
+                        {"id": "output_position_rad", "label": "Tx 输出轴位置", "unit": "rad"},
+                        {"id": "phase_current_rms_a", "label": "Tx 相电流有效值", "unit": "A"}
+                    ]
+                }
+            }),
+        )
+        .unwrap();
+    state.ingest(
+        0.02,
+        &["output_position_rad".into(), "phase_current_rms_a".into()],
+        &[0.5, 2.7],
+    );
+
+    let delta = state
+        .execute("scope.read", &json!({"view": "samples"}))
+        .unwrap();
+    let chs = delta["channels"].as_array().unwrap();
+    assert_eq!(
+        chs,
+        &vec![json!("output_position_rad"), json!("phase_current_rms_a")]
+    );
+    let defs = delta["channelDefs"].as_array().unwrap();
+    assert_eq!(defs[1]["id"], "phase_current_rms_a");
+    assert_eq!(defs[1]["label"], "Tx 相电流有效值");
+    assert!(!defs.iter().any(|d| d["id"] == "id_a" || d["id"] == "iq_a"));
+}
+
+#[test]
+fn read_samples_delta_drains_large_backlog_sequentially_without_gaps() {
+    let mut state = RtscopeDaemonState::new(100, 1.0);
+    for i in 0..10 {
+        state.ingest(
+            f64::from(i) * 0.01,
+            &["vel".into(), "trq".into()],
+            &[f64::from(i), f64::from(i * 10)],
+        );
+    }
+    let mut since = 0u64;
+    let mut seen_clear = None;
+    let mut known_rev = None;
+    let mut collected_times = Vec::new();
+    for _ in 0..6 {
+        let d = state.read_samples_delta(since, seen_clear, known_rev, 3);
+        assert!(!d.truncated);
+        assert_eq!(d.row_stride, 3);
+        for chunk in d.flat_rows.chunks_exact(3) {
+            collected_times.push((chunk[0], chunk[1], chunk[2]));
+        }
+        since = d.seq;
+        seen_clear = Some(d.clear_seq);
+        known_rev = Some(d.ui_revision);
+        if !d.has_more {
+            break;
+        }
+    }
+    assert_eq!(since, 10);
+    assert_eq!(collected_times.len(), 10);
+    for (i, &(t, v, q)) in collected_times.iter().enumerate() {
+        assert!((t - f64::from(i as u32) * 0.01).abs() < 1e-12);
+        assert!((v - f64::from(i as u32)).abs() < 1e-12);
+        assert!((q - f64::from(i as u32 * 10)).abs() < 1e-12);
+    }
+}

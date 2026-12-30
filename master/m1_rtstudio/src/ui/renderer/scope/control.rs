@@ -44,7 +44,9 @@ impl ScopeToolbar {
             self.local_min_t_sig.set(Some(t + 1e-6));
         }
         self.pause(buf, false);
-        self.view_mode_sig.set(ScopeViewMode::Follow);
+        if matches!(self.view_mode_sig.get_untracked(), ScopeViewMode::Free(_)) {
+            self.view_mode_sig.set(ScopeViewMode::All);
+        }
     }
 
     pub(super) fn bind_controls(
@@ -54,7 +56,10 @@ impl ScopeToolbar {
         source_buf: &Rc<RefCell<ScopeSampleBuffer>>,
     ) {
         let buf = Rc::clone(source_buf);
-        let handle: ScopeControl = Rc::new(move |cmd| self.control(&buf.borrow(), cmd));
+        let c_ctrl = ctx.clone();
+        let pane_id = panel.to_owned();
+        let handle: ScopeControl =
+            Rc::new(move |cmd| self.control(&c_ctrl, &pane_id, &buf.borrow(), cmd));
         let views = Rc::clone(&ctx.scope_controls);
         let id = panel.to_owned();
         views.borrow_mut().insert(id.clone(), handle.clone());
@@ -66,7 +71,13 @@ impl ScopeToolbar {
         });
     }
 
-    fn control(self, buf: &ScopeSampleBuffer, cmd: &Value) -> Result<Value, String> {
+    fn control(
+        self,
+        ctx: &StudioCtx,
+        panel_id: &str,
+        buf: &ScopeSampleBuffer,
+        cmd: &Value,
+    ) -> Result<Value, String> {
         let controls = self.controls;
         let channel_exists = |id: &str| {
             buf.channels.iter().any(|c| c == id)
@@ -146,10 +157,14 @@ impl ScopeToolbar {
                 }
                 let mut next = controls.visible_channels.get_untracked();
                 let mut hidden = controls.hidden_channels.get_untracked();
-                apply_channel(&mut next, &mut hidden, id, add);
+                apply_channel(&mut next, &mut hidden, id.clone(), add);
+                let now_shown = next.iter().any(|c| c == &id) && !hidden.contains(&id);
                 controls.user_customized.set(true);
                 controls.visible_channels.set(next);
                 controls.hidden_channels.set(hidden);
+                if now_shown {
+                    ctx.remove_channel_from_sibling_panes(panel_id, &id);
+                }
             }
             "remove_channel" => {
                 let id = cmd["channel"]
@@ -181,7 +196,10 @@ impl ScopeToolbar {
                 }
                 controls.user_customized.set(true);
                 controls.hidden_channels.set(Default::default());
-                controls.visible_channels.set(channels);
+                controls.visible_channels.set(channels.clone());
+                for ch in &channels {
+                    ctx.remove_channel_from_sibling_panes(panel_id, ch);
+                }
             }
             "trigger" => {
                 let mode = cmd["value"]

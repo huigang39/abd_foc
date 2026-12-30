@@ -12,14 +12,14 @@ use crate::ui::{
     state::StudioCtx,
     theme::{icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, choice_bar_reactive, compact_btn, dropdown_select, editable_input,
-        empty_state, section_card, status_badge,
+        BtnTone, action_btn, choice_bar_reactive, compact_btn, dropdown_select, empty_state,
+        search_filter_box, section_card, status_badge,
     },
 };
 use nsh_base::button;
 use nsh_core::{
     ResizeMode,
-    element::{element_ref, image, scroll},
+    element::{image, scroll},
     prelude::*,
 };
 use serde_json::{Value, json};
@@ -148,6 +148,9 @@ fn render_tests_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
                         .child(render_reports_card(
                             &c_body,
                             state,
+                            model_name.clone(),
+                            dir.clone(),
+                            sn.clone(),
                             test_reports.clone(),
                             is_active_model,
                             move || {
@@ -181,14 +184,21 @@ fn render_tests_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
         .into_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_reports_card(
     _ctx: &StudioCtx,
     state: DatabaseState,
+    model_name: String,
+    unit_dir: std::path::PathBuf,
+    sn: String,
     test_reports: Vec<SavedTestReport>,
     is_active_model: bool,
     on_import: impl Fn() + 'static,
     on_save_live: impl Fn() + 'static,
 ) -> AnyElement {
+    let reports = Rc::new(test_reports);
+    let reports_del = Rc::clone(&reports);
+    let has_reports = !reports.is_empty();
     let header_right = view()
         .flex()
         .flex_row()
@@ -210,9 +220,33 @@ fn render_reports_card(
             false,
             on_import,
         ))
+        .when(has_reports, |r| {
+            r.child(action_btn(
+                "删除报告",
+                Some("trash"),
+                BtnTone::Danger,
+                false,
+                move || {
+                    if reports_del.is_empty() {
+                        return;
+                    }
+                    let idx = state
+                        .selected_report_idx
+                        .get_untracked()
+                        .min(reports_del.len().saturating_sub(1));
+                    let rep = &reports_del[idx];
+                    state.request_delete_test_report(
+                        model_name.clone(),
+                        sn.clone(),
+                        unit_dir.clone(),
+                        rep.path.clone(),
+                        rep.file_name.clone(),
+                    );
+                },
+            ))
+        })
         .into_element();
 
-    let reports = Rc::new(test_reports);
     let body = if reports.is_empty() {
         empty_state("clipboard-check", "该编号暂无已保存的测试报告")
     } else {
@@ -448,6 +482,7 @@ fn render_single_report(state: DatabaseState, report: &SavedTestReport) -> AnyEl
                                         )
                                         .child(
                                             text(att.file_name.clone())
+                                                .flex_shrink(1.0)
                                                 .min_w(px(0.0))
                                                 .truncate()
                                                 .text_size(px(11.0))
@@ -950,7 +985,7 @@ pub(super) fn render_database_tab(ctx: &StudioCtx, state: DatabaseState) -> AnyE
                     "parameters" => render_parameters_section(&c_sub, state),
                     "calibrations" => render_calibration_runs_card(&c_sub, state),
                     "scope" => render_scope_section(&c_sub, state),
-                    _ => render_logs_section(state),
+                    _ => render_logs_section(&c_sub, state),
                 })),
         )
         .into_element()
@@ -1056,7 +1091,7 @@ fn render_db_file_card(state: DatabaseState, info: &DbFileInfo) -> AnyElement {
         .into_element()
 }
 
-fn render_logs_section(state: DatabaseState) -> AnyElement {
+fn render_logs_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
     view()
         .flex()
         .flex_row()
@@ -1075,7 +1110,7 @@ fn render_logs_section(state: DatabaseState) -> AnyElement {
                 .h_full()
                 .min_h(px(0.0))
                 .overflow_hidden()
-                .child(render_sessions_section(state)),
+                .child(render_sessions_section(ctx, state)),
         )
         .child(
             view()
@@ -1091,17 +1126,22 @@ fn render_logs_section(state: DatabaseState) -> AnyElement {
         .into_element()
 }
 
-fn render_sessions_section(state: DatabaseState) -> AnyElement {
+fn render_sessions_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
+    let c_rows = ctx.clone();
     let title = computed(move || {
         let total = state.detail.get().map(|d| d.total_sessions).unwrap_or(0);
         format!("连接会话 ({total})")
     });
     let sessions_memo = computed(move || {
-        state
-            .detail
-            .get()
-            .map(|d| Rc::new(d.sessions.clone()))
-            .unwrap_or_default()
+        state.detail.get().map(|d| {
+            Rc::new((
+                d.model_name.clone(),
+                d.sn.clone(),
+                d.dir.clone(),
+                d.records_db_path.clone(),
+                d.sessions.clone(),
+            ))
+        })
     });
 
     let header_right = view()
@@ -1144,7 +1184,8 @@ fn render_sessions_section(state: DatabaseState) -> AnyElement {
                 .child(header_cell("开始时间", 142.0, false))
                 .child(header_cell("结束时间", 142.0, false))
                 .child(header_cell("传输", 62.0, false))
-                .child(header_cell("状态", 96.0, true)),
+                .child(header_cell("状态", 88.0, true))
+                .child(header_cell("操作", 32.0, false)),
         )
         .child(
             view()
@@ -1155,7 +1196,10 @@ fn render_sessions_section(state: DatabaseState) -> AnyElement {
                 .min_h(px(0.0))
                 .overflow_hidden()
                 .child(dynamic(move || {
-                    let sessions = sessions_memo.get();
+                    let Some(data) = sessions_memo.get() else {
+                        return empty_state("database", "暂无连接会话记录");
+                    };
+                    let (model_name, sn, unit_dir, db_path, sessions) = data.as_ref();
                     if sessions.is_empty() {
                         return empty_state("database", "暂无连接会话记录");
                     }
@@ -1163,7 +1207,12 @@ fn render_sessions_section(state: DatabaseState) -> AnyElement {
                     let mut rows_col = view().flex().flex_col().w_full();
                     for (idx, row) in sessions.iter().enumerate() {
                         rows_col = rows_col.child(render_session_row(
+                            &c_rows,
                             state,
+                            model_name,
+                            sn,
+                            unit_dir,
+                            db_path,
                             row,
                             idx,
                             sessions.len(),
@@ -1182,8 +1231,14 @@ fn render_sessions_section(state: DatabaseState) -> AnyElement {
     reactive_section_card_fill(title, Some(header_right), table.into_element())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_session_row(
+    ctx: &StudioCtx,
     state: DatabaseState,
+    model_name: &str,
+    sn: &str,
+    unit_dir: &Path,
+    db_path: &Path,
     row: &SessionRow,
     idx: usize,
     total: usize,
@@ -1197,8 +1252,15 @@ fn render_session_row(
         ("正常", "success")
     };
     let sid = row.id;
+    let c_del = ctx.clone();
+    let m_del = model_name.to_owned();
+    let sn_del = sn.to_owned();
+    let dir_del = unit_dir.to_path_buf();
+    let db_del = db_path.to_path_buf();
+    let started_del = row.started_at.clone();
+    let ended_del = row.ended_at.clone();
 
-    button()
+    view()
         .flex()
         .flex_row()
         .items_center()
@@ -1206,7 +1268,6 @@ fn render_session_row(
         .px_3()
         .py_2()
         .gap_2()
-        .cursor(Cursor::Pointer)
         .bg(if selected {
             pal::brand_soft()
         } else if idx % 2 == 1 {
@@ -1224,70 +1285,138 @@ fn render_session_row(
         .when(idx + 1 < total, |v| {
             v.border_b_1().border_color(pal::BORDER)
         })
-        .on_press(move || {
-            if state.selected_log_session.get_untracked() == Some(sid) {
-                state.selected_log_session.set(None);
-            } else {
-                state.selected_log_session.set(Some(sid));
-            }
-        })
         .child(
-            view()
-                .w(px(142.0))
-                .flex_shrink_0()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(
-                    text(row.started_at.clone())
-                        .app_class("tabular-nums")
-                        .text_xs()
-                        .font_family(pal::FONT_MONO)
-                        .text_color(if selected {
-                            pal::brand_ink()
-                        } else {
-                            pal::TEXT_PRIMARY
-                        }),
-                )
-                .child(
-                    text(match row.uploaded_by.as_deref().filter(|s| !s.is_empty()) {
-                        Some(u) => format!("ID {} · @{u}", row.id),
-                        None => format!("ID {}", row.id),
-                    })
-                    .text_xs()
-                    .font_family(pal::FONT_MONO)
-                    .text_color(pal::TEXT_FAINT),
-                ),
-        )
-        .child(
-            view().w(px(142.0)).flex_shrink_0().child(
-                text(row.ended_at.clone().unwrap_or_else(|| "-".into()))
-                    .app_class("tabular-nums")
-                    .text_xs()
-                    .font_family(pal::FONT_MONO)
-                    .text_color(pal::TEXT_SECONDARY),
-            ),
-        )
-        .child(
-            view().w(px(62.0)).flex_shrink_0().child(
-                text(row.transport.clone())
-                    .text_xs()
-                    .font_family(pal::FONT_MONO)
-                    .text_color(pal::TEXT_SECONDARY),
-            ),
-        )
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(80.0))
+            button()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_1p5()
-                .child(status_badge(badge_lbl, badge_tone))
-                .when_some(row.recording_error.clone(), |v, err| {
-                    v.child(text(err).text_xs().text_color(pal::DANGER))
-                }),
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_2()
+                .cursor(Cursor::Pointer)
+                .on_press(move || {
+                    if state.selected_log_session.get_untracked() == Some(sid) {
+                        state.selected_log_session.set(None);
+                    } else {
+                        state.selected_log_session.set(Some(sid));
+                    }
+                })
+                .child(
+                    view()
+                        .w(px(142.0))
+                        .flex_shrink_0()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .child(
+                            text(row.started_at.clone())
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .text_color(if selected {
+                                    pal::brand_ink()
+                                } else {
+                                    pal::TEXT_PRIMARY
+                                }),
+                        )
+                        .child(
+                            text(match row.uploaded_by.as_deref().filter(|s| !s.is_empty()) {
+                                Some(u) => format!("ID {} · @{u}", row.id),
+                                None => format!("ID {}", row.id),
+                            })
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_FAINT),
+                        ),
+                )
+                .child(
+                    view().w(px(142.0)).flex_shrink_0().child(
+                        text(row.ended_at.clone().unwrap_or_else(|| "-".into()))
+                            .app_class("tabular-nums")
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_SECONDARY),
+                    ),
+                )
+                .child(
+                    view().w(px(62.0)).flex_shrink_0().child(
+                        text(row.transport.clone())
+                            .text_xs()
+                            .font_family(pal::FONT_MONO)
+                            .text_color(pal::TEXT_SECONDARY),
+                    ),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(80.0))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .overflow_hidden()
+                        .child(status_badge(badge_lbl, badge_tone))
+                        .when_some(row.recording_error.clone(), |v, err| {
+                            v.child(
+                                text(err)
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(pal::DANGER),
+                            )
+                        }),
+                ),
+        )
+        .child(
+            view()
+                .w(px(32.0))
+                .flex_shrink_0()
+                .flex()
+                .justify_end()
+                .child(
+                    button()
+                        .accessibility_label("删除会话")
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(26.0))
+                        .rounded(px(6.0))
+                        .cursor(Cursor::Pointer)
+                        .bg(pal::DANGER_SOFT)
+                        .border_1()
+                        .border_color(pal::DANGER_BORDER)
+                        .hover(|h| h.opacity(0.85))
+                        .tooltip(
+                            view()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(5.5))
+                                .bg(pal::POPOVER_BG)
+                                .border_1()
+                                .border_color(pal::control_border())
+                                .app_class("shadow-md")
+                                .child(
+                                    text("删除会话")
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal::TEXT_PRIMARY),
+                                ),
+                        )
+                        .on_press(move || {
+                            state.request_delete_session(
+                                &c_del,
+                                m_del.clone(),
+                                sn_del.clone(),
+                                dir_del.clone(),
+                                db_del.clone(),
+                                sid,
+                                started_del.clone(),
+                                ended_del.clone(),
+                            );
+                        })
+                        .child(icon_svg("trash", 12.5).text_color(pal::DANGER)),
+                ),
         )
         .into_element()
 }
@@ -1337,30 +1466,13 @@ fn render_events_section(state: DatabaseState) -> AnyElement {
                 state.event_errors_only.set(!fault_only);
             })
         }))
-        .child(
-            view()
-                .flex()
-                .flex_row()
-                .items_center()
-                .w(px(180.0))
-                .h(px(26.0))
-                .px_2()
-                .gap_1p5()
-                .rounded(px(6.0))
-                .bg(pal::field_bg())
-                .border_1()
-                .border_color(pal::FIELD_BORDER)
-                .child(icon_svg("search", 12.0).text_color(pal::TEXT_FAINT))
-                .child(
-                    editable_input(state.event_search, element_ref())
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .text_xs()
-                        .text_color(pal::TEXT_PRIMARY)
-                        .bg(AdaptiveColor::TRANSPARENT)
-                        .placeholder("过滤日志内容..."),
-                ),
-        )
+        .child(view().w(px(180.0)).child(search_filter_box(
+            state.event_search,
+            "过滤日志内容...",
+            26.0,
+            "database_events",
+            None,
+        )))
         .into_element();
 
     let table = view()
@@ -1647,6 +1759,7 @@ fn render_scope_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
     let scope_memo = computed(move || {
         state.detail.get().map(|d| {
             Rc::new((
+                d.model_name.clone(),
                 d.scope_sessions.clone(),
                 d.scope_layouts.clone(),
                 d.records_db_path.clone(),
@@ -1685,7 +1798,7 @@ fn render_scope_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
                 .child(header_cell("采样点数", 92.0, false))
                 .child(header_cell("时长", 76.0, false))
                 .child(header_cell("通道列表", 200.0, true))
-                .child(header_cell("操作", 180.0, false)),
+                .child(header_cell("操作", 214.0, false)),
         )
         .child(
             view()
@@ -1699,7 +1812,7 @@ fn render_scope_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
                     let Some(data) = scope_memo.get() else {
                         return empty_state("scope", "暂无示波器录波块");
                     };
-                    let (sessions, layouts, db_path, dir, sn) = data.as_ref();
+                    let (model_name, sessions, layouts, db_path, dir, sn) = data.as_ref();
                     if sessions.is_empty() {
                         return empty_state("scope", "暂无示波器录波块");
                     }
@@ -1707,7 +1820,7 @@ fn render_scope_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
                     let total_rows = sessions.len();
                     for (idx, row) in sessions.iter().enumerate() {
                         rows_col = rows_col.child(render_scope_session_row(
-                            &c_body, state, db_path, dir, sn, row, idx, total_rows,
+                            &c_body, state, model_name, db_path, dir, sn, row, idx, total_rows,
                         ));
                     }
                     if !layouts.is_empty() {
@@ -1736,6 +1849,7 @@ fn render_scope_section(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
 fn render_scope_session_row(
     ctx: &StudioCtx,
     state: DatabaseState,
+    model_name: &str,
     db_path: &Path,
     dir: &Path,
     sn: &str,
@@ -1766,6 +1880,12 @@ fn render_scope_session_row(
     let c_csv = ctx.clone();
     let db_csv = db_path.to_path_buf();
     let dir_csv = dir.to_path_buf();
+    let c_del = ctx.clone();
+    let m_del = model_name.to_owned();
+    let sn_del = sn.to_owned();
+    let dir_del = dir.to_path_buf();
+    let db_del = db_path.to_path_buf();
+    let started_del = row.started_at.clone();
     let id_sub = match row.uploaded_by.as_deref().filter(|s| !s.is_empty()) {
         Some(u) if remote_only => format!("ID {} · 云端 · @{u}", row.session_id),
         Some(u) => format!("ID {} · @{u}", row.session_id),
@@ -1847,7 +1967,7 @@ fn render_scope_session_row(
         )
         .child(
             view()
-                .w(px(180.0))
+                .w(px(214.0))
                 .flex_shrink_0()
                 .flex()
                 .flex_row()
@@ -1890,7 +2010,50 @@ fn render_scope_session_row(
                     action_btn("导出 CSV", None, BtnTone::Outline, busy, move || {
                         state.export_record(&c, db.clone(), dir.clone(), "--session", sid);
                     })
-                })),
+                }))
+                .child(
+                    button()
+                        .accessibility_label("删除会话")
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(26.0))
+                        .rounded(px(6.0))
+                        .cursor(Cursor::Pointer)
+                        .bg(pal::DANGER_SOFT)
+                        .border_1()
+                        .border_color(pal::DANGER_BORDER)
+                        .hover(|h| h.opacity(0.85))
+                        .tooltip(
+                            view()
+                                .px_2()
+                                .py_1()
+                                .rounded(px(5.5))
+                                .bg(pal::POPOVER_BG)
+                                .border_1()
+                                .border_color(pal::control_border())
+                                .app_class("shadow-md")
+                                .child(
+                                    text("删除会话")
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal::TEXT_PRIMARY),
+                                ),
+                        )
+                        .on_press(move || {
+                            state.request_delete_session(
+                                &c_del,
+                                m_del.clone(),
+                                sn_del.clone(),
+                                dir_del.clone(),
+                                db_del.clone(),
+                                sid,
+                                started_del.clone(),
+                                None,
+                            );
+                        })
+                        .child(icon_svg("trash", 12.5).text_color(pal::DANGER)),
+                ),
         )
         .into_element()
 }
@@ -1948,26 +2111,6 @@ fn header_cell(label: &str, width: f32, flex_grow: bool) -> AnyElement {
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal::TEXT_MUTED),
-        )
-        .into_element()
-}
-
-pub(super) fn empty_box(icon: &str, title: &str) -> AnyElement {
-    view()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .w_full()
-        .py_8()
-        .px_4()
-        .gap_2()
-        .child(icon_svg(icon, 24.0).text_color(pal::TEXT_FAINT))
-        .child(
-            text(title.to_owned())
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(pal::TEXT_SECONDARY),
         )
         .into_element()
 }
@@ -2035,6 +2178,13 @@ fn group_label(group: &str) -> &str {
         "app-fault" => "故障",
         "build" => "构建",
         "characteristic" => "特性测试",
+        "thermal" => "温升特性",
+        "speed" => "转速特性",
+        "torque" => "转矩特性",
+        "startup_current" => "启动电流",
+        "collision" => "碰撞检测",
+        "zero_force_drag" => "零力拖动",
+        "constant_force" => "恒力施加",
         "hardware" => "硬件",
         "comm" => "通信",
         "calibration" => "校准",

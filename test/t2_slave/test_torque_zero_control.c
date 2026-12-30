@@ -229,7 +229,7 @@ static void paired_reversals(unsigned ramp_directions, bool reverse_sensor, bool
     t->zero.output_step_rad = .00001f;
     t->zero.pair_gap_nm = 1.2f;
     t->sensor_gain = reverse_sensor ? -2 : 2;
-    t->harmonic.gain = 1;
+    t->harmonic_reducer_torque_harmonic.gain = 1;
     if (recoil)
         drive.sample.output_position_rad = 13027.125;
     assert(!advance(&drive));

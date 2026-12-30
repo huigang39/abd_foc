@@ -24,12 +24,40 @@ EXPECTED_CONFIGURE_TEST_GROUPS = [
     "build",
 ]
 EXPECTED_CHARACTERISTIC_CASES = [
-    "char_no_load",
-    "char_kt_linearity",
-    "char_tn_efficiency",
+    "char_speed_ripple",
+    "char_peak_speed",
+    "char_no_load_startup_current",
+    "char_startup_inrush_current",
+    "char_no_load_torque_noise",
+    "char_sensor_temp_drift",
+    "char_no_load_breakaway_torque",
     "char_rated_thermal",
-    "char_peak_overload",
+    "char_torque_ripple",
+    "char_torque_response",
+    "char_tn",
+    "char_kt",
+    "char_peak_torque",
+    "char_overload",
+    "char_min_detectable_torque",
+    "char_rated_torque_noise",
+    "char_eccentric_impact",
+    "char_backdrive_start_torque",
+    "char_reversal_peak_torque",
+    "char_torque_loop_accuracy",
+    "char_torque_loop_bandwidth",
+    "char_collision_latency",
 ]
+VALID_CHAR_STAGES = {"no_load", "bench", "pendulum"}
+VALID_CHAR_CATEGORIES = {"performance", "force_control"}
+VALID_CHAR_GROUPS = {
+    "thermal",
+    "speed",
+    "torque",
+    "startup_current",
+    "collision",
+    "zero_force_drag",
+    "constant_force",
+}
 VALID_LOAD_MODES = {"none", "dual_motor", "locked_rotor", "modbus_dyno", "external_manual"}
 RAW_REGISTER_RE = re.compile(r"\b(?:0x3800[0-9A-Fa-f]{4}|0x080[0-9A-Fa-f]{5}|FLASH->|HRTIM1->|TIM1->)\b")
 
@@ -158,15 +186,32 @@ class DesignSpecificationGate(TestCase):
         char_ids = [c.get("id") for c in char_cases]
         if char_ids != EXPECTED_CHARACTERISTIC_CASES:
             violations.append(
-                f"[设计规范违规] hardware_tests.json: characteristicCases 必须严格包含五大特性测试子项 "
+                f"[设计规范违规] hardware_tests.json: characteristicCases 必须严格包含 22 项特性测试子项 "
                 f"{EXPECTED_CHARACTERISTIC_CASES}, 当前为 {char_ids}."
             )
         for c_item in char_cases:
             cid = c_item.get("id", "")
+            st = c_item.get("stage")
+            if st not in VALID_CHAR_STAGES:
+                violations.append(
+                    f"[设计规范违规] hardware_tests.json 特性子项 '{cid}': stage={st!r} 必须为 'no_load', 'bench' 或 'pendulum'."
+                )
+            if c_item.get("category") not in VALID_CHAR_CATEGORIES or c_item.get("group") not in VALID_CHAR_GROUPS:
+                violations.append(
+                    f"[设计规范违规] hardware_tests.json 特性子项 '{cid}': category/group 分类无效."
+                )
             modes = c_item.get("loadModes")
             if not isinstance(modes, list) or not modes or not set(modes).issubset(VALID_LOAD_MODES):
                 violations.append(
                     f"[设计规范违规] hardware_tests.json 特性子项 '{cid}': loadModes={modes!r} 无效."
+                )
+            if st == "no_load" and modes != ["none"]:
+                violations.append(
+                    f"[设计规范违规] hardware_tests.json 空载特性子项 '{cid}': loadModes 必须为 ['none']."
+                )
+            if st in ("bench", "pendulum") and "none" in (modes or []):
+                violations.append(
+                    f"[设计规范违规] hardware_tests.json 台架/单摆特性子项 '{cid}': loadModes 不得包含 'none'."
                 )
             if not c_item.get("xUnit") or not c_item.get("yUnit") or not c_item.get("summary"):
                 violations.append(

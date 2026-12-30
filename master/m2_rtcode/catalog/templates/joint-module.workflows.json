@@ -135,7 +135,7 @@
             { "path": "/firmware/policy/calibrationHoldS", "default": 1.0 }
           ]
         },
-        "labels": ["通电对齐", "正向扫角", "反向扫角", "降流停机", "待确认"],
+        "labels": ["强拖对齐", "正向扫角", "反向扫角", "失能", "待确认"],
         "firstStage": 1
       },
       "title": "电角度零位校准",
@@ -202,7 +202,7 @@
       "id": "friction_id",
       "progressView": {
         "type": "steps",
-        "labels": ["齿槽扫描", "预热", "静摩擦测试", "双向测量", "减速", "拟合", "待确认"],
+        "labels": ["齿槽扫描", "预热", "静摩擦", "动摩擦", "失能", "摩擦拟合", "待确认"],
         "preloadTrials": 2,
         "levelsRadS": [0.02, 0.05, 0.10, 0.20, 0.50, 1, 2, 3.5, 5],
         "stageMap": { "86": 0, "87": 0, "88": 0, "89": 0, "90": 0, "96": 1, "97": 1, "98": 1, "99": 1, "100": 1, "83": 2, "84": 2, "81": 3, "82": 3, "93": 4, "85": 5, "101": 5, "94": 6 }
@@ -217,8 +217,8 @@
         {
           "id": "all",
           "label": "全部辨识",
-          "completedMask": 3840,
-          "timeoutSeconds": 11815.0,
+          "completedMask": 1792,
+          "timeoutSeconds": 8865.0,
           "writes": {
             "rxpdo.controlword": 6,
             "rxpdo.target": 0.0,
@@ -228,8 +228,8 @@
           }
         },
         {
-          "id": "20",
-          "label": "20 °C",
+          "id": "30",
+          "label": "30 °C",
           "completedMask": 256,
           "timeoutSeconds": 2965.0,
           "writes": {
@@ -241,8 +241,8 @@
           }
         },
         {
-          "id": "40",
-          "label": "40 °C",
+          "id": "50",
+          "label": "50 °C",
           "completedMask": 512,
           "timeoutSeconds": 2965.0,
           "writes": {
@@ -254,8 +254,8 @@
           }
         },
         {
-          "id": "60",
-          "label": "60 °C",
+          "id": "70",
+          "label": "70 °C",
           "completedMask": 1024,
           "timeoutSeconds": 2965.0,
           "writes": {
@@ -264,19 +264,6 @@
             "rxpdo.cal_hold": 132,
             "rxpdo.cal_confirm": 0,
             "rxpdo.cal_command": 147
-          }
-        },
-        {
-          "id": "80",
-          "label": "80 °C",
-          "completedMask": 2048,
-          "timeoutSeconds": 2965.0,
-          "writes": {
-            "rxpdo.controlword": 6,
-            "rxpdo.target": 0.0,
-            "rxpdo.cal_hold": 132,
-            "rxpdo.cal_confirm": 0,
-            "rxpdo.cal_command": 148
           }
         }
       ],
@@ -335,19 +322,19 @@
       "encoderCapability",
       "torqueCapability"
     ],
-    "timeoutPath": "/torque_ripple_identification/timeout_us",
+    "timeoutPath": "/harmonic_reducer_torque_ripple_identification/timeout_us",
     "procedures": [
-      "torque_ripple"
+      "harmonic_reducer_torque_ripple"
     ],
     "workflow": {
-      "id": "torque_ripple",
+      "id": "harmonic_reducer_torque_ripple",
       "progressView": {
         "type": "steps",
-        "labels": ["正向采集", "减速", "反向采集", "停机", "倍频拟合", "待确认"],
+        "labels": ["正向采集", "换向", "反向采集", "失能", "倍频拟合", "待确认"],
         "firstStage": 1,
         "lastStep": 4
       },
-      "title": "负载力矩倍频辨识",
+      "title": "谐波减速机力矩倍频辨识",
       "actionLabel": "辨识",
       "reActionLabel": "重新辨识",
       "completedLabel": "已辨识",
@@ -361,7 +348,7 @@
           "rxpdo.cal_confirm": 0,
           "rxpdo.cal_command": 129
         },
-        "openScopeTab": "live-torque_ripple"
+        "openScopeTab": "live-harmonic_reducer_torque_ripple"
       },
       "poll": {
         "progressChannel": "txpdo.calibration_progress",
@@ -372,7 +359,7 @@
           "xChannel": "motor_position_rad",
           "yChannel": "load_torque_nm"
         },
-        "previewScopeModel": "model-torque_ripple",
+        "previewScopeModel": "model-harmonic_reducer_torque_ripple",
         "requireFeedback": true
       },
       "onConfirm": {
@@ -381,7 +368,7 @@
           "rxpdo.cal_confirm": 1,
           "rxpdo.cal_command": 130
         },
-        "commitScopeModel": "model-torque_ripple"
+        "commitScopeModel": "model-harmonic_reducer_torque_ripple"
       },
       "onDiscard": {
         "label": "放弃",
@@ -409,7 +396,7 @@
       "id": "load_torque_zero",
       "progressView": {
         "type": "steps",
-        "labels": ["往返预热", "移至起点", "回位", "静置", "测零偏", "待确认"],
+        "labels": ["应力释放", "移至起点", "回位", "失能", "零位拟合", "待确认"],
         "firstStage": 1,
         "lastStep": 4
       },

@@ -2,10 +2,11 @@ use serde_json::Value;
 
 pub(crate) fn decorate(data: &mut Value) {
     let transport = match data["transport"].as_str() {
-        Some("ethercat") => "EtherCAT",
-        Some("canfd") => "CAN-FD",
-        Some("serial") => "Serial",
-        _ => "J-Link",
+        Some("ethernet") => "以太网",
+        Some("can") => "CAN",
+        Some("serial") => "串口",
+        Some("virtual") => "虚拟设备",
+        _ => "调试器",
     };
     let Some(status) = data.get_mut("statusSummary").filter(|v| v.is_object()) else {
         return;

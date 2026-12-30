@@ -71,14 +71,14 @@ pub fn parse_widget_spec(spec: &str) -> Result<Value, String> {
                     "slider 控件\"{spec}\"需要提供 min 和 max, 例如 g_kp:slider:0:2:0.05:增益"
                 ));
             }
-            let min = rest[1]
+            let min = crate::strip_number_separators(rest[1])
                 .parse::<f64>()
                 .map_err(|_| format!("slider 最小值\"{}\"无效", rest[1]))?;
-            let max = rest[2]
+            let max = crate::strip_number_separators(rest[2])
                 .parse::<f64>()
                 .map_err(|_| format!("slider 最大值\"{}\"无效", rest[2]))?;
             let (step, label) = if rest.len() >= 4 {
-                if let Ok(st) = rest[3].parse::<f64>() {
+                if let Ok(st) = crate::strip_number_separators(rest[3]).parse::<f64>() {
                     (
                         st,
                         if rest.len() >= 5 {
@@ -134,7 +134,7 @@ pub fn parse_widget_spec(spec: &str) -> Result<Value, String> {
         }
         "number" | "num" | "step" | "input" => {
             let (step, label) = if rest.len() >= 2 {
-                if let Ok(st) = rest[1].parse::<f64>() {
+                if let Ok(st) = crate::strip_number_separators(rest[1]).parse::<f64>() {
                     (
                         st,
                         if rest.len() >= 3 {
@@ -170,10 +170,11 @@ pub(super) fn parse_json_scalar(raw: &str) -> Value {
     if t.eq_ignore_ascii_case("false") {
         return json!(false);
     }
-    if let Ok(n) = t.parse::<i64>() {
+    let cleaned = crate::strip_number_separators(t);
+    if let Ok(n) = cleaned.parse::<i64>() {
         return json!(n);
     }
-    if let Ok(f) = t.parse::<f64>()
+    if let Ok(f) = cleaned.parse::<f64>()
         && f.is_finite()
     {
         return json!(f);

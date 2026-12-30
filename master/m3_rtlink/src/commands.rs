@@ -16,6 +16,7 @@ pub fn schema() -> Vec<Value> {
         json!({"name": "records", "description": tr("List device recordings or export a session or calibration", "列出设备记录, 或按编号导出波形 CSV 或校准曲线"), "usage": "rtlink records --db <data/abd_foc.sqlite3> [--model <model> --sn <sn>] [--session <id> | --calibration <id>] [--output-dir <dir>]"}),
         json!({"name": "diagnostics", "args": ["[--profile <profile.json>]", "[--shm <daemon_shm>]", "[--virtual]", "[--profiling]", "[--events]", "[--domain <all|isr|foreground>]", "[--reset-profiling]", "[--clear-events]"], "description": tr("Read firmware module profiling timings and RAM runtime event logs via shared-memory service, J-Link, or virtual actuator", "通过共享内存后台服务, J-Link 或虚拟执行器读取固件模块耗时测量与 RAM 运行事件记录")}),
         json!({"name": "daemon", "args": ["[--shm <path>]", "[--profile <profile.json>]", "[--scope-shm <path>]", "[--virtual]"], "description": tr("Run shared-memory background rtlink service for concurrent CLI and automation access (pass --virtual to default to in-memory loopback actuator)", "启动基于共享内存的 rtlink 后台通信服务 (传入 --virtual 默认启用内存环回虚拟执行器)")}),
+        json!({"name": "remote", "args": ["<status|host|join|leave|stop|takeover|cloud-list>", "[--ticket <rtlink1:...|6-digit-code>]", "[--readonly]", "[--no-watchdog]", "[--shm <daemon_shm>]"], "description": tr("Manage serverless P2P one-click remote collaborative debugging and RTCloud short-code sessions", "管理 P2P 一键连接码异地远程联调与 RTCloud 云端短码协同会话")}),
         json!({"name": "sound", "args": ["--file <song.mid>"], "description": tr("Inspect MIDI excitation notes and piano-roll vector canvas preview", "解析 MIDI 激励乐曲音符与钢琴卷帘矢量预览帧")}),
     ]
 }
@@ -31,6 +32,7 @@ pub fn run(command: &str, args: &[String]) -> Option<Result<Value, String>> {
         })(),
         "diagnostics" => diagnostics(args),
         "daemon" => daemon(args),
+        "remote" => remote_cmd(args),
         "sound" => sound(args),
         _ => return None,
     })
@@ -168,7 +170,7 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
             .unwrap_or(4_000);
         let io = ObjectIo::open(
             Some(&profile),
-            Some(TransportKind::Jlink),
+            Some(TransportKind::Debugger),
             probe,
             device,
             interface,
@@ -195,7 +197,7 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
 
     let mut out = json!({
         "kind": "firmware_diagnostics",
-        "source": if has_flag("--virtual") { "virtual" } else { "jlink" },
+        "source": if has_flag("--virtual") { "virtual" } else { "debugger" },
         "connected": true,
         "stale": false,
         "boot": frame.boot,
@@ -225,12 +227,69 @@ fn daemon(args: &[String]) -> Result<Value, String> {
             profile_path,
             scope_shm_path,
             virtual_mode,
+            ephemeral_prefs: false,
             prefs_path_override,
             command_shm_path,
             telemetry_shm_path: None,
         },
         true,
     )
+}
+
+fn remote_cmd(args: &[String]) -> Result<Value, String> {
+    let sub = args.get(1).map(String::as_str).unwrap_or("status");
+    let shm_path = find_option(args, "--shm")
+        .map(PathBuf::from)
+        .unwrap_or_else(crate::daemon::daemon_shm_file);
+    let has_flag = |flag: &str| args.iter().any(|a| a == flag);
+    let db_path = find_option(args, "--db");
+    match sub {
+        "status" => daemon_call(&shm_path, "remote.status", json!({})),
+        "cloud-list" | "list" => daemon_call(
+            &shm_path,
+            "remote.cloud_sessions",
+            json!({"dbPath": db_path}),
+        ),
+        "host" => daemon_call(
+            &shm_path,
+            "remote.host_start",
+            json!({
+                "permission": if has_flag("--readonly") { "readonly" } else { "control" },
+                "watchdogEnabled": !has_flag("--no-watchdog"),
+                "publishCloud": !has_flag("--no-cloud"),
+                "localOnly": has_flag("--local-only"),
+                "dbPath": db_path,
+            }),
+        ),
+        "join" => {
+            let ticket = find_option(args, "--ticket")
+                .or_else(|| find_option(args, "--code"))
+                .or_else(|| args.get(2).filter(|s| !s.starts_with('-')).cloned())
+                .ok_or_else(|| "请通过 --ticket 传入 rtlink1: 连接码或 6 位联调短码".to_owned())?;
+            let client = rt_shared::shm::ShmCommandClient::open(&shm_path).map_err(|e| {
+                format!(
+                    "无法连接本地 rtlink 共享内存服务 ({}): {e}",
+                    shm_path.display()
+                )
+            })?;
+            client.call_action(
+                "remote.join",
+                &json!({
+                    "ticket": ticket,
+                    "clientLabel": find_option(args, "--label"),
+                    "localOnly": has_flag("--local-only"),
+                    "dbPath": db_path,
+                }),
+                Duration::from_secs(20),
+            )
+        }
+        "takeover" => daemon_call(&shm_path, "remote.takeover_stop", json!({})),
+        "leave" => daemon_call(&shm_path, "remote.leave", json!({})),
+        "stop" => daemon_call(&shm_path, "remote.stop", json!({})),
+        other => Err(format!(
+            "不支持的 remote 子命令 {other}, 可选: status, host, join, takeover, leave, stop, cloud-list"
+        )),
+    }
 }
 
 fn sound(args: &[String]) -> Result<Value, String> {

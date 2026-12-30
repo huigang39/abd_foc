@@ -739,8 +739,8 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         .map(number)
         .unwrap_or(f64::NAN);
     for (id, key, name) in [
-        (0x8301, "motor_temperature_filter_us", "电机"),
-        (0x8302, "inverter_temperature_filter_us", "驱动板"),
+        (0x8101, "motor_temperature_filter_us", "电机"),
+        (0x8102, "inverter_temperature_filter_us", "驱动板"),
     ] {
         let us = number(&config[key]);
         if us > 0. {
@@ -864,10 +864,10 @@ fn calibration(rows: &mut Catalog, c: &Value) {
             ],
         );
     }
-    if c["torque_ripple_identification_enabled"] == true {
+    if c["harmonic_reducer_torque_ripple_identification_enabled"] == true {
         rows.fields(
-            &c["torque_ripple_identification"],
-            "负载力矩倍频辨识",
+            &c["harmonic_reducer_torque_ripple_identification"],
+            "谐波减速机力矩倍频辨识",
             &[
                 (
                     0x9401,
@@ -885,7 +885,7 @@ fn calibration(rows: &mut Catalog, c: &Value) {
         rows.fields(
             &c["cogging_identification"],
             "摩擦与齿槽辨识",
-            &[(0x9501, "current_a", "q 轴电流限幅", "A", 0.01, current)],
+            &[(0x9305, "current_a", "q 轴电流限幅", "A", 0.01, current)],
         );
     }
 }
@@ -1057,19 +1057,54 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
                 &t["vibration_damping"],
                 "振动抑制",
                 &[
-                    (0x7301, "gain", "力矩比例增益", "", 0., 10.),
-                    (0x7302, "rate_gain", "力矩微分阻尼", "s", 0., 0.05),
+                    (0x7401, "gain", "力矩比例增益", "", 0., 10.),
+                    (0x7402, "rate_gain", "力矩微分阻尼", "s", 0., 0.05),
                     (
-                        0x7303,
+                        0x7403,
                         "velocity_gain",
                         "电机轴交流速度阻尼",
                         "N·m·s/rad",
                         0.,
                         200.,
                     ),
-                    (0x7304, "highpass_hz", "高通滤波截止频率", "Hz", 0.1, 20.),
-                    (0x7305, "lowpass_hz", "低通滤波截止频率", "Hz", 5., 200.),
-                    (0x7306, "limit_nm", "力矩限幅", "N·m", 0., 30.),
+                    (0x7404, "highpass_hz", "高通滤波截止频率", "Hz", 0.1, 20.),
+                    (0x7405, "lowpass_hz", "低通滤波截止频率", "Hz", 5., 200.),
+                    (0x7406, "limit_nm", "力矩限幅", "N·m", 0., 30.),
+                ],
+            );
+        }
+        if t["thermal_gradient"]["configured"] == true {
+            rows.fields(
+                &t["thermal_gradient"],
+                "力矩传感器热梯度补偿",
+                &[
+                    (0x7301, "gain", "增益", "", 0., 5.),
+                    (
+                        0x7302,
+                        "temp_gain_nm_per_c",
+                        "电机温差系数",
+                        "N·m/°C",
+                        -1.,
+                        1.,
+                    ),
+                    (0x7303, "conduction_tau_s", "热传导时间常数", "s", 5., 1800.),
+                    (
+                        0x7304,
+                        "friction_gain",
+                        "减速器发热系数",
+                        "N·m·s²/rad²",
+                        -1.,
+                        1.,
+                    ),
+                    (
+                        0x7305,
+                        "friction_tau_s",
+                        "减速器散热时间常数",
+                        "s",
+                        10.,
+                        3600.,
+                    ),
+                    (0x7306, "limit_nm", "力矩限幅", "N·m", 0., 10.),
                 ],
             );
         }
@@ -1095,18 +1130,18 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             &t["friction"],
             "摩擦补偿",
             &[
-                (0x7201, "gain", "增益", "", 0., 2.),
-                (0x7202, "limit_a", "q 轴电流限幅", "A", 1e-6, 1e6),
+                (0x7101, "gain", "增益", "", 0., 2.),
+                (0x7102, "limit_a", "q 轴电流限幅", "A", 1e-6, 1e6),
             ],
         );
     }
-    if c["harmonic_configured"] == true {
+    if c["harmonic_reducer_torque_harmonic_configured"] == true {
         rows.fields(
-            &t["harmonic"],
-            "负载力矩倍频补偿",
+            &t["harmonic_reducer_torque_harmonic"],
+            "谐波减速机力矩倍频补偿",
             &[
-                (0x7101, "gain", "增益", "", 0., 2.),
-                (0x7102, "limit_nm", "力矩限幅", "N·m", 1e-6, 1e6),
+                (0x7201, "gain", "增益", "", 0., 2.),
+                (0x7202, "limit_nm", "力矩限幅", "N·m", 1e-6, 1e6),
             ],
         );
     }
@@ -1115,8 +1150,8 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             &t["cogging"],
             "齿槽转矩补偿",
             &[
-                (0x7401, "gain", "增益", "", 0., 2.),
-                (0x7402, "limit_a", "q 轴电流限幅", "A", 1e-6, 1e6),
+                (0x7103, "gain", "增益", "", 0., 2.),
+                (0x7104, "limit_a", "q 轴电流限幅", "A", 1e-6, 1e6),
             ],
         );
     }
@@ -1154,7 +1189,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             filter,
             "负载力矩低通滤波器",
             &[(
-                0x8101,
+                0x8201,
                 "cutoff_hz",
                 "截止频率",
                 "Hz",
@@ -1166,8 +1201,8 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
     if t["tracking_filter_configured"] == true {
         rows.fields(
             filter,
-            "负载力矩动态陷波器",
-            &[(0x8209, "tracking_q", "Q", "", 0.1, 1000.)],
+            "谐波减速机力矩动态陷波器",
+            &[(0x8309, "tracking_q", "Q", "", 0.1, 1000.)],
         );
         for (idx, order) in filter["motor_orders"]
             .as_array()
@@ -1177,8 +1212,8 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             .enumerate()
         {
             rows.add(
-                0x8201 + idx as u32,
-                "负载力矩动态陷波器",
+                0x8301 + idx as u32,
+                "谐波减速机力矩动态陷波器",
                 &format!("倍频 {}", idx + 1),
                 "",
                 number(order),

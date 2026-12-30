@@ -43,7 +43,7 @@ void calibration_commit_alignment(struct DriveState *state);
 void calibration_settle_alignment(struct DriveState *state);
 uint32_t calibration_progress(const struct DriveState *state, const struct DriveOutput *output);
 void calibration_step(struct DriveState *state, uint32_t elapsed_us);
-void torque_ripple_calibration_step(struct DriveState *state, uint32_t elapsed_us);
+void harmonic_reducer_torque_ripple_calibration_step(struct DriveState *state, uint32_t elapsed_us);
 void friction_calibration_step(struct DriveState *state, uint32_t elapsed_us);
 void encoder_nonlinearity_step(struct DriveState *state, uint32_t elapsed_us);
 

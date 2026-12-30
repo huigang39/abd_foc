@@ -15,14 +15,18 @@ pub(in crate::daemon) fn build_ensemble_scan_config(
         .unwrap_or(state.ethercat_nic.as_str())
         .to_owned();
     let preferred_canfd_adapter = params
-        .get("canfdAdapter")
+        .get("canAdapter")
         .and_then(Value::as_str)
         .unwrap_or(state.canfd_adapter.as_str())
         .to_owned();
 
     let mut skip_ethercat_nics = state.ensemble.active_ethercat_nics();
     let mut existing_candidates = Vec::new();
-    if state.connected && state.transport == "ethercat" && !state.ethercat_nic.trim().is_empty() {
+    if state.connected
+        && state.transport == "ethernet"
+        && state.ethernet_protocol == "ethercat"
+        && !state.ethercat_nic.trim().is_empty()
+    {
         let active_nic = state.ethercat_nic.clone();
         if !skip_ethercat_nics.iter().any(|n| n == &active_nic) {
             skip_ethercat_nics.push(active_nic.clone());
@@ -66,8 +70,12 @@ pub(in crate::daemon) fn build_ensemble_scan_config(
 
     let skip_canfd_adapters = state.ensemble.active_canfd_adapters();
     let skip_all_canfd =
-        (state.connected && state.transport == "canfd") || !skip_canfd_adapters.is_empty();
-    if state.connected && state.transport == "canfd" && !state.canfd_adapter.trim().is_empty() {
+        (state.connected && state.transport == "can") || !skip_canfd_adapters.is_empty();
+    if state.connected
+        && state.transport == "can"
+        && state.can_protocol == "canfd"
+        && !state.canfd_adapter.trim().is_empty()
+    {
         let active_adapter = state.canfd_adapter.clone();
         let mut added_any = false;
         for node in &state.canfd_nodes {
@@ -152,7 +160,7 @@ pub(in crate::daemon) fn build_ensemble_scan_config(
 }
 
 pub(in crate::daemon) fn dispatch(
-    shared: &Mutex<RtlinkDaemonState>,
+    shared: &crate::daemon::StateMutex,
     method: &str,
     params: &Value,
 ) -> Result<Value, String> {
@@ -441,13 +449,14 @@ fn ensure_band_playback_ready(state: &RtlinkDaemonState) -> Result<(), String> {
         return Err("请先停止正在执行的控制或校准流程".into());
     }
     if !state.supports_pcm_audio() {
-        if state.transport == "ethercat"
+        if state.transport == "ethernet"
+            && state.ethernet_protocol == "ethercat"
             && state.ethercat_pdo_active
             && !state.ethercat_has_rx_tuning
         {
-            return Err("当前 EtherCAT PDO 档位不含发声槽位 (请选择含调参组的原生 ABD-FOC EtherCAT 或 J-Link / CAN-FD)".into());
+            return Err("当前 EtherCAT PDO 档位不含发声槽位 (请选择含调参组的原生 ABD-FOC EtherCAT 或 调试器 / CAN-FD)".into());
         }
-        return Err("当前固件或连接方式不支持实时 PCM 音频流, 请烧录最新固件或使用 J-Link / ABD-FOC EtherCAT / CAN-FD".into());
+        return Err("当前固件或连接方式不支持实时 PCM 音频流, 请烧录最新固件或使用 调试器 / ABD-FOC EtherCAT / CAN-FD".into());
     }
     Ok(())
 }
@@ -936,7 +945,7 @@ pub(super) fn handle(
                 .unwrap_or(state.ethercat_nic.as_str())
                 .to_owned();
             let canfd_adapter = params
-                .get("canfdAdapter")
+                .get("canAdapter")
                 .and_then(Value::as_str)
                 .unwrap_or(state.canfd_adapter.as_str())
                 .to_owned();
@@ -969,9 +978,9 @@ pub(super) fn handle(
             Ok(state.build_full_state())
         }
         "band.ensemble_add" => {
-            let kind = params["transport"].as_str().unwrap_or("ethercat");
+            let kind = params["transport"].as_str().unwrap_or("ethernet");
             let transport = match kind {
-                "ethercat" => {
+                "ethernet" => {
                     let nic = params["nic"]
                         .as_str()
                         .filter(|s| !s.trim().is_empty())
@@ -980,7 +989,7 @@ pub(super) fn handle(
                     let slave_pos = params["slavePos"].as_u64().unwrap_or(1).clamp(1, 255) as u16;
                     EnsembleTransport::Ethercat { nic, slave_pos }
                 }
-                "canfd" => {
+                "can" => {
                     let adapter = params["adapter"]
                         .as_str()
                         .filter(|s| !s.trim().is_empty())
@@ -1006,7 +1015,7 @@ pub(super) fn handle(
                         termination,
                     }
                 }
-                "jlink" => {
+                "debugger" => {
                     let probe_serial = params["probeSerial"]
                         .as_str()
                         .unwrap_or(state.jlink_probe.as_str())
@@ -1167,11 +1176,12 @@ mod tests {
     fn scan_config_skips_active_ethercat_and_canfd_buses_and_keeps_known_candidates() {
         let mut s = RtlinkDaemonState::initialize(None, None);
         s.connected = true;
-        s.transport = "ethercat".into();
+        s.transport = "ethernet".into();
+        s.ethernet_protocol = "ethercat".into();
         s.ethercat_nic = "nic_active".into();
         s.scanned_slaves = vec![json!({
             "value": 1,
-            "name": "YITA_100P",
+            "name": "YITA_100P_C",
             "vendor": 0x1234u32,
             "product": 0x5678u32
         })];
@@ -1185,7 +1195,8 @@ mod tests {
             EnsembleTransport::Ethercat { nic, slave_pos } if nic == "nic_active" && *slave_pos == 1
         )));
 
-        s.transport = "canfd".into();
+        s.transport = "can".into();
+        s.can_protocol = "canfd".into();
         s.canfd_adapter = "zlg0".into();
         s.canfd_nodes = vec![json!({"value": 3, "label": "节点 #3"})];
         let cfg_can = build_ensemble_scan_config(&s, &json!({}));
@@ -1198,7 +1209,7 @@ mod tests {
 
     #[test]
     fn offlock_band_dispatch_handles_ensemble_and_file_ops_without_deadlock() {
-        let shared = Mutex::new(RtlinkDaemonState::initialize(None, None));
+        let shared = crate::daemon::StateMutex::new(RtlinkDaemonState::initialize(None, None));
         let added = sdo::dispatch(
             &shared,
             "band.ensemble_add",

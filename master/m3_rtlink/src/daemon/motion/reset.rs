@@ -197,6 +197,22 @@ impl PpSetpoint {
 }
 
 impl RtlinkDaemonState {
+    pub(in crate::daemon) fn refresh_external_position_if_stale(&mut self) {
+        if !self.connected || self.fresh_feedback(Instant::now()) {
+            return;
+        }
+        if let Some(fsa) = self.fsa_active.as_mut()
+            && let Ok(pos) = fsa.poll_fresh_position()
+        {
+            self.txpdo_values.insert("output_position_rad".into(), pos);
+            self.observe_motion_feedback(Instant::now(), None);
+        } else if let Some(co) = self.canopen_active.as_ref() {
+            self.txpdo_values
+                .insert("output_position_rad".into(), co.pos_rad);
+            self.observe_motion_feedback(Instant::now(), None);
+        }
+    }
+
     pub(in crate::daemon) fn neutral_target(&self, mode: i64) -> Result<f64, String> {
         if !self.active_motion_catalog().position_target(mode) {
             return Ok(0.);
@@ -225,7 +241,7 @@ impl RtlinkDaemonState {
             "rad" | "" => position,
             "deg" => position.to_degrees(),
             _ => return Err("位置目标与输出轴反馈单位不匹配, 未修改目标".into()),
-        };
+        } * self.target_shaft_scale(mode);
         if !(target as f32).is_finite() {
             return Err("输出轴位置数值无效, 未修改目标".into());
         }
@@ -236,9 +252,16 @@ impl RtlinkDaemonState {
         if !self.connected {
             return Err("尚未连接设备".into());
         }
-        if params["deviceSessionId"] != json!(self.device_session.as_ref().map(|s| s.id))
-            || as_f64(&params["expectedMode"]) != Some(self.motion_mode() as f64)
+        if params["deviceSessionId"] != json!(self.device_session.as_ref().map(|s| s.id)) {
+            return Err("设备或模式已切换, 未修改目标".into());
+        }
+        if !params["mode"].is_null()
+            && as_f64(&params["mode"]).filter(|m| m.fract() == 0. && (-128.0..=127.0).contains(m))
+                == Some(self.motion_mode() as f64)
         {
+            return Ok(());
+        }
+        if as_f64(&params["expectedMode"]) != Some(self.motion_mode() as f64) {
             return Err("设备或模式已切换, 未修改目标".into());
         }
         if self.gravity_running()
@@ -280,9 +303,17 @@ impl RtlinkDaemonState {
             }
             next_mode
         };
+        if self.active_motion_catalog().position_target(mode) {
+            self.refresh_external_position_if_stale();
+        }
         let target = self.neutral_target(mode)?;
         let position = self.active_motion_catalog().position_target(mode);
-        self.apply_neutral_target(mode, target, !params["mode"].is_null());
+        let mode_changed = !params["mode"].is_null();
+        self.apply_neutral_target(mode, target, mode_changed);
+        if mode_changed {
+            self.sync_trajectory_for_mode();
+        }
+        self.flush_external_control_now();
         self.revision += 1;
         self.motion_reset_revision = self.revision;
         if position {
@@ -311,6 +342,7 @@ impl RtlinkDaemonState {
         writes.insert("rxpdo.target".into(), json!(target));
         writes.insert("rxpdo.velocity_ff".into(), json!(0.));
         writes.insert("rxpdo.torque_ff".into(), json!(0.));
+        writes.insert("rxpdo.id_target".into(), json!(0.));
         let mut arm_pp = false;
         let mut need_lower = false;
         if mode == 1 && self.active_motion_catalog().position_target(mode) {
@@ -334,6 +366,8 @@ impl RtlinkDaemonState {
             }
         }
         self.waveform_running = false;
+        self.manual_ramp.stop();
+        self.trajectory.running = false;
         self.excitation_shape = "none".into();
         self.apply_declarative_writes(&writes);
         if arm_pp {
@@ -507,7 +541,7 @@ mod tests {
             let mut s = fixture(mode);
             s.txpdo_values.remove("output_position_rad");
             s.reset_target(&json!({"expectedMode":mode})).unwrap();
-            for key in ["target", "velocity_ff", "torque_ff"] {
+            for key in ["target", "velocity_ff", "torque_ff", "id_target"] {
                 assert_eq!(s.rxpdo_values[key], 0.);
             }
         }

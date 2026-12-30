@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "kind": "actuator",
+  "asset": {
+    "id": "yita_65p_c_2",
+    "name": "YITA_65P_C_2",
+    "motor": {
+      "polePairs": 10,
+      "statorSlots": null,
+      "resistanceOhm": 0.34065,
+      "inductanceDH": 0.00019231,
+      "inductanceQH": 0.0001978933333,
+      "fluxWb": 0.006557,
+      "torqueConstantNmA": null,
+      "ratedCurrentA": 15.0,
+      "maxCurrentA": 50.0,
+      "ratedVelocityRpm": 1000.0,
+      "maxVelocityRpm": 3800.0,
+      "inertiaKgM2": null,
+      "ratedTorqueNm": 1.7993,
+      "maxTorqueNm": 3.5986,
+      "warningTemperatureC": 85.0,
+      "maxTemperatureC": 105.0,
+      "ntcModel": "B3900_100K"
+    },
+    "reducer": {
+      "ratio": 22.6757,
+      "efficiency": null,
+      "backlashArcmin": null,
+      "ratedOutputTorqueNm": 40.8,
+      "maxOutputTorqueNm": 81.6,
+      "peakTorqueMargin": 1.2
+    },
+    "torqueCalibration": [],
+    "sensors": {
+      "torque": "NONE"
+    },
+    "torqueCalibrationEnabled": false,
+    "boardConfig": {
+      "shuntResistanceOhm": 0.003,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 33.333333333333336,
+      "gateDriver": "discrete",
+      "motorNtcDividerOhm": 10000
+    }
+  }
+}

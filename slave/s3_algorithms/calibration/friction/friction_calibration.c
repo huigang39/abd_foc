@@ -412,7 +412,8 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
     } else if (state->active) {
         const bool heating = thermal->requested && thermal->phase != FT_MEASURE;
         float cog_ff_a = 0.0f;
-        if (!heating && state->phase == FRICTION_VELOCITY && drive->config.torque.cogging.valid &&
+        if (!heating && (state->phase == FRICTION_VELOCITY || state->phase == FRICTION_STOP) &&
+            drive->config.torque.cogging.valid &&
             drive->config.torque.cogging.domain == cog_domain) {
             CoggingConfig raw_cog = drive->config.torque.cogging;
             raw_cog.gain = 1.0f;

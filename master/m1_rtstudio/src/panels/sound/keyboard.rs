@@ -4,10 +4,7 @@ use super::*;
 use crate::ui::{
     canvas_plot::{rect_bounds, rgb_c, rgba_c},
     theme::{dark, pal},
-    widgets::{
-        compact_btn, compact_btn_stateful, compact_btn_with_icon_fixed, estimate_compact_btn_width,
-        status_badge,
-    },
+    widgets::{compact_btn, compact_btn_with_icon_fixed, estimate_compact_btn_width, status_badge},
 };
 use nsh_core::{
     KeyEvent,
@@ -825,7 +822,7 @@ pub(super) fn render(
                 .child(dynamic(move || {
                     let rec_on = midi_rec.active.get();
                     let cf = clear_fn.clone();
-                    compact_btn_stateful(None, "清空", None, false, rec_on, move || cf())
+                    compact_icon_btn_stateful("trash", "清空乐谱", false, rec_on, move || cf())
                 })),
         );
 

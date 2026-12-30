@@ -155,6 +155,9 @@ pub fn icon_svg(name: &str, size_px: f32) -> Svg {
             r#"<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>"#
         ),
         "clock" => svg_doc!(r#"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>"#),
+        "history" => svg_doc!(
+            r#"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/>"#
+        ),
         "diagram" | "topology" | "control_chain" => svg_doc!(
             r#"<rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="4" width="6" height="5" rx="1"/><rect x="9" y="15" width="6" height="5" rx="1"/><path d="M9 6.5h6M12 9v6"/>"#
         ),
@@ -300,6 +303,7 @@ pub fn tab_icon(value: &str) -> Option<&'static str> {
         "全部" => Some("grid"),
         "manual" => Some("sliders"),
         "waveform" => Some("wave"),
+        "trajectory" => Some("file-text"),
         "free" => Some("search"),
         "follow" => Some("activity"),
         "all" => Some("maximize"),

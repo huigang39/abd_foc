@@ -14,7 +14,8 @@ impl RtlinkDaemonState {
             "feedbackFresh": self.connected && self.fresh_feedback(Instant::now()),
             "feedbackSequence": self.motion_feedback.generation,
             "txpdoValues": self.txpdo_values,
-            "statusSummary": self.compute_status_summary()
+            "statusSummary": self.compute_status_summary(),
+            "remote": self.remote_status.to_json()
         })
     }
 
@@ -45,7 +46,7 @@ impl RtlinkDaemonState {
                 "supported": false,
                 "stored": false,
                 "enabled": false,
-                "reason": "当前连接方式暂不支持在线写入上电音效, 请使用 J-Link 连接"
+                "reason": "当前连接方式暂不支持在线写入上电音效, 请使用调试器连接"
             })
         } else {
             self.sdo.startup_sound.clone()
@@ -54,7 +55,11 @@ impl RtlinkDaemonState {
         state["modeOptions"] = json!(self.active_motion_catalog().options);
         state["assistedControlVersion"] = json!(1);
         state["diagnosticProfile"] = self.active_diagnostics_profile().clone();
-        if let Some(tchl) = &self.tchl_active {
+        if let Some(f) = &self.fsa_active {
+            state["tuningGroups"] = Value::Array(f.tuning_groups.clone());
+        } else if let Some(c) = &self.canopen_active {
+            state["tuningGroups"] = Value::Array(c.tuning_groups.clone());
+        } else if let Some(tchl) = &self.tchl_active {
             state["tuningGroups"] = Value::Array(tchl.tuning_groups.clone());
         } else if let Some(huayan) = &self.huayan_active {
             state["tuningGroups"] = Value::Array(huayan.tuning_groups.clone());
@@ -79,6 +84,9 @@ impl RtlinkDaemonState {
             "amplitude": self.excitation_amp,
             "frequencyHz": self.excitation_freq_hz
         });
+        state["trajectory"] = self
+            .trajectory
+            .to_full_json(self.current_trajectory_mode_spec());
         self.add_objects(&mut state);
         state
     }
@@ -86,16 +94,22 @@ impl RtlinkDaemonState {
     fn live_state(&self, detected_probe: Option<u32>, midi: Value) -> Value {
         let effective_mode = self.motion_mode();
         let modes = self.active_motion_catalog();
-        let (target_unit, target_max) = modes.target(effective_mode);
+        let (target_unit, raw_target_max) = modes.target(effective_mode);
+        let target_max = raw_target_max * self.target_shaft_scale(effective_mode);
+        let vel_span = modes.velocity_span * self.velocity_shaft_scale();
+        let effort_span = modes.effort_span * self.effort_shaft_scale();
         let target_bounds = self.motion_target_bounds(effective_mode);
         let vel_bounds = self.motion_velocity_bounds();
         let effort_bounds = self.motion_effort_bounds();
+        let mode_has_id = self.mode_supports_id_target(effective_mode);
+        let id_span = self.motion_id_span();
+        let id_bounds = self.motion_id_bounds();
         let (mode_has_vel_ff, mode_has_trq_ff) = modes.feedforward(effective_mode);
         let effort_unit = &modes.effort_unit;
         let effort_ff_label = if matches!(effort_unit.as_str(), "N·m" | "Nm" | "N.m") {
-            "力矩前馈"
+            "前馈力矩"
         } else {
-            "电流前馈"
+            "前馈电流"
         };
         let host_command_values = self.compute_host_command_values();
         let mut state = json!({
@@ -118,6 +132,8 @@ impl RtlinkDaemonState {
             "recording": self.connected && self.device_session.is_some() && self.recording_error().is_none(),
             "recordingError": self.recording_error(),
             "effectiveMode": effective_mode,
+            "commandShaft": self.command_shaft.as_str(),
+            "reducerRatio": self.active_reducer_ratio(),
             "motionResetRevision": self.motion_reset_revision,
             "jogActive": self.jog_deadline.is_some(),
             "pdoTuningSupported": self.pdo_tuning_supported(),
@@ -126,12 +142,15 @@ impl RtlinkDaemonState {
             "targetBounds": target_bounds.map(|(lo, hi)| json!([lo, hi])),
             "modeHasVelFf": mode_has_vel_ff,
             "modeHasTrqFf": mode_has_trq_ff,
+            "modeHasId": mode_has_id,
             "effortUnit": effort_unit,
             "effortFfLabel": effort_ff_label,
-            "velSpan": modes.velocity_span,
+            "velSpan": vel_span,
             "velBounds": vel_bounds.map(|(lo, hi)| json!([lo, hi])),
-            "effortSpan": modes.effort_span,
+            "effortSpan": effort_span,
             "effortBounds": effort_bounds.map(|(lo, hi)| json!([lo, hi])),
+            "idSpan": id_span,
+            "idBounds": id_bounds.map(|(lo, hi)| json!([lo, hi])),
             "rxpdoActualValues": self.rxpdo_actual_values,
             "hostCommandValues": host_command_values,
             "rxpdoValues": self.rxpdo_values,
@@ -141,6 +160,8 @@ impl RtlinkDaemonState {
                 "velocityFf": self.wave_vel_ff.to_json(),
                 "torqueFf": self.wave_trq_ff.to_json()
             },
+            "trajectory": self.trajectory.to_fast_json(),
+            "manualRamp": self.manual_ramp.to_fast_json(Instant::now()),
         });
         state["sound"] = midi;
         state["gravity"] = self.gravity.to_json(effort_unit);
@@ -156,6 +177,7 @@ impl RtlinkDaemonState {
         }
         state["workflows"] = Value::Array(self.serialize_workflows());
         state["logs"] = Value::Array(self.logs_json.iter().rev().take(160).cloned().collect());
+        state["remote"] = self.remote_status.to_json();
         state
     }
 }

@@ -454,6 +454,8 @@ pub(crate) fn compile_with_inspection(
         )?;
         let core_flash_max = flash_layout[core]["maxBytes"].as_u64().unwrap_or(u64::MAX);
         let constrained_flash = layered || boot_config.is_some() || core_flash_max <= 512 * 1024;
+        let tight_flash = boot_config.is_some() || core_flash_max <= 384 * 1024;
+        let size_opt = if arm { "Oz" } else { "Os" };
         let mut units = Vec::new();
         for unit in array(&spec["modules"]).iter().filter(|u| {
             u["core"] == core && (arm || !text(&u["source"]).ends_with("/arm_runtime.c"))
@@ -499,14 +501,17 @@ pub(crate) fn compile_with_inspection(
                 module_id,
                 "algo-control" | "app-fault" | "app-state" | "actuator" | "hw-platform"
             );
+            let tight_cold_unit =
+                core == "cm4" || cold_unit || cold_o0_only || module_id == "hw-peripherals";
             let effective_opt = if !explicit_mod_opt
                 && !lto
-                && constrained_flash
-                && ((raw_opt == "O0" && (cold_unit || cold_o0_only))
-                    || (raw_opt == "O3" && cold_unit)
-                    || (matches!(raw_opt, "Og" | "O1" | "O2") && cold_bg_module))
+                && ((tight_flash && tight_cold_unit)
+                    || (constrained_flash
+                        && ((raw_opt == "O0" && (cold_unit || cold_o0_only))
+                            || (raw_opt == "O3" && cold_unit)
+                            || (matches!(raw_opt, "Og" | "O1" | "O2") && cold_bg_module))))
             {
-                "Os"
+                size_opt
             } else {
                 raw_opt
             };
@@ -530,7 +535,7 @@ pub(crate) fn compile_with_inspection(
                         "firmware/s4_application/communication/ethercat/vendor/ssc/{name}.c"
                     )),
                     name: format!("module_src_app_ssc_{name}"),
-                    optimization: "Os".into(),
+                    optimization: size_opt.into(),
                     strict: false,
                     layer: "app",
                 });
@@ -540,7 +545,7 @@ pub(crate) fn compile_with_inspection(
                     "firmware/s4_application/communication/ethercat/config/ethercat_dictionary.c",
                 ),
                 name: "module_src_app_ethercat_dictionary".into(),
-                optimization: "Os".into(),
+                optimization: size_opt.into(),
                 strict: false,
                 layer: "",
             });
@@ -560,7 +565,7 @@ pub(crate) fn compile_with_inspection(
                 units.push(Unit {
                     source: hal.join(format!("Src/stm32h7xx_{name}.c")),
                     name: name.into(),
-                    optimization: "Os".into(),
+                    optimization: size_opt.into(),
                     strict: false,
                     layer: "hw",
                 });
@@ -582,7 +587,7 @@ pub(crate) fn compile_with_inspection(
             units.push(Unit {
                 source: device.join("Source/Templates/system_stm32h7xx.c"),
                 name: "cmsis_system".into(),
-                optimization: "Os".into(),
+                optimization: size_opt.into(),
                 strict: false,
                 layer: "hw",
             });
@@ -610,7 +615,7 @@ pub(crate) fn compile_with_inspection(
                 units.push(Unit {
                     source: hal.join(format!("Src/stm32h7xx_{name}.c")),
                     name: name.into(),
-                    optimization: "Os".into(),
+                    optimization: size_opt.into(),
                     strict: false,
                     layer: "hw",
                 });
@@ -620,7 +625,7 @@ pub(crate) fn compile_with_inspection(
             units.push(Unit {
                 source: startup.clone(),
                 name: "cmsis_startup".into(),
-                optimization: "Os".into(),
+                optimization: size_opt.into(),
                 strict: false,
                 layer: "hw",
             });
@@ -630,7 +635,7 @@ pub(crate) fn compile_with_inspection(
             units.push(Unit {
                 source: identity_source.clone(),
                 name: "module_src_app_build_identity".into(),
-                optimization: "Os".into(),
+                optimization: size_opt.into(),
                 strict: true,
                 layer: "",
             });
@@ -978,9 +983,15 @@ pub(crate) fn compile_with_inspection(
         let link_sig = cache_dir.join(format!("{core}.link.sig"));
         progress(&super::progress::linking(core));
         if arm {
+            let diag_suppress = if core == "cm4" {
+                "--diag_suppress=L6314,L6329"
+            } else {
+                "--diag_suppress=L6329"
+            };
             let mut args = vec![
                 "--entry=Reset_Handler".into(),
                 format!("--scatter={}", external(&linker_script)),
+                diag_suppress.into(),
                 "--map".into(),
                 "--symbols".into(),
                 "--info=sizes".into(),
@@ -1394,6 +1405,7 @@ pub(crate) fn compile_with_inspection(
                 let mut l_args = vec![
                     "--entry=Reset_Handler".into(),
                     format!("--scatter={}", external(&sct)),
+                    "--diag_suppress=L6329".into(),
                     "--remove".into(),
                     format!("--output={}", external(&b_elf)),
                 ];

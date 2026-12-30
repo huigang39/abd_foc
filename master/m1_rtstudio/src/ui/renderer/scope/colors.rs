@@ -35,17 +35,33 @@ pub(super) fn custom_color(
             hex.set(code);
         }
     });
+    let toast_ctx = use_context::<StudioCtx>();
     let commit = move || {
         let raw = hex.get_untracked();
+        let trimmed = raw.trim();
         let current = value.get_untracked();
-        if raw != current.to_hex()
-            && let Ok(next) = raw
-                .trim()
+        if !trimmed.eq_ignore_ascii_case(&current.to_hex()) {
+            match trimmed
                 .parse::<Hsla>()
-                .or_else(|_| Hsla::parse_hex(&raw))
-            && rgb_code(current) != rgb_code(next)
-        {
-            set_color(next);
+                .or_else(|_| Hsla::parse_hex(trimmed))
+            {
+                Ok(next) => {
+                    if let Some(ref ctx) = toast_ctx {
+                        ctx.clear_input_warning();
+                    }
+                    if rgb_code(current) != rgb_code(next) {
+                        set_color(next);
+                    }
+                }
+                Err(_) => {
+                    if let Some(ref ctx) = toast_ctx {
+                        ctx.notify_input_warning(
+                            "输入格式无效",
+                            format!("\"{trimmed}\" 不是有效的十六进制色值 (如 #00B424)"),
+                        );
+                    }
+                }
+            }
         }
         hex.set(value.get_untracked().to_hex());
     };

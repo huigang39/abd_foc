@@ -1,7 +1,7 @@
 #include "torque_dob.h"
+#include "math_constants.h"
 #include <math.h>
 #include <string.h>
-#define TAU 6.28318530717958647692f
 
 bool torque_dob_step(const TorqueDobConfig *config,
                      const TorqueFilterConfig *filter,
@@ -40,7 +40,7 @@ bool torque_dob_step(const TorqueDobConfig *config,
         state->ready = true;
         return true;
     }
-    const float k = TAU * 200.0f * dt, alpha = k / (1 + k);
+    const float k = MATH_TAU * 200.0f * dt, alpha = k / (1 + k);
     state->actual_filtered += alpha * (actual - state->actual_filtered);
     state->sensor_filtered += alpha * (sensor_nm - state->sensor_filtered);
     state->inertia_filtered += alpha * (inertia - state->inertia_filtered);
@@ -52,7 +52,7 @@ bool torque_dob_step(const TorqueDobConfig *config,
         return false;
     const float limit = fminf(config->limit_nm, physical_limit_nm);
     if (!limited) {
-        const float q = TAU * config->cutoff_hz * dt;
+        const float q = MATH_TAU * config->cutoff_hz * dt;
         state->estimate_nm += q / (1 + q) * (residual - state->estimate_nm);
         state->estimate_nm = fmaxf(-limit, fminf(limit, state->estimate_nm));
     }

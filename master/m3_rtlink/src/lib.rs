@@ -9,6 +9,7 @@ use rt_shared::device_sn;
 use rt_shared::friction::curve as friction_curve;
 pub use transport::{
     DebugInterface, TransportKind, canfd, ethercat, jlink, profile, serial, session, session_share,
+    ts1000,
 };
 
 #[cfg(test)]

@@ -698,7 +698,7 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap()
-            .join("projects/YITA_100P/YITA_100P.rtcode.json");
+            .join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
         let bytes = std::fs::read(&path).unwrap();
         let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         value["firmware"]["modules"]["app-state"]["parameters"]["stateMachine"] =

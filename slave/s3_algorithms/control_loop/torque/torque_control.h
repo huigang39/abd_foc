@@ -5,11 +5,12 @@
 #include "torque_filter.h"
 #include "report_harmonics.h"
 #include "torque_dob.h"
-#include "torque_harmonic.h"
+#include "harmonic_reducer_torque_harmonic.h"
 #include "friction.h"
 #include "cogging.h"
 #include "torque_zero.h"
 #include "torque_residual.h"
+#include "torque_thermal_gradient.h"
 #include "vibration_damping.h"
 #include <math.h>
 #include <stdint.h>
@@ -28,7 +29,8 @@ enum {
     TORQUE_FEEDBACK_CONTROLLER = 128u,
     TORQUE_FEEDBACK_CONVERSION = 256u,
     TORQUE_FEEDBACK_DOB = 512u,
-    TORQUE_FEEDBACK_VIBRATION = 1024u
+    TORQUE_FEEDBACK_VIBRATION = 1024u,
+    TORQUE_FEEDBACK_THERMAL = 2048u
 };
 
 typedef struct {
@@ -38,12 +40,13 @@ typedef struct {
     TorqueControllerConfig controller;
     TorqueFilterConfig filter;
     TorqueDobConfig dob;
-    TorqueHarmonicConfig harmonic;
+    HarmonicReducerTorqueHarmonicConfig harmonic_reducer_torque_harmonic;
     FrictionConfig friction;
     CoggingConfig cogging;
     TorqueZeroConfig zero;
     TorqueResidualConfig residual;
     VibrationDampingConfig vibration_damping;
+    TorqueThermalGradientConfig thermal_gradient;
 } TorqueControlConfig;
 
 typedef struct {
@@ -56,8 +59,9 @@ typedef struct {
     TorqueZeroState zero;
     TorqueZeroMotion zero_motion;
     TorqueResidualState residual;
-    float harmonic_nm, uncompensated_nm;
+    float harmonic_nm, thermal_nm, uncompensated_nm;
     VibrationDampingState vibration_damping;
+    TorqueThermalGradientState thermal_gradient;
     float previous_motor, previous_output, motor_velocity, output_velocity;
     float pll_velocity_rad_s;
     float corrected_nm, filtered_nm, reported_nm, compensation_nm, damping_nm, sample_dt;

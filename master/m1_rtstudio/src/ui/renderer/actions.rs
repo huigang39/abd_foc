@@ -1,12 +1,20 @@
 use super::*;
 
 pub(super) fn render_button_spec(ctx: &StudioCtx, spec: &Value) -> AnyElement {
+    render_button_spec_with_pad(ctx, spec, false)
+}
+
+pub(super) fn render_button_spec_compact(ctx: &StudioCtx, spec: &Value) -> AnyElement {
+    render_button_spec_with_pad(ctx, spec, true)
+}
+
+fn render_button_spec_with_pad(ctx: &StudioCtx, spec: &Value, compact_pad: bool) -> AnyElement {
     if let Some(cond) = spec.get("when").filter(|v| v.is_object()).cloned() {
         let mut stripped = spec.clone();
         if let Some(obj) = stripped.as_object_mut() {
             obj.remove("when");
         }
-        let needs_fast = cond["path"].as_str().is_some_and(path_needs_fast_link);
+        let needs_fast = when_needs_fast_link(&cond);
         let c_vis = ctx.clone();
         let is_visible = computed(move || {
             with_tracked_data(&c_vis, needs_fast, false, |dc| dc.eval_when(&cond))
@@ -14,14 +22,14 @@ pub(super) fn render_button_spec(ctx: &StudioCtx, spec: &Value) -> AnyElement {
         let c = ctx.clone();
         return dynamic(move || {
             if is_visible.get() {
-                render_button_spec(&c, &stripped)
+                render_button_spec_with_pad(&c, &stripped, compact_pad)
             } else {
                 view().into_element()
             }
         })
         .into_element();
     }
-    let button = render_button_spec_opts(ctx, spec, false, false);
+    let button = render_button_spec_opts(ctx, spec, false, compact_pad);
     let action = &spec["onClick"];
     if action["action"] == "open_panel"
         && let Some(panel) = action["panel"].as_str()

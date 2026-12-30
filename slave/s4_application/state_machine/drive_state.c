@@ -56,6 +56,7 @@ void drive_state_disable(DriveState *drive_state, DriveOutput *out) {
     out->torque_limited = false;
     out->mode_status = 0;
     out->duty[0] = out->duty[1] = out->duty[2] = 0.5f;
+    out->input_power_w = 0.0f;
     drive_state->held_iq_a = 0;
     drive_state->control_timing = (ControlTiming){0};
     drive_state->forced_velocity_rad_s = 0;

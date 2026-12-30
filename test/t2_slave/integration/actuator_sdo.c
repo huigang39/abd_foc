@@ -1,4 +1,5 @@
 #include "calibration.h"
+#include "float16.h"
 #include "host.h"
 #include "sdo_fixture.h"
 
@@ -18,7 +19,7 @@ static void check_calibration_setpoints(void) {
         motor.config.angle_source = ANGLE_ENCODER;
         motor.sample.output.offset_ready = true;
         motor.friction_identification.active = kind == 4;
-        motor.torque_ripple_identification.active = kind == 5;
+        motor.harmonic_reducer_torque_ripple_identification.active = kind == 5;
         motor.torque.zero.active = motor.torque.zero.driving = zero;
         motor.torque.zero_current_a = .44f;
         for (unsigned closed = 0; closed < 2; ++closed) {
@@ -151,10 +152,28 @@ static void check_friction_trip(void) {
     host_feedback(&host, &reply, &motor.sample.frame, &motor.config, &motor.previous_output);
     assert(reply.feedback.error_code == 0x0603 && reply.feedback.tuning_status == 2);
     assert(reply.feedback.tuning_sequence == 4 && (reply.command_echo.features & 3) == 3);
+    assert((reply.command_echo.features & HOST_FEATURE_INPUT_POWER) != 0u);
+    assert((reply.command_echo.flags >> 16) == 0u);
     assert((reply.feedback.calibration_progress >> 16) == 0x5f);
     assert(host_feedback_checksum(&reply) == reply.reserved_out);
     reply.feedback.error_code ^= 1;
     assert(host_feedback_checksum(&reply) != reply.reserved_out);
+    {
+        DriveOutput live_out = motor.previous_output;
+        live_out.gate_enabled = true;
+        live_out.short_circuit = false;
+        live_out.input_power_w = 15.25f;
+        HostState owned_host = {
+            .owner = 0x52544C4Bu,
+            .command_commit = 2u,
+            .command_session = 0x52544C4Bu,
+            .statusword = 0x27u,
+        };
+        host_feedback(&owned_host, &reply, &motor.sample.frame, &motor.config, &live_out);
+        assert((reply.command_echo.flags & 0xffu) == 3u);
+        assert(fabsf(float16_decode((uint16_t)(reply.command_echo.flags >> 16)) - 15.25f) < 1e-3f);
+        assert(host_feedback_checksum(&reply) == reply.reserved_out);
+    }
     static SdoService log;
     log.fault_store.available = true;
     sdo_log_capture(&log, &motor, 1);
@@ -241,21 +260,21 @@ static void check_thermal_calibration(void) {
     drive.friction_identification.completed = true;
     drive.friction_identification.sample_count = drive.friction_identification.plateau = 36;
     drive.thermal.finished = FT_ALL;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < FT_POINTS; ++i) {
         drive.friction_table.point[i][FT_MEAN_C] = friction_target(i);
         drive.thermal.reports[i].fit.sigma0_a_rad = 300 + i;
         drive.thermal.reports[i].velocity[24] = i + .5f;
     }
     drive.thermal.candidate = drive.friction_table;
     assert(request(SDO_OP_INFO, 0, 0, true) == SDO_OK);
-    assert(box.response[9] == 0x3154460fu && sdo_float_value(box.response[26]) == 60);
-    for (unsigned i = 0; i < 4; ++i) {
+    assert(box.response[9] == 0x31544607u && sdo_float_value(box.response[26]) == 70);
+    for (unsigned i = 0; i < FT_POINTS; ++i) {
         assert(request(SDO_OP_FRICTION, 3 * i + 2, 0, true) == SDO_OK);
         assert(box.response[15] == 24 && sdo_float_value(box.response[16]) == i + .5f);
         assert(sdo_float_value(box.response[41]) == 300 + i);
-        assert(box.response[49] == (0x54f00000u | (i << 16) | (2000 + 2000 * i)));
+        assert(box.response[49] == (0x54700000u | (i << 16) | (3000 + 2000 * i)));
     }
-    assert(request(SDO_OP_FRICTION, 12, 0, true) != SDO_OK);
+    assert(request(SDO_OP_FRICTION, 9, 0, true) != SDO_OK);
     boot(1);
 }
 
@@ -538,10 +557,10 @@ int main(void) {
         assert(request(SDO_OP_WRITE, 0x1301, 0.0f, true) == SDO_INVALID);
     }
     if (project_config.torque.tracking_filter_configured) {
-        assert(read_sdo(0x8201) == project_config.torque.filter.motor_orders[0]);
-        assert(read_sdo(0x8209) == project_config.torque.filter.tracking_q);
-        assert(request(SDO_OP_WRITE, 0x8201, 3.0f, true) == SDO_OK);
-        assert(request(SDO_OP_WRITE, 0x8209, 4.0f, true) == SDO_OK);
+        assert(read_sdo(0x8301) == project_config.torque.filter.motor_orders[0]);
+        assert(read_sdo(0x8309) == project_config.torque.filter.tracking_q);
+        assert(request(SDO_OP_WRITE, 0x8301, 3.0f, true) == SDO_OK);
+        assert(request(SDO_OP_WRITE, 0x8309, 4.0f, true) == SDO_OK);
         assert(drive.config.torque.filter.motor_orders[0] == 3.0f);
         assert(drive.config.torque.filter.tracking_q == 4.0f);
     }
@@ -678,7 +697,7 @@ int main(void) {
     if (project_config.encoder_model)
         assert(read_sdo(0x1301) == (float)project_config.encoder_model);
     if (project_config.torque.tracking_filter_configured) {
-        assert(read_sdo(0x8201) == 3.0f && read_sdo(0x8209) == 4.0f);
+        assert(read_sdo(0x8301) == 3.0f && read_sdo(0x8309) == 4.0f);
         assert(drive.config.torque.filter.motor_orders[0] == 3.0f);
         assert(drive.config.torque.filter.tracking_q == 4.0f);
     }

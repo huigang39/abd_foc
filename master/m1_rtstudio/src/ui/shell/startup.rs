@@ -17,20 +17,31 @@ impl Startup {
         orch: SharedOrchestrator,
         progress: impl Fn(StartupProgress),
     ) -> Result<(Reply, Reply, Reply), String> {
+        let initial_link_profile = if self.project.is_some() {
+            None
+        } else {
+            self.profile.as_deref()
+        };
         if !self.provided {
-            orch.connect_or_spawn_all(self.project.as_deref(), self.profile.as_deref(), &progress)?;
+            orch.connect_or_spawn_all(self.project.as_deref(), initial_link_profile, &progress)?;
         }
         progress(StartupProgress::for_stage(StartupStage::LoadingProject));
         Ok(std::thread::scope(|threads| {
             let project = threads.spawn(|| orch.call("rtcode", "project.state", json!({})));
-            let link = if !self.provided && self.profile.is_none() {
+            let generated_scope =
+                if !self.provided && (self.scope_profile.is_none() || self.project.is_some()) {
+                    orch.call("rtcode", "project.scope_profile", json!({})).ok()
+                } else {
+                    None
+                };
+            let link = if !self.provided && initial_link_profile.is_none() {
                 orch.call("rtcode", "project.profile", json!({}))
                     .and_then(|profile| {
-                        orch.call(
-                            "rtlink",
-                            "device.load_description",
-                            json!({"profile": profile}),
-                        )
+                        let mut load_params = json!({"profile": profile});
+                        if let Some(ref sp) = generated_scope {
+                            load_params["scopeProfile"] = sp.clone();
+                        }
+                        orch.call("rtlink", "device.load_description", load_params)
                     })
             } else {
                 orch.call("rtlink", "device.query", json!({}))
@@ -42,6 +53,12 @@ impl Startup {
                     "rtscope",
                     "scope.configure",
                     json!({"action": "load_profile", "path": path}),
+                )
+            } else if let Some(profile) = generated_scope {
+                orch.call(
+                    "rtscope",
+                    "scope.configure",
+                    json!({"action": "apply_profile", "profile": profile}),
                 )
             } else {
                 orch.call("rtcode", "project.scope_profile", json!({}))
@@ -119,6 +136,9 @@ pub(super) fn start_services(ctx: StudioCtx, mut startup: Startup) {
         ctx.startup_progress
             .set(StartupProgress::for_stage(StartupStage::Ready));
         ctx.startup.set(StartupStage::Ready);
+        if healthy {
+            ctx.trigger_auto_discover(Some("startup"));
+        }
         if let Some(updates) = crate::ui::extension::current().updates {
             (updates.ready)(healthy);
         }

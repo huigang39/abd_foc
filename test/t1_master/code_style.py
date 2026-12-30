@@ -47,6 +47,7 @@ def iter_action_dispatch_files():
 EXTERNAL_PROTOCOL_EXEMPT_FILES = {
     "master/m1_rtstudio/src/panels/assistant/mcp.rs",
     "master/m1_rtstudio/src/panels/assistant/antigravity.rs",
+    "master/m3_rtlink/src/transport/ethernet/ota_http.rs",
 }
 FORBIDDEN_LOCAL_RPC_PATTERNS = (
     re.compile(r'"jsonrpc"'),

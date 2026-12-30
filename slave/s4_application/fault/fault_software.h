@@ -1,6 +1,8 @@
 #ifndef FAULT_SOFTWARE_H
 #define FAULT_SOFTWARE_H
 
+#include "math_constants.h"
+
 static uint32_t sensorless_response(DriveState *state, uint32_t events, uint8_t reason) {
     const uint32_t bit = FAULT_SENSORLESS_CONTROL;
     if (!(events & bit))
@@ -70,7 +72,7 @@ static void overvelocity_check(DriveState *drive_state,
             const float delta = angle_wrap_signed(sample_frame->motor_angle_rad -
                                                   drive_state->overvelocity_prev_angle);
             drive_state->overvelocity_prev_angle = sample_frame->motor_angle_rad;
-            if (dt > 1e-6f && fabsf(delta) < PI * 0.9f) {
+            if (dt > 1e-6f && fabsf(delta) < MATH_PI * 0.9f) {
                 const float raw_out_rad_s = delta / (dt * cfg->ratio);
                 const float alpha = dt / (0.004f + dt);
                 drive_state->overvelocity_filtered_rad_s +=
@@ -304,8 +306,9 @@ static void fault_software_check(DriveState *drive_state,
         cmd->calibration_kind == 0u   ? drive_config->calibration_enabled
         : cmd->calibration_kind <= 3u ? drive_config->encoder_calibration_enabled
         : cmd->calibration_kind == 4u ? drive_config->friction_identification_enabled
-        : cmd->calibration_kind == 5u ? drive_config->torque_ripple_identification_enabled
-                                      : false;
+        : cmd->calibration_kind == 5u
+            ? drive_config->harmonic_reducer_torque_ripple_identification_enabled
+            : false;
     if ((cmd->calibrate && !calibration_allowed) || (cmd->calibrate && cmd->enable))
         result->events |= FAULT_COMMAND;
     if (cmd->enable && ((!isfinite(cmd->id_a) || !isfinite(cmd->iq_a)) ||

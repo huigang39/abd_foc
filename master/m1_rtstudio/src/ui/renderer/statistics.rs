@@ -120,42 +120,43 @@ pub(super) fn render_stats_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
                 .w_full()
                 .min_h(px(0.0))
                 .overflow_hidden()
-                .child(dynamic(move || {
-                    let visible = c_rows.active_scope_channels.get();
-                    let units = c_rows.display_units.get();
-                    if c_rows.active_scope().is_none() {
-                        return empty_state_with_hint(
-                            "stats",
-                            "暂无通道统计数据",
-                            "打开示波器并添加通道后将在此显示统计值",
-                        );
-                    }
-                    if visible.is_empty() {
-                        return empty_state_with_hint(
-                            "stats",
-                            "未选择统计通道",
-                            "请在示波器或 PDO 面板中选择需要监视的通道",
-                        );
-                    }
-                    with_tracked_data(&c_rows, false, true, |dc| {
-                        let rows = dc.rows(&rows_path);
-                        let matched = visible_stats(rows, &visible);
-                        if matched.is_empty() {
-                            return empty_state_with_hint(
-                                "stats",
-                                "暂无通道统计数据",
-                                "连接设备并开始采样后将实时更新",
-                            );
-                        }
-                        let defs = c_rows.scope_buf.borrow().channel_defs.clone();
-                        scroll()
-                            .flex_1()
-                            .w_full()
-                            .min_h(px(0.0))
-                            .child(stats_rows(&matched, col_count, &defs, units))
-                            .into_element()
-                    })
-                })),
+                .child(
+                    scroll()
+                        .flex_1()
+                        .w_full()
+                        .min_h(px(0.0))
+                        .child(dynamic(move || {
+                            let visible = c_rows.active_scope_channels.get();
+                            let units = c_rows.display_units.get();
+                            if c_rows.active_scope().is_none() {
+                                return empty_state_with_hint(
+                                    "stats",
+                                    "暂无通道统计数据",
+                                    "打开示波器并添加通道后将在此显示统计值",
+                                );
+                            }
+                            if visible.is_empty() {
+                                return empty_state_with_hint(
+                                    "stats",
+                                    "未选择统计通道",
+                                    "请在示波器或 PDO 面板中选择需要监视的通道",
+                                );
+                            }
+                            with_tracked_data(&c_rows, false, true, |dc| {
+                                let rows = dc.rows(&rows_path);
+                                let matched = visible_stats(rows, &visible);
+                                if matched.is_empty() {
+                                    return empty_state_with_hint(
+                                        "stats",
+                                        "暂无通道统计数据",
+                                        "连接设备并开始采样后将实时更新",
+                                    );
+                                }
+                                let defs = c_rows.scope_buf.borrow().channel_defs.clone();
+                                stats_rows(&matched, col_count, &defs, units)
+                            })
+                        })),
+                ),
         )
         .into_element()
 }

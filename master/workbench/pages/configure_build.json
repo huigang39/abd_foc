@@ -427,9 +427,9 @@
               "kind": "field",
               "control": "select",
               "label": "调试器",
-              "valuePath": "$link/connection/jlinkProbe",
+              "valuePath": "$link/connection/debuggerProbe",
               "optionsPath": "$link/connection/probes",
-              "maxWidth": 220,
+              "maxWidth": 300,
               "trailingAction": {
                 "label": "刷新",
                 "icon": "refresh",
@@ -447,7 +447,7 @@
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
-                  "jlinkProbe": "$value"
+                  "debuggerProbe": "$value"
                 }
               }
             },
@@ -455,7 +455,7 @@
               "kind": "field",
               "control": "select",
               "label": "调试接口",
-              "valuePath": "$link/connection/jlinkInterface",
+              "valuePath": "$link/connection/debuggerInterface",
               "maxWidth": 150,
               "options": [
                 {
@@ -472,7 +472,7 @@
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
-                  "jlinkInterface": "$value"
+                  "debuggerInterface": "$value"
                 }
               }
             },
@@ -480,7 +480,7 @@
               "kind": "field",
               "control": "slider_number",
               "label": "调试速度",
-              "valuePath": "$link/connection/jlinkSpeedKhz",
+              "valuePath": "$link/connection/debuggerSpeedKhz",
               "unit": "kHz",
               "min": 100,
               "max": 50000,
@@ -489,7 +489,7 @@
                 "service": "rtlink",
                 "method": "device.configure",
                 "params": {
-                  "jlinkSpeedKhz": "$value"
+                  "debuggerSpeedKhz": "$value"
                 }
               }
             },

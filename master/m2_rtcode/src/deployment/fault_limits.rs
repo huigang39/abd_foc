@@ -184,19 +184,19 @@ const FIELDS: &[Field] = &[
     field!("calibration_060d", "frictionStableS", "稳定持续时间", "s", 5.0, 1.0, 60.0, Define("FRICTION_STABLE_US", Seconds)),
     field!("calibration_060d", "frictionSoakRate", "温升速率容差", "°C/s", 0.02, 0.001, 0.2, Define("FRICTION_SOAK_RATE", Float)),
     field!("calibration_060e", "frictionBandC", "温点允许偏差 (±)", "°C", 10.0, 1.0, 10.0, Define("FRICTION_BAND_C", Float)),
-    field!("calibration_050c", "rippleReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("RIPPLE_READY_US", Millis)),
-    field!("calibration_050c", "rippleDataMs", "数据时差上限", "ms", 5.0, 0.1, 5.0, Define("RIPPLE_DATA_US", Millis)),
-    field!("calibration_050d", "rippleStepMs", "采样间隔上限", "ms", 20.0, 1.0, 20.0, Define("RIPPLE_STEP_US", Millis)),
-    field!("calibration_050e", "rippleTimeS", "扫描超时", "s", 1800.0, 1.0, 1999.0, Config("/torque_ripple_identification/timeout_us")),
-    field!("calibration_050e", "rippleSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/torque_ripple_identification/settle_us")),
-    field!("calibration_050e", "rippleMeanRatio", "平均速度偏差比", "", 0.1, 0.001, 0.5, Define("RIPPLE_MEAN_RATIO", Float)),
-    field!("calibration_050e", "rippleVelocityRatio", "瞬时速度偏差比", "", 0.35, 0.001, 0.5, Define("RIPPLE_VELOCITY_RATIO", Float)),
-    field!("calibration_050f", "rippleMaxFactor", "速度上限倍数", "倍", 2.5, 1.0, 2.5, Define("RIPPLE_MAX_FACTOR", Float)),
-    field!("calibration_050f", "rippleMinLimit", "速度阈值下限", "rad/s", 0.2, 0.01, 0.2, Define("RIPPLE_MIN_LIMIT", Float)),
-    field!("calibration_0510", "rippleBinSamples", "每格最少采样点数", "点", 3.0, 1.0, 100.0, Define("RIPPLE_BIN_SAMPLES", Count)),
-    field!("calibration_0510", "rippleStepTurns", "最高阶采样跨度", "周", 0.45, 0.01, 0.45, Define("RIPPLE_STEP_TURNS", Double)),
-    field!("calibration_0511", "rippleResidualNm", "拟合残差上限", "N·m", 0.3, 0.0001, 10.0, Config("/torque_ripple_identification/residual_nm")),
-    field!("calibration_0511", "rippleAmplitude", "幅值占力矩限幅比", "", 1.0, 0.001, 1.0, Define("RIPPLE_AMPLITUDE", Double)),
+    field!("calibration_050c", "harmonicReducerTorqueRippleReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_READY_US", Millis)),
+    field!("calibration_050c", "harmonicReducerTorqueRippleDataMs", "数据时差上限", "ms", 5.0, 0.1, 5.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_DATA_US", Millis)),
+    field!("calibration_050d", "harmonicReducerTorqueRippleStepMs", "采样间隔上限", "ms", 20.0, 1.0, 20.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_US", Millis)),
+    field!("calibration_050e", "harmonicReducerTorqueRippleTimeS", "扫描超时", "s", 1800.0, 1.0, 1999.0, Config("/harmonic_reducer_torque_ripple_identification/timeout_us")),
+    field!("calibration_050e", "harmonicReducerTorqueRippleSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/harmonic_reducer_torque_ripple_identification/settle_us")),
+    field!("calibration_050e", "harmonicReducerTorqueRippleMeanRatio", "平均速度偏差比", "", 0.1, 0.001, 0.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MEAN_RATIO", Float)),
+    field!("calibration_050e", "harmonicReducerTorqueRippleVelocityRatio", "瞬时速度偏差比", "", 0.35, 0.001, 0.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_VELOCITY_RATIO", Float)),
+    field!("calibration_050f", "harmonicReducerTorqueRippleMaxFactor", "速度上限倍数", "倍", 2.5, 1.0, 2.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MAX_FACTOR", Float)),
+    field!("calibration_050f", "harmonicReducerTorqueRippleMinLimit", "速度阈值下限", "rad/s", 0.2, 0.01, 0.2, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MIN_LIMIT", Float)),
+    field!("calibration_0510", "harmonicReducerTorqueRippleBinSamples", "每格最少采样点数", "点", 3.0, 1.0, 100.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_BIN_SAMPLES", Count)),
+    field!("calibration_0510", "harmonicReducerTorqueRippleStepTurns", "最高阶采样跨度", "周", 0.45, 0.01, 0.45, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_TURNS", Double)),
+    field!("calibration_0511", "harmonicReducerTorqueRippleResidualNm", "拟合残差上限", "N·m", 0.3, 0.0001, 10.0, Config("/harmonic_reducer_torque_ripple_identification/residual_nm")),
+    field!("calibration_0511", "harmonicReducerTorqueRippleAmplitude", "幅值占力矩限幅比", "", 1.0, 0.001, 1.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_AMPLITUDE", Double)),
     field!("calibration_0501", "zeroVelocity", "停稳速度上限", "rad/s", 0.1, 0.000001, 0.1, Config("/torque/zero/max_velocity_rad_s")),
     field!("calibration_0501", "zeroVelocityPeak", "瞬时速度倍数", "倍", 10.0, 1.0, 10.0, Define("ZERO_VELOCITY_PEAK", Float)),
     field!("calibration_0503", "zeroTimeoutS", "校准超时", "s", 600.0, 1.0, 2000.0, Config("/torque/zero/timeout_us")),
@@ -353,7 +353,7 @@ fn sdo_id_for_field(kind: &str, key: &str) -> Option<u16> {
     map.get(&format!("{kind}.{key}")).copied()
 }
 
-fn is_ripple_kind(kind: &str) -> bool {
+fn is_harmonic_reducer_torque_ripple_kind(kind: &str) -> bool {
     matches!(
         kind,
         "calibration_050c"
@@ -400,7 +400,7 @@ fn fault_limit_group(kind: &str) -> &'static str {
         | "calibration_coherence"
         | "calibration_0413" => "电角度零位校准",
         k if k.starts_with("calibration_06") => "摩擦与齿槽辨识",
-        k if is_ripple_kind(k) => "负载力矩倍频辨识",
+        k if is_harmonic_reducer_torque_ripple_kind(k) => "谐波减速机力矩倍频辨识",
         k if is_zero_kind(k) => "力矩传感器零位校准",
         _ => "故障保护",
     }
@@ -455,7 +455,8 @@ pub(crate) fn sdo_entries(config: &Value) -> Vec<FaultLimitSdo> {
     let enc_cal = config["encoder_calibration_enabled"] == true;
     let elec_cal = config["calibration_enabled"] == true;
     let fric_cal = config["friction_identification_enabled"] == true;
-    let ripple_cal = config["torque_ripple_identification_enabled"] == true;
+    let harmonic_reducer_torque_ripple_cal =
+        config["harmonic_reducer_torque_ripple_identification_enabled"] == true;
     let zero_cal = config["torque"]["zero_enabled"] == true;
     let phase_loss = config["phase_loss_enabled"] == true && has_mask("phase_loss");
     for f in FIELDS {
@@ -486,7 +487,7 @@ pub(crate) fn sdo_entries(config: &Value) -> Vec<FaultLimitSdo> {
             | "calibration_coherence"
             | "calibration_0413" => elec_cal,
             k if k.starts_with("calibration_06") => fric_cal,
-            k if is_ripple_kind(k) => ripple_cal,
+            k if is_harmonic_reducer_torque_ripple_kind(k) => harmonic_reducer_torque_ripple_cal,
             k if is_zero_kind(k) => zero_cal,
             _ => false,
         };
@@ -704,7 +705,9 @@ impl Overrides {
             if get("frictionSoakS") <= get("frictionSoakMinS").max(get("frictionStableS")) {
                 return Err("均热超时必须长于最短均热时间和稳定持续时间".into());
             }
-            if get("rippleTimeS") * 1000. <= 2. * get("rippleSettleMs") {
+            if get("harmonicReducerTorqueRippleTimeS") * 1000.
+                <= 2. * get("harmonicReducerTorqueRippleSettleMs")
+            {
                 return Err("正反向扫描超时必须长于两次稳定保持时间".into());
             }
             if calibration_faults::procedure_enabled(project, "torque_zero")

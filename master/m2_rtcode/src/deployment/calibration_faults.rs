@@ -175,7 +175,7 @@ pub fn applicable(project: &Value, kind: &str) -> bool {
     let procedure = match r.code {
         0x0401..=0x040d => "motor_encoder_nonlinear",
         0x0501..=0x050b => "torque_zero",
-        0x050c..=0x0511 => "torque_ripple",
+        0x050c..=0x0511 => "harmonic_reducer_torque_ripple",
         0x0601..=0x060e => "friction",
         _ => "electrical_zero",
     };
@@ -207,7 +207,7 @@ pub fn subgroup_order(name: Option<&str>) -> u8 {
         Some("无感控制" | "弓望" | "编码器校准") => 1,
         Some("电角度零位校准") => 2,
         Some("力矩传感器零位校准") => 3,
-        Some("负载力矩倍频辨识") => 4,
+        Some("谐波减速机力矩倍频辨识") => 4,
         Some("摩擦与齿槽辨识") => 5,
         Some(_) => 6,
     }

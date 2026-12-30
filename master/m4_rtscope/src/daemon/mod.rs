@@ -190,6 +190,8 @@ impl RtscopeDaemonState {
             self.trigger_level = 0.;
             self.profile_path = None;
             self.last_export_path = None;
+        } else if self.profile.is_none() && self.samples.is_empty() {
+            self.channels.clear();
         }
         let mut new_tabs = Vec::new();
         for pt in &prof.preset_tabs {
@@ -241,7 +243,7 @@ impl RtscopeDaemonState {
                 self.active_tab = self.tabs[0].id.clone();
             }
         }
-        if self.channels.is_empty() {
+        if self.channels.is_empty() || self.samples.is_empty() {
             for ch in &prof.channels {
                 if !ch.id.is_empty() && !self.channels.contains(&ch.id) {
                     self.channels.push(ch.id.clone());
@@ -252,6 +254,7 @@ impl RtscopeDaemonState {
         self.user_customized_channels = false;
         self.refresh_default_visible_channels();
         self.ui_revision += 1;
+        self.sync_shm_channels();
         Ok(())
     }
 

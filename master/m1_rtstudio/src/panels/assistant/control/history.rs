@@ -136,20 +136,25 @@ impl Browser<'_> {
 
 fn channel_groups(names: &[Value]) -> Vec<(&'static str, Vec<&'static str>, String)> {
     let mut groups = vec![];
+    let current_entry = if names.iter().any(|v| v == "phase_current_rms_a") {
+        ("phase_current_rms_a", "相电流有效值")
+    } else {
+        ("iq_a", "q 轴电流")
+    };
     for (name, preset) in [
         (
             "运动状态",
             [
                 ("output_velocity_rad_s", "输出轴速度"),
                 ("load_torque_nm", "负载力矩"),
-                ("iq_a", "q 轴电流"),
+                current_entry,
             ],
         ),
         (
             "供电与故障",
             [
                 ("bus_voltage_v", "母线电压"),
-                ("iq_a", "q 轴电流"),
+                current_entry,
                 ("fault_bits", "故障字"),
             ],
         ),
@@ -175,7 +180,9 @@ fn channel_groups(names: &[Value]) -> Vec<(&'static str, Vec<&'static str>, Stri
             .filter(|(id, _)| names.iter().any(|v| v == id))
             .unzip();
         if !ids.is_empty()
-            && ids.iter().any(|id| *id != "iq_a")
+            && ids
+                .iter()
+                .any(|id| *id != "iq_a" && *id != "phase_current_rms_a")
             && !groups.iter().any(|(_, v, _)| v == &ids)
         {
             groups.push((name, ids, labels.join(", ")));

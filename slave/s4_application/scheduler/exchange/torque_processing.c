@@ -4,7 +4,8 @@
 _Static_assert(sizeof(TorqueFilterRequest) <= CORE_CALL_WORDS * 4u, "filter call capacity");
 _Static_assert(sizeof(TorqueDobRequest) <= CORE_CALL_WORDS * 4u, "observer call capacity");
 _Static_assert(sizeof(TorqueFrictionRequest) <= CORE_CALL_WORDS * 4u, "friction call capacity");
-_Static_assert(sizeof(TorqueHarmonicRequest) <= CORE_CALL_WORDS * 4u, "harmonic call capacity");
+_Static_assert(sizeof(HarmonicReducerTorqueHarmonicRequest) <= CORE_CALL_WORDS * 4u,
+               "harmonic call capacity");
 
 bool torque_processing_execute(void *context,
                                uint32_t operation,
@@ -80,20 +81,20 @@ bool torque_processing_execute(void *context,
         *output_bytes = sizeof(response);
         return true;
     }
-    case TORQUE_PROCESS_HARMONIC: {
-        TorqueHarmonicRequest request;
+    case TORQUE_PROCESS_HARMONIC_REDUCER_TORQUE_HARMONIC: {
+        HarmonicReducerTorqueHarmonicRequest request;
         float response;
         if (input_bytes != sizeof(request) || *output_bytes < sizeof(response))
             return false;
         memcpy(&request, input, sizeof(request));
-        if (!torque_harmonic_validate(&request.config) ||
-            !torque_harmonic_correction(&request.config,
-                                        request.phase,
-                                        request.velocity,
-                                        request.output_phase,
-                                        request.output_velocity,
-                                        request.dt,
-                                        &response))
+        if (!harmonic_reducer_torque_harmonic_validate(&request.config) ||
+            !harmonic_reducer_torque_harmonic_correction(&request.config,
+                                                         request.phase,
+                                                         request.velocity,
+                                                         request.output_phase,
+                                                         request.output_velocity,
+                                                         request.dt,
+                                                         &response))
             return false;
         memcpy(output, &response, sizeof(response));
         *output_bytes = sizeof(response);

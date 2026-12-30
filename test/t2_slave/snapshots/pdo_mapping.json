@@ -1401,6 +1401,11 @@
               "type": "f32"
             },
             {
+              "id": "rx_torque_nm",
+              "offset": 56,
+              "type": "f32"
+            },
+            {
               "id": "rx_iq_a",
               "offset": 56,
               "type": "f32"
@@ -1489,6 +1494,16 @@
         {
           "canfd": null,
           "ethercat": null,
+          "id": "rx_torque_nm",
+          "key": "rx_torque_nm",
+          "mailboxOffset": 244,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
           "id": "rx_motor_position_rad",
           "key": "rx_motor_position_rad",
           "mailboxOffset": 40,
@@ -1509,9 +1524,9 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "rx_iq_a",
-          "key": "rx_iq_a",
-          "mailboxOffset": 244,
+          "id": "rx_id_a",
+          "key": "rx_id_a",
+          "mailboxOffset": 52,
           "type": "f32",
           "unit": "A",
           "writable": false
@@ -1519,9 +1534,9 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "rx_id_a",
-          "key": "rx_id_a",
-          "mailboxOffset": 52,
+          "id": "rx_iq_a",
+          "key": "rx_iq_a",
+          "mailboxOffset": 244,
           "type": "f32",
           "unit": "A",
           "writable": false
@@ -1891,6 +1906,33 @@
         {
           "canfd": null,
           "ethercat": null,
+          "id": "input_power_w",
+          "key": "input_power_w",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "W"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "output_power_w",
+          "key": "output_power_w",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "W"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "loss_power_w",
+          "key": "loss_power_w",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "W"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
           "id": "inverter_temp_c",
           "key": "inverter_temp_c",
           "mailboxOffset": 172,
@@ -2039,10 +2081,10 @@
         },
         {
           "completedMask": 32,
-          "id": "torque_ripple",
+          "id": "harmonic_reducer_torque_ripple",
           "readyValue": 5,
           "requiresConfirm": null,
-          "title": "负载力矩倍频辨识"
+          "title": "谐波减速机力矩倍频辨识"
         },
         {
           "completedMask": 8,
@@ -2053,7 +2095,7 @@
         }
       ]
     },
-    "YITA_100P": {
+    "YITA_100P_C": {
       "canfd": {
         "auxFaultCobBase": 416,
         "dataBitrate": 4000000,
@@ -2260,6 +2302,11 @@
               "type": "f32"
             },
             {
+              "id": "rx_torque_nm",
+              "offset": 56,
+              "type": "f32"
+            },
+            {
               "id": "rx_iq_a",
               "offset": 56,
               "type": "f32"
@@ -2348,6 +2395,16 @@
         {
           "canfd": null,
           "ethercat": null,
+          "id": "rx_torque_nm",
+          "key": "rx_torque_nm",
+          "mailboxOffset": 244,
+          "type": "f32",
+          "unit": "N·m",
+          "writable": false
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
           "id": "rx_motor_position_rad",
           "key": "rx_motor_position_rad",
           "mailboxOffset": 40,
@@ -2368,9 +2425,9 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "rx_iq_a",
-          "key": "rx_iq_a",
-          "mailboxOffset": 244,
+          "id": "rx_id_a",
+          "key": "rx_id_a",
+          "mailboxOffset": 52,
           "type": "f32",
           "unit": "A",
           "writable": false
@@ -2378,9 +2435,9 @@
         {
           "canfd": null,
           "ethercat": null,
-          "id": "rx_id_a",
-          "key": "rx_id_a",
-          "mailboxOffset": 52,
+          "id": "rx_iq_a",
+          "key": "rx_iq_a",
+          "mailboxOffset": 244,
           "type": "f32",
           "unit": "A",
           "writable": false
@@ -2746,6 +2803,33 @@
           "mailboxOffset": 168,
           "type": "f32",
           "unit": "V"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "input_power_w",
+          "key": "input_power_w",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "W"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "output_power_w",
+          "key": "output_power_w",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "W"
+        },
+        {
+          "canfd": null,
+          "ethercat": null,
+          "id": "loss_power_w",
+          "key": "loss_power_w",
+          "mailboxOffset": null,
+          "type": "f32",
+          "unit": "W"
         },
         {
           "canfd": null,

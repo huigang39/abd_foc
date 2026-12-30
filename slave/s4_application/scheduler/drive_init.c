@@ -97,12 +97,14 @@ bool drive_init(DriveState *drive_state, const DriveConfig *drive_config) {
                  drive_config->open_loop.velocity_limit_rad_s))
             return false;
     }
-    if (drive_config->torque_ripple_identification_enabled &&
-        (!torque_ripple_identification_validate(&drive_config->torque_ripple_identification) ||
-         !drive_config->harmonic_configured || !drive_config->torque.sensor_enabled ||
-         drive_config->torque_ripple_identification.current_a >
+    if (drive_config->harmonic_reducer_torque_ripple_identification_enabled &&
+        (!harmonic_reducer_torque_ripple_identification_validate(
+             &drive_config->harmonic_reducer_torque_ripple_identification) ||
+         !drive_config->harmonic_reducer_torque_harmonic_configured ||
+         !drive_config->torque.sensor_enabled ||
+         drive_config->harmonic_reducer_torque_ripple_identification.current_a >
              drive_config->current.current_limit_a ||
-         drive_config->torque_ripple_identification.velocity_rad_s >
+         drive_config->harmonic_reducer_torque_ripple_identification.velocity_rad_s >
              drive_config->open_loop.velocity_limit_rad_s))
         return false;
     if (drive_config->encoder_calibration_enabled &&

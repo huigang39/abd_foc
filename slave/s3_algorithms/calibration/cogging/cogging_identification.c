@@ -6,8 +6,6 @@
 #include <math.h>
 #include <string.h>
 
-static const double tau = 6.28318530717958647692;
-
 static bool input_valid(const CoggingIdentificationInput *input, uint8_t expected_domain) {
     return input && input->valid && input->domain == expected_domain &&
            isfinite(input->position_rad) && isfinite(input->phase_rad) && isfinite(input->iq_a) &&
@@ -46,7 +44,7 @@ bool cogging_identification_begin(const CoggingIdentificationConfig *config,
         return fail(state, CAL_REASON_FRICTION_PRECONDITION);
     const uint32_t cycles = sweep_cycles < 2u ? 2u : (sweep_cycles > 64u ? 64u : sweep_cycles);
     state->domain = domain;
-    state->target_travel_rad = (double)cycles * tau;
+    state->target_travel_rad = (double)cycles * MATH_TAU_F64;
     state->started_us = state->previous_us = state->mean_started_us = now_us;
     state->active = true;
     return true;
@@ -61,10 +59,10 @@ void cogging_identification_cancel(CoggingIdentificationState *state) {
 }
 
 static unsigned phase_bin(float phase_rad) {
-    float wrapped = fmodf(phase_rad, (float)tau);
+    float wrapped = fmodf(phase_rad, MATH_TAU);
     if (wrapped < 0.0f)
-        wrapped += (float)tau;
-    const unsigned index = (unsigned)(wrapped * ((float)COGGING_MAP_SIZE / (float)tau));
+        wrapped += MATH_TAU;
+    const unsigned index = (unsigned)(wrapped * ((float)COGGING_MAP_SIZE / MATH_TAU));
     return index < COGGING_MAP_SIZE ? index : 0u;
 }
 
@@ -126,7 +124,7 @@ bool cogging_identification_step(const CoggingIdentificationConfig *config,
         return false;
     }
     const uint32_t elapsed = input->now_us - state->previous_us;
-    if (!elapsed || elapsed > RIPPLE_STEP_US)
+    if (!elapsed || elapsed > HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_US)
         return fail(state, CAL_REASON_FRICTION_TIMEOUT);
     state->previous_us = input->now_us;
     const float dt = (float)elapsed * 1e-6f;
@@ -143,7 +141,8 @@ bool cogging_identification_step(const CoggingIdentificationConfig *config,
         return fail(state, CAL_REASON_FRICTION_TIMEOUT);
     state->guard_velocity_rad_s +=
         (dt / (0.025f + dt)) * (disp_velocity_rad_s - state->guard_velocity_rad_s);
-    const float max_vel = fmaxf(2.5f, config->velocity_rad_s * RIPPLE_MAX_FACTOR);
+    const float max_vel =
+        fmaxf(2.5f, config->velocity_rad_s * HARMONIC_REDUCER_TORQUE_RIPPLE_MAX_FACTOR);
     if (fabsf(state->guard_velocity_rad_s) > max_vel) {
         state->overvelocity_us += elapsed;
         if (state->overvelocity_us >= 80000u)
@@ -216,11 +215,11 @@ bool cogging_identification_step(const CoggingIdentificationConfig *config,
                 if (fabsf(state->mean_velocity_rad_s - target) > track_tol)
                     return fail(state, CAL_REASON_FRICTION_LIMIT);
                 if (state->sequence != input->sequence) {
-                    if (fabsf(phase_delta) > 0.35f * (float)tau)
+                    if (fabsf(phase_delta) > 0.35f * MATH_TAU)
                         return fail(state, CAL_REASON_FRICTION_STABILITY);
                     CoggingPass *pass = &state->pass[state->stage / 2u];
                     const float step_bins =
-                        fabsf(phase_delta) * ((float)COGGING_MAP_SIZE / (float)tau);
+                        fabsf(phase_delta) * ((float)COGGING_MAP_SIZE / MATH_TAU);
                     unsigned steps = step_bins > 1.0f ? (unsigned)ceilf(step_bins) : 1u;
                     if (steps > 32u)
                         steps = 32u;
@@ -287,7 +286,8 @@ bool cogging_identification_step(const CoggingIdentificationConfig *config,
         residual_sq += (double)half_gap * (double)half_gap;
     }
     state->residual_a = (float)sqrt(residual_sq / (double)COGGING_MAP_SIZE);
-    const float max_allowed = RIPPLE_AMPLITUDE * fminf(config->current_a, input->limit_a);
+    const float max_allowed =
+        HARMONIC_REDUCER_TORQUE_RIPPLE_AMPLITUDE * fminf(config->current_a, input->limit_a);
     if (!isfinite(state->residual_a) || state->residual_a > config->residual_a ||
         !isfinite(peak_a) || peak_a > max_allowed)
         return fail(state, CAL_REASON_FRICTION_RESIDUAL);
@@ -307,7 +307,7 @@ uint32_t cogging_identification_progress(const CoggingIdentificationState *state
         return 1000u | (94u << 16);
     if (state->error)
         return 95u << 16;
-    const double span = state->target_travel_rad > 0.0 ? state->target_travel_rad : tau;
+    const double span = state->target_travel_rad > 0.0 ? state->target_travel_rad : MATH_TAU_F64;
     const uint32_t travel =
         (uint32_t)(400.0 * fmin(1.0, fmax(0.0, state->sampled_travel_rad / span)));
     const uint32_t progress = state->stage == 0u   ? (state->sampling ? travel : 0u)

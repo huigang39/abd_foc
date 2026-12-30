@@ -6,7 +6,7 @@ pub(super) const CALIBRATIONS: [(&str, &str); 5] = [
     (SUMMARY, "activity"),
     ("电角度零位校准", "target"),
     ("摩擦辨识", "activity"),
-    ("负载力矩倍频辨识", "wave"),
+    ("谐波减速机力矩倍频辨识", "wave"),
     TORQUE_ZERO,
 ];
 const LOGS: [(&str, &str); 3] = [
@@ -153,23 +153,24 @@ fn catalog_rows(
 
 pub fn render_backup_table(
     ctx: &StudioCtx,
-    data: Rc<Value>,
+    data: Signal<Rc<Value>>,
+    group: Signal<String>,
+    layer: Signal<String>,
     query: Signal<String>,
     workspace: &'static str,
 ) -> AnyElement {
-    let calibration = data["region"] == 1;
+    let calibration = data.get_untracked()["region"] == 1;
     let c = ctx.clone();
     let entries = computed(move || {
+        let cur = data.get();
         let wb = c.workbench.get();
         let code = c.code_state.get();
         c.with_data_untracked(|dc| {
-            Rc::new(catalog_rows(&data, &code, &wb, workspace, |when| {
+            Rc::new(catalog_rows(&cur, &code, &wb, workspace, |when| {
                 dc.eval_when(when)
             }))
         })
     });
-    let group = signal("全部".to_owned());
-    let layer = signal("全部".to_owned());
     let active = computed(move || group.get());
     let compact = signal(false);
     let ctx = ctx.clone();
@@ -189,18 +190,16 @@ pub fn render_backup_table(
                 }
             },
         )
-        .child(dynamic(move || {
-            grouped_body(
-                &ctx,
-                entries,
-                active,
-                group,
-                layer,
-                query,
-                compact.get(),
-                Display::Backup { calibration },
-            )
-        }))
+        .child(grouped_body(
+            &ctx,
+            entries,
+            active,
+            group,
+            layer,
+            query,
+            compact,
+            Display::Backup { calibration },
+        ))
         .into_element()
 }
 
@@ -214,7 +213,7 @@ const STATUS_ROWS: [(&str, u16, &str, &str); 7] = [
     ("电角度零位", 1, "已校准", "未校准"),
     ("摩擦辨识模型", 16, "已辨识", "未辨识"),
     ("齿槽补偿表", 4096, "已辨识", "未辨识"),
-    ("负载力矩倍频辨识", 32, "已辨识", "未辨识"),
+    ("谐波减速机力矩倍频辨识", 32, "已辨识", "未辨识"),
     ("力矩传感器零位", 8, "已校准", "未校准"),
     ("输出轴零位", 64, "已标零", "未标零"),
 ];
@@ -264,7 +263,7 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
             .flex_wrap()
             .gap_2()
             .items_center();
-        let points = mask.map(|bits| (bits >> 8) & 15).unwrap_or(0);
+        let points = mask.map(|bits| (bits >> 8) & 7).unwrap_or(0);
         let (name, tone) = match state {
             None => ("无记录".to_owned(), ""),
             _ if flag == 6 => {
@@ -276,8 +275,8 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
                 }
             }
             _ if flag == 16 && points != 0 => (
-                format!("已辨识 {}/4", points.count_ones()),
-                if points == 15 { "success" } else { "info" },
+                format!("已辨识 {}/3", points.count_ones()),
+                if points == 7 { "success" } else { "info" },
             ),
             Some(true) if flag == 16 => ("普通模型已辨识".to_owned(), "info"),
             Some(true) => (done.to_owned(), "success"),
@@ -296,7 +295,7 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
             }
         }
         if flag == 16 && mask.is_some() {
-            for i in 0..4 {
+            for i in 0..3 {
                 let (label, tone) = if points & (1 << i) != 0 {
                     ("已辨识", "success")
                 } else if points == 0 && state == Some(true) {
@@ -304,7 +303,7 @@ pub(super) fn summary(items: &[&Value]) -> AnyElement {
                 } else {
                     ("未辨识", "")
                 };
-                status = status.child(status_badge(format!("{} °C {label}", 20 + 20 * i), tone));
+                status = status.child(status_badge(format!("{} °C {label}", 30 + 20 * i), tone));
             }
         }
         table = table.child(
@@ -378,12 +377,12 @@ mod tests {
             [2, 4].map(|bit| completion(mask, bit).unwrap()),
             [true, true]
         );
-        assert_eq!(completion(mask, 0xf00), Some(false));
+        assert_eq!(completion(mask, 0x700), Some(false));
         let one = json!({"key":"0xE001","value":"0x0410"});
         let mask = completed_mask(&[&one]);
         assert_eq!(
-            [256, 512, 1024, 2048].map(|bit| completion(mask, bit).unwrap()),
-            [false, false, true, false]
+            [256, 512, 1024].map(|bit| completion(mask, bit).unwrap()),
+            [false, false, true]
         );
         assert_eq!(completion(completed_mask(&[]), 1), None);
         assert_eq!(
@@ -473,7 +472,7 @@ mod tests {
                 ("校准状态", 1),
                 ("电角度零位校准", 3),
                 ("摩擦辨识", 9),
-                ("负载力矩倍频辨识", 13),
+                ("谐波减速机力矩倍频辨识", 13),
                 ("力矩传感器零位校准", 3),
             ],
         );
@@ -496,7 +495,7 @@ mod tests {
                 ("校准状态", 0),
                 ("电角度零位校准", 1),
                 ("摩擦辨识", 0),
-                ("负载力矩倍频辨识", 0),
+                ("谐波减速机力矩倍频辨识", 0),
                 ("力矩传感器零位校准", 0),
             ],
         );

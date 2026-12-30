@@ -232,7 +232,7 @@ pub(super) fn decode(
             (word_label.as_str(), "")
         } else if ty == 3 && (0xF201..=0xF20B).contains(&id) {
             ("力矩故障原因", "")
-        } else if (0xE211..=0xE248).contains(&id) && (1..=8).contains(&(id & 0x0F)) {
+        } else if (0xE211..=0xE238).contains(&id) && (1..=8).contains(&(id & 0x0F)) {
             let temp_idx = (id - 0xE210) >> 4;
             let field_idx = ((id & 0x0F) - 1) as usize;
             let (field, unit) = [
@@ -245,7 +245,7 @@ pub(super) fn decode(
                 ("LuGre 刚度", "A/rad"),
                 ("LuGre 阻尼", "A·s/rad"),
             ][field_idx];
-            point_label = format!("{} °C · {field}", 20 + 20 * temp_idx);
+            point_label = format!("{} °C · {field}", 30 + 20 * temp_idx);
             (point_label.as_str(), unit)
         } else {
             field(id)

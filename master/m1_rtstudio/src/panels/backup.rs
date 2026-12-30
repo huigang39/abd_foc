@@ -1,14 +1,15 @@
 use super::*;
 use crate::ui::{
-    theme::{icon_svg, pal},
+    theme::pal,
     widgets::{
-        BtnTone, action_btn, action_btn_fixed, choice_bar_reactive, dropdown_select,
-        estimate_action_btn_width, page_header_bar, readonly_dropdown, sidebar_toggle_btn,
-        text_input_box,
+        BtnTone, action_btn, action_btn_fixed, choice_bar_reactive, dropdown_select, empty_state,
+        empty_state_warning, estimate_action_btn_width, page_header_bar, readonly_dropdown,
+        search_filter_box, sidebar_toggle_btn,
     },
 };
 use nsh_base::{PopoverEvent, popover};
 use nsh_core::element::blocking;
+use std::cell::Cell;
 use std::time::Duration;
 
 type Device = (i64, Option<u64>);
@@ -51,6 +52,8 @@ fn source(fast: &Value, full: &Value) -> Source {
 struct Cache {
     source: Memo<Source>,
     pages: [Signal<Rc<Value>>; 3],
+    groups: [Signal<String>; 3],
+    layers: [Signal<String>; 3],
     loading: Signal<Option<usize>>,
     erasing: Signal<bool>,
     request: Signal<Option<(usize, Option<String>)>>,
@@ -86,7 +89,7 @@ impl Cache {
             return;
         }
         let fast = ctx.link_fast.get_untracked();
-        if fast["transport"] != "jlink" || fast["enabled"] == true {
+        if fast["transport"] != "debugger" || fast["enabled"] == true {
             return;
         }
         let was_connected = fast["connected"] == true;
@@ -216,6 +219,8 @@ pub(super) fn bind(ctx: &StudioCtx) {
     let cache = Cache {
         source,
         pages: std::array::from_fn(|_| signal(Rc::new(Value::Null))),
+        groups: std::array::from_fn(|_| signal("全部".to_owned())),
+        layers: std::array::from_fn(|_| signal("全部".to_owned())),
         loading: signal(None),
         erasing: signal(false),
         request: signal(None),
@@ -223,12 +228,29 @@ pub(super) fn bind(ctx: &StudioCtx) {
     };
     ctx.app_owner.run(|| provide_context(cache));
     let ctx = ctx.clone();
+    let last_session = Cell::new(None::<i64>);
     effect(move || {
         let state = source.get();
         cache.request.set(None);
         cache.loading.set(None);
-        for page in cache.pages {
-            page.set(Rc::new(Value::Null));
+        let clear_pages = match state {
+            Source::Ready((sid, _)) => last_session.replace(Some(sid)) != Some(sid),
+            Source::Waiting => false,
+            Source::Offline | Source::Unavailable | Source::Failed => {
+                last_session.set(None);
+                true
+            }
+        };
+        if clear_pages {
+            for page in cache.pages {
+                page.set(Rc::new(Value::Null));
+            }
+            for grp in cache.groups {
+                grp.set("全部".to_owned());
+            }
+            for lyr in cache.layers {
+                lyr.set("全部".to_owned());
+            }
         }
         let Source::Ready(attached) = state else {
             return;
@@ -281,7 +303,7 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
     let fast = ctx.link_fast;
     let can_erase_link = computed(move || {
         let link = fast.get();
-        link["transport"] == "jlink" && link["enabled"] != true
+        link["transport"] == "debugger" && link["enabled"] != true
     });
     let bar = page_header_bar()
         .child(sidebar_toggle_btn(ctx, "backup", "分组栏"))
@@ -323,14 +345,13 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 },
             )
         })))
-        .child(view().flex_1().min_w(px(140.)).child(dynamic(move || {
-            text_input_box(
-                &query.get(),
-                "搜索名称, 分组或索引",
-                false,
-                move |s| query.set(s.trim().to_owned()),
-            )
-        })))
+        .child(view().flex_1().min_w(px(140.)).child(search_filter_box(
+            query,
+            "搜索名称, 分组或索引",
+            30.0,
+            "backup",
+            None,
+        )))
         .child({
             let read_w = estimate_action_btn_width(&["读取", "读取中..."], true, false);
             dynamic(move || {
@@ -437,6 +458,49 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 }))
         });
     let ctx = ctx.clone();
+    let compute_body_mode = move || {
+        let i = region.get();
+        let v = cache.pages[i].get();
+        let has_rows = v["rows"].as_array().is_some_and(|rows| !rows.is_empty());
+        match cache.source.get() {
+            Source::Offline => Err((
+                "unlink",
+                "未连接设备, 请先连接设备查看备份记录".to_owned(),
+                false,
+            )),
+            Source::Unavailable => Err(("database", "当前连接不支持设备备份".to_owned(), false)),
+            Source::Failed => Err((
+                "triangle-alert",
+                "未能读取 SDO, 请在 SDO 页重新读取".to_owned(),
+                true,
+            )),
+            Source::Waiting if !has_rows => {
+                Err(("loader-circle", "等待读取 SDO...".to_owned(), false))
+            }
+            Source::Waiting | Source::Ready(_) => {
+                if v.is_null() {
+                    Err(("loader-circle", "正在读取备份...".to_owned(), false))
+                } else if let Some(err) = v["error"].as_str() {
+                    Err(("triangle-alert", err.to_owned(), true))
+                } else if !has_rows {
+                    if let Some(w) = issue_message(&v) {
+                        Err(("triangle-alert", w, true))
+                    } else {
+                        Err(("archive", empty_message(i, &v).to_owned(), false))
+                    }
+                } else {
+                    Ok(i)
+                }
+            }
+        }
+    };
+    let body_mode = signal(nsh_core::element::untracked(&compute_body_mode));
+    effect(move || {
+        let next = compute_body_mode();
+        if body_mode.get_untracked() != next {
+            body_mode.set(next);
+        }
+    });
     view()
         .flex()
         .flex_col()
@@ -451,63 +515,44 @@ pub(super) fn render(ctx: &StudioCtx, _: &Value) -> AnyElement {
                 .flex_1()
                 .min_h(px(0.))
                 .w_full()
-                .child(dynamic(move || {
-                    match cache.source.get() {
-                        Source::Offline => {
-                            return message(
-                                "unlink",
-                                "未连接设备, 请先连接设备查看备份记录",
-                                false,
-                            );
-                        }
-                        Source::Waiting => {
-                            return message("loader-circle", "等待读取 SDO...", false);
-                        }
-                        Source::Unavailable => {
-                            return message("database", "当前连接不支持设备备份", false);
-                        }
-                        Source::Failed => {
-                            return message(
-                                "triangle-alert",
-                                "未能读取 SDO, 请在 SDO 页重新读取",
-                                true,
-                            );
-                        }
-                        Source::Ready(_) => {}
-                    }
-                    let i = region.get();
-                    let v = cache.pages[i].get();
-                    if v.is_null() {
-                        return message("loader-circle", "正在读取备份...", false);
-                    }
-                    if let Some(err) = v["error"].as_str() {
-                        return message("triangle-alert", err, true);
-                    }
-                    let warning = issue_message(&v);
-                    let mut pane = view().flex().flex_col().flex_1().min_h(px(0.)).w_full();
-                    if v["rows"].as_array().is_none_or(|rows| rows.is_empty()) {
-                        return if let Some(w) = warning {
-                            message("triangle-alert", &w, true)
+                .child(dynamic(move || match body_mode.get() {
+                    Err((icon, msg, warn)) => {
+                        if warn {
+                            empty_state_warning(icon, msg)
                         } else {
-                            message("archive", empty_message(i, &v), false)
-                        };
+                            empty_state(icon, msg)
+                        }
                     }
-                    if let Some(w) = warning {
-                        pane = pane.child(
-                            view()
-                                .px_3()
-                                .py_1()
-                                .bg(pal::WARNING_SOFT)
-                                .child(text(w).text_xs().text_color(pal::WARNING)),
-                        );
+                    Ok(i) => {
+                        let page_sig = cache.pages[i];
+                        view()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h(px(0.))
+                            .w_full()
+                            .child(dynamic(move || {
+                                if let Some(w) = issue_message(&page_sig.get()) {
+                                    view()
+                                        .px_3()
+                                        .py_1()
+                                        .bg(pal::WARNING_SOFT)
+                                        .child(text(w).text_xs().text_color(pal::WARNING))
+                                        .into_element()
+                                } else {
+                                    view().into_element()
+                                }
+                            }))
+                            .child(crate::ui::renderer::render_backup_table(
+                                &ctx,
+                                page_sig,
+                                cache.groups[i],
+                                cache.layers[i],
+                                query,
+                                "configure",
+                            ))
+                            .into_element()
                     }
-                    pane.child(crate::ui::renderer::render_backup_table(
-                        &ctx,
-                        v,
-                        query,
-                        "configure",
-                    ))
-                    .into_element()
                 })),
         )
         .into_element()
@@ -574,33 +619,6 @@ fn versions(v: &Value) -> Vec<Value> {
             Some(json!({"value":seq,"label":format!("版本 {seq}{latest}")}))
         })
         .collect()
-}
-
-fn message(icon: &str, label: &str, warning: bool) -> AnyElement {
-    view()
-        .flex()
-        .flex_col()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .p_4()
-        .gap_2()
-        .child(icon_svg(icon, 24.0).text_color(if warning {
-            pal::WARNING
-        } else {
-            pal::TEXT_FAINT
-        }))
-        .child(
-            text(label.to_owned())
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(if warning {
-                    pal::WARNING
-                } else {
-                    pal::TEXT_SECONDARY
-                }),
-        )
-        .into_element()
 }
 
 #[cfg(test)]

@@ -482,8 +482,8 @@
           "nonlinearCurrentA": 1.5,
           "nonlinearVelocityRadS": 0.3,
           "frictionVelocityRadS": 5.0,
-          "rippleCurrentA": 2.0,
-          "rippleVelocityRadS": 0.1,
+          "harmonicReducerTorqueRippleCurrentA": 2.0,
+          "harmonicReducerTorqueRippleVelocityRadS": 0.1,
           "electricalZeroVelocityRadS": 0.04,
           "frictionHeatRate": 0.2,
           "frictionHeatLimitA": 0.0

@@ -662,26 +662,12 @@
     {
       "items": [
         {
-          "field": "torque_harmonic.gain",
+          "field": "friction.gain",
           "index": "7101"
         },
         {
-          "field": "torque_harmonic.limitNm",
-          "index": "7102"
-        }
-      ],
-      "page": "algo-compensator",
-      "title": "负载力矩倍频补偿"
-    },
-    {
-      "items": [
-        {
-          "field": "friction.gain",
-          "index": "7201"
-        },
-        {
           "field": "friction.limitA",
-          "index": "7202"
+          "index": "7102"
         }
       ],
       "page": "algo-compensator",
@@ -690,42 +676,12 @@
     {
       "items": [
         {
-          "field": "vibration_damping.gain",
-          "index": "7301"
-        },
-        {
-          "field": "vibration_damping.rateGain",
-          "index": "7302"
-        },
-        {
-          "field": "vibration_damping.velocityGain",
-          "index": "7303"
-        },
-        {
-          "field": "vibration_damping.highpassHz",
-          "index": "7304"
-        },
-        {
-          "field": "vibration_damping.lowpassHz",
-          "index": "7305"
-        },
-        {
-          "field": "vibration_damping.limitNm",
-          "index": "7306"
-        }
-      ],
-      "page": "algo-compensator",
-      "title": "振动抑制"
-    },
-    {
-      "items": [
-        {
           "field": "cogging.gain",
-          "index": "7401"
+          "index": "7103"
         },
         {
           "field": "cogging.limitA",
-          "index": "7402"
+          "index": "7104"
         }
       ],
       "page": "algo-compensator",
@@ -734,8 +690,96 @@
     {
       "items": [
         {
-          "field": "load_torque_low_pass.cutoffHz",
+          "field": "harmonic_reducer_torque_harmonic.gain",
+          "index": "7201"
+        },
+        {
+          "field": "harmonic_reducer_torque_harmonic.limitNm",
+          "index": "7202"
+        }
+      ],
+      "page": "algo-compensator",
+      "title": "谐波减速机力矩倍频补偿"
+    },
+    {
+      "items": [
+        {
+          "field": "torque_thermal_gradient.gain",
+          "index": "7301"
+        },
+        {
+          "field": "torque_thermal_gradient.tempGainNmPerC",
+          "index": "7302"
+        },
+        {
+          "field": "torque_thermal_gradient.conductionTauS",
+          "index": "7303"
+        },
+        {
+          "field": "torque_thermal_gradient.frictionGain",
+          "index": "7304"
+        },
+        {
+          "field": "torque_thermal_gradient.frictionTauS",
+          "index": "7305"
+        },
+        {
+          "field": "torque_thermal_gradient.limitNm",
+          "index": "7306"
+        }
+      ],
+      "page": "algo-compensator",
+      "title": "力矩传感器热梯度补偿"
+    },
+    {
+      "items": [
+        {
+          "field": "vibration_damping.gain",
+          "index": "7401"
+        },
+        {
+          "field": "vibration_damping.rateGain",
+          "index": "7402"
+        },
+        {
+          "field": "vibration_damping.velocityGain",
+          "index": "7403"
+        },
+        {
+          "field": "vibration_damping.highpassHz",
+          "index": "7404"
+        },
+        {
+          "field": "vibration_damping.lowpassHz",
+          "index": "7405"
+        },
+        {
+          "field": "vibration_damping.limitNm",
+          "index": "7406"
+        }
+      ],
+      "page": "algo-compensator",
+      "title": "振动抑制"
+    },
+    {
+      "items": [
+        {
+          "field": "temperature_low_pass.motorCutoffHz",
           "index": "8101"
+        },
+        {
+          "field": "temperature_low_pass.boardCutoffHz",
+          "index": "8102"
+        }
+      ],
+      "page": "algo-filter",
+      "title": "温度低通滤波器"
+    },
+    {
+      "items": [
+        {
+          "field": "load_torque_low_pass.cutoffHz",
+          "index": "8201"
         }
       ],
       "page": "algo-filter",
@@ -744,58 +788,44 @@
     {
       "items": [
         {
-          "field": "load_torque_motor_velocity_notch.multiplier1",
-          "index": "8201"
-        },
-        {
-          "field": "load_torque_motor_velocity_notch.multiplier2",
-          "index": "8202"
-        },
-        {
-          "field": "load_torque_motor_velocity_notch.multiplier3",
-          "index": "8203"
-        },
-        {
-          "field": "load_torque_motor_velocity_notch.multiplier4",
-          "index": "8204"
-        },
-        {
-          "field": "load_torque_motor_velocity_notch.multiplier5",
-          "index": "8205"
-        },
-        {
-          "field": "load_torque_motor_velocity_notch.multiplier6",
-          "index": "8206"
-        },
-        {
-          "field": "load_torque_motor_velocity_notch.multiplier7",
-          "index": "8207"
-        },
-        {
-          "field": "load_torque_motor_velocity_notch.multiplier8",
-          "index": "8208"
-        },
-        {
-          "field": "load_torque_motor_velocity_notch.q",
-          "index": "8209"
-        }
-      ],
-      "page": "algo-filter",
-      "title": "负载力矩动态陷波器"
-    },
-    {
-      "items": [
-        {
-          "field": "temperature_low_pass.motorCutoffHz",
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier1",
           "index": "8301"
         },
         {
-          "field": "temperature_low_pass.boardCutoffHz",
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier2",
           "index": "8302"
+        },
+        {
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier3",
+          "index": "8303"
+        },
+        {
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier4",
+          "index": "8304"
+        },
+        {
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier5",
+          "index": "8305"
+        },
+        {
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier6",
+          "index": "8306"
+        },
+        {
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier7",
+          "index": "8307"
+        },
+        {
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier8",
+          "index": "8308"
+        },
+        {
+          "field": "harmonic_reducer_load_torque_motor_velocity_notch.q",
+          "index": "8309"
         }
       ],
       "page": "algo-filter",
-      "title": "温度低通滤波器"
+      "title": "谐波减速机力矩动态陷波器"
     },
     {
       "items": [
@@ -846,6 +876,10 @@
         {
           "field": "frictionHeatLimitA",
           "index": "9304"
+        },
+        {
+          "field": "coggingCurrentA",
+          "index": "9305"
         }
       ],
       "page": "algo-calibration",
@@ -854,26 +888,16 @@
     {
       "items": [
         {
-          "field": "rippleVelocityRadS",
+          "field": "harmonicReducerTorqueRippleVelocityRadS",
           "index": "9401"
         },
         {
-          "field": "rippleCurrentA",
+          "field": "harmonicReducerTorqueRippleCurrentA",
           "index": "9402"
         }
       ],
       "page": "algo-calibration",
-      "title": "负载力矩倍频辨识"
-    },
-    {
-      "items": [
-        {
-          "field": "coggingCurrentA",
-          "index": "9501"
-        }
-      ],
-      "page": "algo-calibration",
-      "title": "摩擦与齿槽辨识"
+      "title": "谐波减速机力矩倍频辨识"
     },
     {
       "items": [
@@ -1520,60 +1544,60 @@
     {
       "items": [
         {
-          "field": "calibration_050c.rippleReadyMs",
+          "field": "calibration_050c.harmonicReducerTorqueRippleReadyMs",
           "index": "DB01"
         },
         {
-          "field": "calibration_050c.rippleDataMs",
+          "field": "calibration_050c.harmonicReducerTorqueRippleDataMs",
           "index": "DB02"
         },
         {
-          "field": "calibration_050d.rippleStepMs",
+          "field": "calibration_050d.harmonicReducerTorqueRippleStepMs",
           "index": "DB03"
         },
         {
-          "field": "calibration_050e.rippleTimeS",
+          "field": "calibration_050e.harmonicReducerTorqueRippleTimeS",
           "index": "DB04"
         },
         {
-          "field": "calibration_050e.rippleSettleMs",
+          "field": "calibration_050e.harmonicReducerTorqueRippleSettleMs",
           "index": "DB05"
         },
         {
-          "field": "calibration_050e.rippleMeanRatio",
+          "field": "calibration_050e.harmonicReducerTorqueRippleMeanRatio",
           "index": "DB06"
         },
         {
-          "field": "calibration_050e.rippleVelocityRatio",
+          "field": "calibration_050e.harmonicReducerTorqueRippleVelocityRatio",
           "index": "DB07"
         },
         {
-          "field": "calibration_050f.rippleMaxFactor",
+          "field": "calibration_050f.harmonicReducerTorqueRippleMaxFactor",
           "index": "DB08"
         },
         {
-          "field": "calibration_050f.rippleMinLimit",
+          "field": "calibration_050f.harmonicReducerTorqueRippleMinLimit",
           "index": "DB09"
         },
         {
-          "field": "calibration_0510.rippleBinSamples",
+          "field": "calibration_0510.harmonicReducerTorqueRippleBinSamples",
           "index": "DB0A"
         },
         {
-          "field": "calibration_0510.rippleStepTurns",
+          "field": "calibration_0510.harmonicReducerTorqueRippleStepTurns",
           "index": "DB0B"
         },
         {
-          "field": "calibration_0511.rippleResidualNm",
+          "field": "calibration_0511.harmonicReducerTorqueRippleResidualNm",
           "index": "DB0C"
         },
         {
-          "field": "calibration_0511.rippleAmplitude",
+          "field": "calibration_0511.harmonicReducerTorqueRippleAmplitude",
           "index": "DB0D"
         }
       ],
       "page": "app-fault",
-      "title": "负载力矩倍频辨识"
+      "title": "谐波减速机力矩倍频辨识"
     },
     {
       "items": [
@@ -1726,7 +1750,7 @@
         }
       ],
       "page": "calibration-data",
-      "title": "负载力矩倍频辨识"
+      "title": "谐波减速机力矩倍频辨识"
     },
     {
       "items": [
@@ -2928,7 +2952,7 @@
           "writable": true
         },
         {
-          "id": "algo-compensator.torque_harmonic.gain",
+          "id": "algo-compensator.friction.gain",
           "index": "0x7101",
           "key": "gain",
           "max": 100.0,
@@ -2938,9 +2962,9 @@
           "writable": true
         },
         {
-          "id": "algo-compensator.torque_harmonic.limitNm",
+          "id": "algo-compensator.friction.limitA",
           "index": "0x7102",
-          "key": "limitNm",
+          "key": "limitA",
           "max": 1000000.0,
           "min": 1e-06,
           "subindex": "0x00",
@@ -2948,7 +2972,7 @@
           "writable": true
         },
         {
-          "id": "algo-compensator.friction.gain",
+          "id": "algo-compensator.harmonic_reducer_torque_harmonic.gain",
           "index": "0x7201",
           "key": "gain",
           "max": 100.0,
@@ -2958,9 +2982,9 @@
           "writable": true
         },
         {
-          "id": "algo-compensator.friction.limitA",
+          "id": "algo-compensator.harmonic_reducer_torque_harmonic.limitNm",
           "index": "0x7202",
-          "key": "limitA",
+          "key": "limitNm",
           "max": 1000000.0,
           "min": 1e-06,
           "subindex": "0x00",
@@ -2968,8 +2992,68 @@
           "writable": true
         },
         {
-          "id": "algo-compensator.vibration_damping.gain",
+          "id": "algo-compensator.torque_thermal_gradient.gain",
           "index": "0x7301",
+          "key": "gain",
+          "max": 5.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.torque_thermal_gradient.tempGainNmPerC",
+          "index": "0x7302",
+          "key": "tempGainNmPerC",
+          "max": 1.0,
+          "min": -1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.torque_thermal_gradient.conductionTauS",
+          "index": "0x7303",
+          "key": "conductionTauS",
+          "max": 1800.0,
+          "min": 5.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.torque_thermal_gradient.frictionGain",
+          "index": "0x7304",
+          "key": "frictionGain",
+          "max": 1.0,
+          "min": -1.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.torque_thermal_gradient.frictionTauS",
+          "index": "0x7305",
+          "key": "frictionTauS",
+          "max": 3600.0,
+          "min": 10.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.torque_thermal_gradient.limitNm",
+          "index": "0x7306",
+          "key": "limitNm",
+          "max": 10.0,
+          "min": 0.0,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-compensator.vibration_damping.gain",
+          "index": "0x7401",
           "key": "gain",
           "max": 10.0,
           "min": 0.0,
@@ -2979,7 +3063,7 @@
         },
         {
           "id": "algo-compensator.vibration_damping.rateGain",
-          "index": "0x7302",
+          "index": "0x7402",
           "key": "rateGain",
           "max": 0.05,
           "min": 0.0,
@@ -2989,7 +3073,7 @@
         },
         {
           "id": "algo-compensator.vibration_damping.velocityGain",
-          "index": "0x7303",
+          "index": "0x7403",
           "key": "velocityGain",
           "max": 200.0,
           "min": 0.0,
@@ -2999,7 +3083,7 @@
         },
         {
           "id": "algo-compensator.vibration_damping.highpassHz",
-          "index": "0x7304",
+          "index": "0x7404",
           "key": "highpassHz",
           "max": 20.0,
           "min": 0.1,
@@ -3009,7 +3093,7 @@
         },
         {
           "id": "algo-compensator.vibration_damping.lowpassHz",
-          "index": "0x7305",
+          "index": "0x7405",
           "key": "lowpassHz",
           "max": 200.0,
           "min": 5.0,
@@ -3019,7 +3103,7 @@
         },
         {
           "id": "algo-compensator.vibration_damping.limitNm",
-          "index": "0x7306",
+          "index": "0x7406",
           "key": "limitNm",
           "max": 30.0,
           "min": 0.0,
@@ -3028,108 +3112,8 @@
           "writable": true
         },
         {
-          "id": "algo-filter.load_torque_low_pass.cutoffHz",
-          "index": "0x8101",
-          "key": "cutoffHz",
-          "max": null,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": true
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier1",
-          "index": "0x8201",
-          "key": "multiplier1",
-          "max": null,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": true
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier2",
-          "index": "0x8202",
-          "key": "multiplier2",
-          "max": null,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": true
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier3",
-          "index": "0x8203",
-          "key": "multiplier3",
-          "max": null,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": true
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier4",
-          "index": "0x8204",
-          "key": "multiplier4",
-          "max": null,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": true
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier5",
-          "index": "0x8205",
-          "key": "multiplier5",
-          "max": null,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": true
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier6",
-          "index": "0x8206",
-          "key": "algo-filter.load_torque_motor_velocity_notch.multiplier6",
-          "max": 1000.0,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier7",
-          "index": "0x8207",
-          "key": "algo-filter.load_torque_motor_velocity_notch.multiplier7",
-          "max": 1000.0,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.multiplier8",
-          "index": "0x8208",
-          "key": "algo-filter.load_torque_motor_velocity_notch.multiplier8",
-          "max": 1000.0,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": false
-        },
-        {
-          "id": "algo-filter.load_torque_motor_velocity_notch.q",
-          "index": "0x8209",
-          "key": "q",
-          "max": null,
-          "min": 0.0,
-          "subindex": "0x00",
-          "type": "f32",
-          "writable": true
-        },
-        {
           "id": "algo-filter.temperature_low_pass.motorCutoffHz",
-          "index": "0x8301",
+          "index": "0x8101",
           "key": "motorCutoffHz",
           "max": null,
           "min": 0.001,
@@ -3139,10 +3123,20 @@
         },
         {
           "id": "algo-filter.temperature_low_pass.boardCutoffHz",
-          "index": "0x8302",
+          "index": "0x8102",
           "key": "boardCutoffHz",
           "max": null,
           "min": 0.001,
+          "subindex": "0x00",
+          "type": "f32",
+          "writable": true
+        },
+        {
+          "id": "algo-filter.load_torque_low_pass.cutoffHz",
+          "index": "0x8201",
+          "key": "cutoffHz",
+          "max": null,
+          "min": 0.0,
           "subindex": "0x00",
           "type": "f32",
           "writable": true
@@ -3238,9 +3232,9 @@
           "writable": true
         },
         {
-          "id": "algo-calibration.rippleVelocityRadS",
+          "id": "algo-calibration.harmonicReducerTorqueRippleVelocityRadS",
           "index": "0x9401",
-          "key": "rippleVelocityRadS",
+          "key": "harmonicReducerTorqueRippleVelocityRadS",
           "max": null,
           "min": 0.01,
           "subindex": "0x00",
@@ -3248,9 +3242,9 @@
           "writable": true
         },
         {
-          "id": "algo-calibration.rippleCurrentA",
+          "id": "algo-calibration.harmonicReducerTorqueRippleCurrentA",
           "index": "0x9402",
-          "key": "rippleCurrentA",
+          "key": "harmonicReducerTorqueRippleCurrentA",
           "max": null,
           "min": 0.01,
           "subindex": "0x00",
@@ -4458,9 +4452,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050c.rippleReadyMs",
+          "id": "app-fault.calibration_050c.harmonicReducerTorqueRippleReadyMs",
           "index": "0xDB01",
-          "key": "app-fault.calibration_050c.rippleReadyMs",
+          "key": "app-fault.calibration_050c.harmonicReducerTorqueRippleReadyMs",
           "max": 10000.0,
           "min": 10.0,
           "subindex": "0x00",
@@ -4468,9 +4462,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050c.rippleDataMs",
+          "id": "app-fault.calibration_050c.harmonicReducerTorqueRippleDataMs",
           "index": "0xDB02",
-          "key": "app-fault.calibration_050c.rippleDataMs",
+          "key": "app-fault.calibration_050c.harmonicReducerTorqueRippleDataMs",
           "max": 5.0,
           "min": 0.1,
           "subindex": "0x00",
@@ -4478,9 +4472,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050d.rippleStepMs",
+          "id": "app-fault.calibration_050d.harmonicReducerTorqueRippleStepMs",
           "index": "0xDB03",
-          "key": "app-fault.calibration_050d.rippleStepMs",
+          "key": "app-fault.calibration_050d.harmonicReducerTorqueRippleStepMs",
           "max": 20.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -4488,9 +4482,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050e.rippleTimeS",
+          "id": "app-fault.calibration_050e.harmonicReducerTorqueRippleTimeS",
           "index": "0xDB04",
-          "key": "app-fault.calibration_050e.rippleTimeS",
+          "key": "app-fault.calibration_050e.harmonicReducerTorqueRippleTimeS",
           "max": 1999.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -4498,9 +4492,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050e.rippleSettleMs",
+          "id": "app-fault.calibration_050e.harmonicReducerTorqueRippleSettleMs",
           "index": "0xDB05",
-          "key": "app-fault.calibration_050e.rippleSettleMs",
+          "key": "app-fault.calibration_050e.harmonicReducerTorqueRippleSettleMs",
           "max": 10000.0,
           "min": 100.0,
           "subindex": "0x00",
@@ -4508,9 +4502,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050e.rippleMeanRatio",
+          "id": "app-fault.calibration_050e.harmonicReducerTorqueRippleMeanRatio",
           "index": "0xDB06",
-          "key": "app-fault.calibration_050e.rippleMeanRatio",
+          "key": "app-fault.calibration_050e.harmonicReducerTorqueRippleMeanRatio",
           "max": 0.5,
           "min": 0.001,
           "subindex": "0x00",
@@ -4518,9 +4512,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050e.rippleVelocityRatio",
+          "id": "app-fault.calibration_050e.harmonicReducerTorqueRippleVelocityRatio",
           "index": "0xDB07",
-          "key": "app-fault.calibration_050e.rippleVelocityRatio",
+          "key": "app-fault.calibration_050e.harmonicReducerTorqueRippleVelocityRatio",
           "max": 0.5,
           "min": 0.001,
           "subindex": "0x00",
@@ -4528,9 +4522,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050f.rippleMaxFactor",
+          "id": "app-fault.calibration_050f.harmonicReducerTorqueRippleMaxFactor",
           "index": "0xDB08",
-          "key": "app-fault.calibration_050f.rippleMaxFactor",
+          "key": "app-fault.calibration_050f.harmonicReducerTorqueRippleMaxFactor",
           "max": 2.5,
           "min": 1.0,
           "subindex": "0x00",
@@ -4538,9 +4532,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_050f.rippleMinLimit",
+          "id": "app-fault.calibration_050f.harmonicReducerTorqueRippleMinLimit",
           "index": "0xDB09",
-          "key": "app-fault.calibration_050f.rippleMinLimit",
+          "key": "app-fault.calibration_050f.harmonicReducerTorqueRippleMinLimit",
           "max": 0.2,
           "min": 0.01,
           "subindex": "0x00",
@@ -4548,9 +4542,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0510.rippleBinSamples",
+          "id": "app-fault.calibration_0510.harmonicReducerTorqueRippleBinSamples",
           "index": "0xDB0A",
-          "key": "app-fault.calibration_0510.rippleBinSamples",
+          "key": "app-fault.calibration_0510.harmonicReducerTorqueRippleBinSamples",
           "max": 100.0,
           "min": 1.0,
           "subindex": "0x00",
@@ -4558,9 +4552,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0510.rippleStepTurns",
+          "id": "app-fault.calibration_0510.harmonicReducerTorqueRippleStepTurns",
           "index": "0xDB0B",
-          "key": "app-fault.calibration_0510.rippleStepTurns",
+          "key": "app-fault.calibration_0510.harmonicReducerTorqueRippleStepTurns",
           "max": 0.45,
           "min": 0.01,
           "subindex": "0x00",
@@ -4568,9 +4562,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0511.rippleResidualNm",
+          "id": "app-fault.calibration_0511.harmonicReducerTorqueRippleResidualNm",
           "index": "0xDB0C",
-          "key": "app-fault.calibration_0511.rippleResidualNm",
+          "key": "app-fault.calibration_0511.harmonicReducerTorqueRippleResidualNm",
           "max": 10.0,
           "min": 0.0001,
           "subindex": "0x00",
@@ -4578,9 +4572,9 @@
           "writable": false
         },
         {
-          "id": "app-fault.calibration_0511.rippleAmplitude",
+          "id": "app-fault.calibration_0511.harmonicReducerTorqueRippleAmplitude",
           "index": "0xDB0D",
-          "key": "app-fault.calibration_0511.rippleAmplitude",
+          "key": "app-fault.calibration_0511.harmonicReducerTorqueRippleAmplitude",
           "max": 1.0,
           "min": 0.001,
           "subindex": "0x00",
@@ -4740,7 +4734,7 @@
       ],
       "sdoMailboxAddress": "0x38007800"
     },
-    "YITA_100P": {
+    "YITA_100P_C": {
       "sdo": [
         {
           "id": "actuator.polePairs",
@@ -5484,7 +5478,7 @@
         },
         {
           "id": "algo-compensator.friction.gain",
-          "index": "0x7201",
+          "index": "0x7101",
           "key": "gain",
           "max": 100.0,
           "min": 0.0,
@@ -5494,7 +5488,7 @@
         },
         {
           "id": "algo-compensator.friction.limitA",
-          "index": "0x7202",
+          "index": "0x7102",
           "key": "limitA",
           "max": 1000000.0,
           "min": 1e-06,
@@ -5504,7 +5498,7 @@
         },
         {
           "id": "algo-filter.temperature_low_pass.motorCutoffHz",
-          "index": "0x8301",
+          "index": "0x8101",
           "key": "motorCutoffHz",
           "max": null,
           "min": 0.001,
@@ -5514,7 +5508,7 @@
         },
         {
           "id": "algo-filter.temperature_low_pass.boardCutoffHz",
-          "index": "0x8302",
+          "index": "0x8102",
           "key": "boardCutoffHz",
           "max": null,
           "min": 0.001,

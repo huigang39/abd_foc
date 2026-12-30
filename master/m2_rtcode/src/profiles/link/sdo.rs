@@ -45,8 +45,8 @@ fn classify_sdo_entry(
                 Some("电角度零位校准")
             } else if key.starts_with("friction") || key.starts_with("cogging") {
                 Some("摩擦与齿槽辨识")
-            } else if key.starts_with("ripple") {
-                Some("负载力矩倍频辨识")
+            } else if key.starts_with("harmonicReducerTorqueRipple") {
+                Some("谐波减速机力矩倍频辨识")
             } else {
                 None
             };
@@ -258,7 +258,7 @@ pub(super) fn build_entries(
                     for (c_idx, child) in children.iter().enumerate() {
                         let kind = child["type"].as_str().unwrap_or("");
                         if child["compiled"].as_bool() == Some(false)
-                            || (kind != "load_torque_motor_velocity_notch"
+                            || (kind != "harmonic_reducer_load_torque_motor_velocity_notch"
                                 && child["enabled"].as_bool() == Some(false))
                         {
                             continue;
@@ -465,8 +465,8 @@ pub(super) fn build_entries(
                                 || cal_procs.contains(&"output_encoder_nonlinear")
                         } else if key.starts_with("friction") {
                             cal_procs.contains(&"friction") && comp_on("friction")
-                        } else if key.starts_with("ripple") {
-                            cal_procs.contains(&"torque_ripple")
+                        } else if key.starts_with("harmonicReducerTorqueRipple") {
+                            cal_procs.contains(&"harmonic_reducer_torque_ripple")
                         } else if key.starts_with("cogging") {
                             cal_procs.contains(&"friction") && comp_on("cogging")
                         } else {

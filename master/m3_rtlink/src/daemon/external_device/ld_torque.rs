@@ -182,6 +182,46 @@ pub(in crate::daemon) struct LdTorqueDevice {
 }
 
 impl LdTorqueDevice {
+    pub(in crate::daemon) fn probe_stream(
+        address: u8,
+        stream: &mut dyn SerialStream,
+        timeout: Duration,
+    ) -> bool {
+        let _ = stream.clear_buffers();
+        let start_cmd = cmd_start_stream(address);
+        if stream.write_all(&start_cmd).is_err() {
+            return false;
+        }
+        let mut parser = LdParser::default();
+        let mut buf = [0u8; 256];
+        let started = Instant::now();
+        let mut detected = false;
+        while started.elapsed() < timeout {
+            if let Ok(n) = stream.read_available(&mut buf)
+                && n > 0
+            {
+                for ev in parser.feed(&buf[..n]) {
+                    match ev {
+                        ParsedEvent::Torque { addr, .. } | ParsedEvent::Ack { addr, .. }
+                            if addr == address =>
+                        {
+                            detected = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                if detected {
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(3));
+        }
+        let stop_cmd = cmd_stop_stream(address);
+        let _ = stream.write_all(&stop_cmd);
+        detected
+    }
+
     pub(in crate::daemon) fn connect(
         settings: ExternalDeviceSettings,
         mut stream: Box<dyn SerialStream>,

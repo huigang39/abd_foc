@@ -306,11 +306,16 @@ impl ProjectService {
                 arr.retain(|c| {
                     !matches!(
                         c["type"].as_str(),
-                        Some("load_torque_low_pass" | "load_torque_motor_velocity_notch")
+                        Some(
+                            "load_torque_low_pass"
+                                | "harmonic_reducer_load_torque_motor_velocity_notch"
+                        )
                     )
                 });
             } else if !has_encoder {
-                arr.retain(|c| c["type"].as_str() != Some("load_torque_motor_velocity_notch"));
+                arr.retain(|c| {
+                    c["type"].as_str() != Some("harmonic_reducer_load_torque_motor_velocity_notch")
+                });
             }
             let any_compiled = arr.iter().any(|c| c["compiled"].as_bool() != Some(false));
             self.configuration["instances"]["algo-filter"]["enabled"] = json!(any_compiled);
@@ -327,7 +332,11 @@ impl ProjectService {
                 arr.retain(|c| {
                     !matches!(
                         c["type"].as_str(),
-                        Some("torque_harmonic" | "vibration_damping")
+                        Some(
+                            "harmonic_reducer_torque_harmonic"
+                                | "vibration_damping"
+                                | "torque_thermal_gradient"
+                        )
                     )
                 });
             }
@@ -335,7 +344,7 @@ impl ProjectService {
                 if c["compiled"].as_bool() != Some(false) && c["enabled"].as_bool() != Some(false) {
                     match c["type"].as_str() {
                         Some("friction") => has_friction_comp = true,
-                        Some("torque_harmonic") => has_harmonic_comp = true,
+                        Some("harmonic_reducer_torque_harmonic") => has_harmonic_comp = true,
                         Some("cogging") => has_cogging_comp = true,
                         _ => {}
                     }
@@ -401,7 +410,9 @@ impl ProjectService {
                             (has_encoder || is_hfi_sensorless)
                                 && (has_friction_comp || has_cogging_comp)
                         }
-                        "torque_ripple" => has_torque && has_encoder && has_harmonic_comp,
+                        "harmonic_reducer_torque_ripple" => {
+                            has_torque && has_encoder && has_harmonic_comp
+                        }
                         _ => true,
                     };
                     if keep {

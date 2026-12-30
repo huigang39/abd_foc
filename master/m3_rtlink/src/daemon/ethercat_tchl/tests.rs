@@ -62,7 +62,8 @@ fn mit_layout() -> TchlPdoLayout {
 
 fn make_tchl_daemon(with_sensor: bool, mit_mapped: bool) -> (RtlinkDaemonState, EthercatProtocol) {
     let mut state = RtlinkDaemonState::new(None, None);
-    state.transport = "ethercat".into();
+    state.transport = "ethernet".into();
+    state.ethernet_protocol = "ethercat".into();
     state.ethercat_nic = "eth0".into();
     state.ethercat_slave = 1;
     state.connected = true;
@@ -154,7 +155,7 @@ fn position_velocity_and_torque_conversions_match_semi_and_full_closed_loop() {
     let permille = info.torque_nm_to_permille(30.3);
     assert_eq!(permille, 500);
     assert!((info.permille_to_output_torque_nm(permille) - 30.3).abs() < 1e-4);
-    assert!((info.permille_to_iq_a(permille) - 2.70).abs() < 1e-4);
+    assert!((info.permille_to_phase_current_rms_a(permille) - 2.70).abs() < 1e-4);
 
     assert_eq!(calibrate_vbus_scale(Some(48_200), Some(482)), 0.1);
     assert_eq!(calibrate_vbus_scale(Some(48_200), Some(4820)), 0.01);
@@ -546,7 +547,7 @@ fn tchl_and_serial_devices_isolate_recordings_outside_project_folder() {
     let mut state = RtlinkDaemonState::new(None, None);
     state.profile.name = "NEO_75H_LD".into();
     state.profile.base_dir = Some(project_dir.clone());
-    state.transport = "jlink".into();
+    state.transport = "debugger".into();
     assert_eq!(state.device_root(), project_dir.join("devices"));
     assert_eq!(state.device_target_name(), "NEO_75H_LD");
     assert!(state.device_project_bound());
@@ -567,7 +568,8 @@ fn tchl_and_serial_devices_isolate_recordings_outside_project_folder() {
     assert!(!workspace.path().join("devices").exists());
     assert!(!project_dir.join("devices").exists());
 
-    state.transport = "ethercat".into();
+    state.transport = "ethernet".into();
+    state.ethernet_protocol = "ethercat".into();
     state.ethercat_slave = 1;
     state.scanned_slaves = RtlinkDaemonState::format_ethercat_slaves(&[ethercat::Slave {
         position: 1,
@@ -680,4 +682,146 @@ fn tchl_serial_decoder_and_cst_pt_torque_loop_routing_work() {
     assert!(sdo.enqueue_write("tchl.3C01", 1.0, false).is_err());
     sdo.entries[0]["value"] = json!(1.0);
     assert!(sdo.enqueue_write("tchl.3C01", 1.0, false).is_ok());
+}
+
+#[test]
+fn mit_layout_supports_standard_6064_606c_tx_and_unsupported_fallback_hides_mit() {
+    let rx = [
+        0x6040_0010u32,
+        0x6060_0008,
+        0x4000_0020,
+        0x4001_0020,
+        0x4002_0020,
+        0x4003_0020,
+        0x4004_0020,
+    ];
+    let tx = [
+        0x6041_0010u32,
+        0x6061_0008,
+        0x603F_0010,
+        0x6064_0020,
+        0x606C_0020,
+        0x6077_0010,
+        0x300C_0010,
+    ];
+    let layout = TchlPdoLayout::from_entries(&rx, &tx);
+    assert!(layout.is_mit_mapped());
+    assert!(!layout.has_tx(0x4007, 0));
+
+    let mut info = TchlDeviceInfo {
+        full_closed_loop: true,
+        torque_sensor_enabled: false,
+        ..Default::default()
+    };
+    info.recompute_derived();
+    let mut tx_wire = vec![0u8; layout.tx_bytes];
+    tx_wire[0..2].copy_from_slice(&0x0027u16.to_le_bytes());
+    tx_wire[2] = (-6i8) as u8;
+    let half_rev = (OUTPUT_CPR / 2.0) as i32;
+    tx_wire[5..9].copy_from_slice(&half_rev.to_le_bytes());
+    let decoded = layout.decode_tx(&tx_wire, &info).unwrap();
+    assert_eq!(decoded.mode_display, -6);
+    assert!((decoded.output_position_rad.unwrap() - std::f64::consts::PI).abs() < 1e-4);
+
+    let (mut state, _) = make_tchl_daemon(false, false);
+    let tchl = state.tchl_active.as_mut().unwrap();
+    assert!(tchl.mode_options.iter().any(|m| m["value"] == -6));
+    assert!(tchl.sdo.entries.iter().any(|e| e["id"] == "tchl.4003"));
+    tchl.info.mit_supported = false;
+    tchl.sdo.remove_mit_virtual_entries();
+    tchl.rebuild_metadata();
+    assert!(!tchl.mode_options.iter().any(|m| m["value"] == -6));
+    assert!(!tchl.sdo.entries.iter().any(|e| e["id"] == "tchl.4003"));
+    assert!(!tchl.sdo.entries.iter().any(|e| e["id"] == "tchl.4004"));
+}
+
+#[test]
+fn tchl_exposes_phase_current_rms_without_dq_axis_channels_and_syncs_scope_profile() {
+    let (mut state, proto) = make_tchl_daemon(true, false);
+    let EthercatProtocol::Tchl(session) = &proto else {
+        panic!("expected Tchl protocol");
+    };
+
+    let full = state.build_full_state();
+    let tx_entries = full["txpdoEntries"].as_array().unwrap();
+    let cur_entry = tx_entries
+        .iter()
+        .find(|e| e["id"] == "phase_current_rms_a")
+        .expect("phase_current_rms_a in txpdoEntries");
+    assert_eq!(cur_entry["label"], "相电流有效值");
+    assert_eq!(cur_entry["unit"], "A");
+    assert!(!tx_entries.iter().any(|e| e["id"] == "id_a"));
+    assert!(!tx_entries.iter().any(|e| e["id"] == "iq_a"));
+
+    let scope_prof = state
+        .active_external_scope_profile()
+        .expect("tchl scope profile");
+    let scope_channels = scope_prof["channels"].as_array().unwrap();
+    let scope_cur = scope_channels
+        .iter()
+        .find(|c| c["id"] == "phase_current_rms_a")
+        .expect("phase_current_rms_a in scope_profile");
+    assert_eq!(scope_cur["label"], "Tx 相电流有效值");
+    assert_eq!(scope_cur["unit"], "A");
+    for forbidden in ["id_a", "iq_a", "rx_id_a", "rx_iq_a", "cmd_id_a", "cmd_iq_a"] {
+        assert!(
+            !scope_channels.iter().any(|c| c["id"] == forbidden),
+            "unexpected dq channel {forbidden} in tchl scope_profile"
+        );
+    }
+
+    let mut tx_wire = vec![0u8; session.layout.tx_bytes];
+    tx_wire[0..2].copy_from_slice(&0x0027u16.to_le_bytes());
+    tx_wire[2] = 8u8;
+    tx_wire[13..15].copy_from_slice(&500i16.to_le_bytes());
+    assert!(state.decode_tchl_feedback(session, &tx_wire).is_some());
+    assert!(
+        (state
+            .txpdo_values
+            .get("phase_current_rms_a")
+            .copied()
+            .unwrap()
+            - 2.70)
+            .abs()
+            < 1e-4
+    );
+    assert!(!state.txpdo_values.contains_key("iq_a"));
+    assert!(!state.txpdo_values.contains_key("id_a"));
+
+    state.pending_scope_actions.clear();
+    let in_house_scope = json!({
+        "name": "NEO_80E",
+        "channels": [
+            {"id": "id_a", "label": "Tx d 轴电流", "unit": "A"},
+            {"id": "iq_a", "label": "Tx q 轴电流", "unit": "A"}
+        ]
+    });
+    let _ = crate::daemon::actions::execute_state_action(
+        &mut state,
+        "device.load_description",
+        &json!({
+            "profile": { "name": "NEO_80E" },
+            "scopeProfile": in_house_scope
+        }),
+    )
+    .unwrap();
+    assert!(
+        state.pending_scope_actions.is_empty(),
+        "reloading rtcode project while connected to TCHL must not overwrite TCHL scope profile"
+    );
+
+    state.sync_scope_profile();
+    let (_, applied_tchl) = state.pending_scope_actions.pop_back().unwrap();
+    assert!(
+        applied_tchl["profile"]["name"]
+            .as_str()
+            .unwrap()
+            .starts_with("TCHL · ")
+    );
+
+    state.pending_scope_actions.clear();
+    state.end_link();
+    state.sync_scope_profile();
+    let (_, restored) = state.pending_scope_actions.pop_back().unwrap();
+    assert_eq!(restored["profile"]["name"], "NEO_80E");
 }

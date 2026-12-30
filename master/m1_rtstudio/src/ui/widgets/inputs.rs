@@ -60,16 +60,20 @@ pub fn num_input_box(
     let clamped_init = val
         .and_then(|v| clamp_num_bounds(v, min, exclusive_min, max))
         .or(val);
-    let (init_txt, init_unit, init_scale) = format_si_scaled(clamped_init, &canonical_unit);
+    let init_unit = normalize_unit_label(&canonical_unit);
+    let init_scale = 1.0_f64;
+    let init_txt = format_in_unit(clamped_init, init_scale);
     let draft = signal(init_txt.clone());
     let committed_draft = Rc::new(RefCell::new(init_txt.clone()));
     let disp_unit_sig = signal(init_unit);
     let scale_sig = signal(init_scale);
+    let invalid_sig = signal(false);
+    let toast_ctx = use_context::<crate::ui::state::StudioCtx>();
     let range_tip = format_range_bounds(min, exclusive_min, max);
     let cb_sub = on_commit;
 
     let mut box_row = view()
-        .app_class("transition-colors duration-150 ease-out")
+        .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out")
         .flex()
         .flex_row()
         .items_center()
@@ -84,13 +88,23 @@ pub fn num_input_box(
             pal::field_bg()
         })
         .border_1()
-        .border_color(if readonly {
-            pal::BORDER
-        } else {
-            pal::FIELD_BORDER
+        .border_color(move || {
+            if readonly {
+                pal::BORDER
+            } else if invalid_sig.get() {
+                pal::DANGER_BORDER
+            } else {
+                pal::FIELD_BORDER
+            }
         })
         .when(!readonly, |s| {
-            s.hover(|h| h.border_color(pal::BORDER_STRONG))
+            s.hover(move |h| {
+                h.border_color(if invalid_sig.get() {
+                    pal::DANGER
+                } else {
+                    pal::brand_border()
+                })
+            })
         });
 
     if readonly {
@@ -123,6 +137,7 @@ pub fn num_input_box(
             let cd_sub = Rc::clone(&cd_sub);
             let cd_blur = Rc::clone(&cd_blur);
             let cb_sub = cb_sub.clone();
+            let toast_sub = toast_ctx.clone();
             let edited_chg = Rc::clone(&edited);
             let edited_esc = Rc::clone(&edited);
             let edited_sub = Rc::clone(&edited);
@@ -138,11 +153,17 @@ pub fn num_input_box(
                 .bg(AdaptiveColor::TRANSPARENT)
                 .placeholder(placeholder_txt.clone())
                 .on_change(move |s: &str| {
+                    if invalid_sig.get_untracked() {
+                        invalid_sig.set(false);
+                    }
                     edited_chg.set(true);
                     draft.set(s.to_owned());
                 })
                 .on_key_press(move |key_name: &str| {
                     if key_name == "Escape" {
+                        if invalid_sig.get_untracked() {
+                            invalid_sig.set(false);
+                        }
                         draft.set(cd_esc.borrow().clone());
                         if edited_esc.replace(false) {
                             mount_key.set(next_input_mount_key());
@@ -152,29 +173,80 @@ pub fn num_input_box(
                 .on_submit(move |s: &str| {
                     let was_edited = edited_sub.replace(false);
                     if s.trim() == cd_sub.borrow().as_str() {
+                        if invalid_sig.get_untracked() {
+                            invalid_sig.set(false);
+                        }
                         if was_edited {
                             mount_key.set(next_input_mount_key());
                         }
                         return;
                     }
-                    if let Some(raw_parsed) = parse_si_input(s, scale_sig.get_untracked(), &cu_sub)
-                        && let Some(parsed) = clamp_num_bounds(raw_parsed, min, exclusive_min, max)
-                    {
-                        let (next_txt, next_u, next_sc) = format_si_scaled(Some(parsed), &cu_sub);
-                        *cd_sub.borrow_mut() = next_txt.clone();
-                        draft.set(next_txt);
-                        disp_unit_sig.set(next_u);
-                        scale_sig.set(next_sc);
-                        mount_key.set(next_input_mount_key());
-                        cb_sub(parsed);
-                    } else {
-                        draft.set(cd_sub.borrow().clone());
-                        if was_edited {
-                            mount_key.set(next_input_mount_key());
+                    let cur_sc = scale_sig.get_untracked();
+                    match parse_unit_expr(s, cur_sc, &cu_sub) {
+                        Some(parsed_in) => {
+                            if let Some(parsed) =
+                                clamp_num_bounds(parsed_in.canonical_value, min, exclusive_min, max)
+                            {
+                                if invalid_sig.get_untracked() {
+                                    invalid_sig.set(false);
+                                }
+                                if let Some(ref ctx) = toast_sub {
+                                    ctx.clear_input_warning();
+                                }
+                                let next_sc =
+                                    if let Some((next_u, explicit_sc)) = parsed_in.explicit_unit {
+                                        disp_unit_sig.set(next_u);
+                                        scale_sig.set(explicit_sc);
+                                        explicit_sc
+                                    } else {
+                                        cur_sc
+                                    };
+                                let next_txt = format_in_unit(Some(parsed), next_sc);
+                                *cd_sub.borrow_mut() = next_txt.clone();
+                                draft.set(next_txt);
+                                mount_key.set(next_input_mount_key());
+                                cb_sub(parsed);
+                            } else {
+                                invalid_sig.set(true);
+                                if let Some(ref ctx) = toast_sub {
+                                    let lo = min.unwrap_or(0.0);
+                                    let disp_u = disp_unit_sig.get_untracked();
+                                    let u_part = if disp_u.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(" {disp_u}")
+                                    };
+                                    ctx.notify_input_warning(
+                                        "输入值超出范围",
+                                        format!(
+                                            "数值须大于 {}{u_part}",
+                                            format_in_unit(Some(lo), cur_sc)
+                                        ),
+                                    );
+                                }
+                                draft.set(cd_sub.borrow().clone());
+                                if was_edited {
+                                    mount_key.set(next_input_mount_key());
+                                }
+                            }
+                        }
+                        None => {
+                            invalid_sig.set(true);
+                            if let Some(ref ctx) = toast_sub {
+                                let (title, detail) = explain_unit_input_error(s, &cu_sub);
+                                ctx.notify_input_warning(title, detail);
+                            }
+                            draft.set(cd_sub.borrow().clone());
+                            if was_edited {
+                                mount_key.set(next_input_mount_key());
+                            }
                         }
                     }
                 })
                 .on_blur(move || {
+                    if invalid_sig.get_untracked() {
+                        invalid_sig.set(false);
+                    }
                     if edited_blur.replace(false) {
                         draft.set(cd_blur.borrow().clone());
                         mount_key.set(next_input_mount_key());
@@ -207,7 +279,7 @@ pub fn text_input_box(
     let cb_sub = on_commit;
 
     let mut box_row = view()
-        .app_class("transition-colors duration-150 ease-out")
+        .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out")
         .flex()
         .flex_row()
         .items_center()
@@ -227,7 +299,7 @@ pub fn text_input_box(
             pal::FIELD_BORDER
         })
         .when(!readonly, |s| {
-            s.hover(|h| h.border_color(pal::BORDER_STRONG))
+            s.hover(|h| h.border_color(pal::brand_border()))
         });
 
     if readonly {
@@ -602,5 +674,266 @@ mod tests {
         );
         core.commit();
         assert_eq!(NUM_COMMITS.with(|c| c.borrow().clone()), vec![42.0]);
+    }
+
+    #[test]
+    fn num_input_box_keeps_unit_fixed_unless_user_types_explicit_unit_and_evaluates_math() {
+        thread_local! {
+            static COMMITS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+        }
+        COMMITS.with(|c| c.borrow_mut().clear());
+
+        #[component]
+        fn DegField(_props: FieldsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            num_input_box(Some(1200.0), "deg", None, false, None, false, |n| {
+                COMMITS.with(|c| c.borrow_mut().push(n));
+            })
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(600.), px(300.)));
+        core.mount_root(&Root::new::<DegField>(FieldsProps::default));
+        let mounted = core.commit().unwrap();
+        assert!(mounted.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "1200"
+        )));
+        assert!(mounted.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "deg"
+        )));
+        let mut cur_id = mounted
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::Input,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+
+        let submit = |core: &mut Core<ApproxTextEngine>, id: &mut nsh_core::NodeId, s: &str| {
+            core.component_event(
+                *id,
+                EventKind::ChangeText,
+                &EventPayload::Text {
+                    text: s.to_owned(),
+                    count: 1,
+                },
+            );
+            core.commit();
+            core.component_event(
+                *id,
+                EventKind::SubmitEditing,
+                &EventPayload::Text {
+                    text: s.to_owned(),
+                    count: 1,
+                },
+            );
+            let batch = core.commit().expect("submit remount");
+            *id = batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::Create {
+                        id,
+                        kind: ViewKind::Input,
+                        ..
+                    } => Some(*id),
+                    _ => None,
+                })
+                .unwrap();
+            batch
+        };
+
+        let b1 = submit(&mut core, &mut cur_id, "259-10");
+        assert!(b1.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "249"
+        )));
+        assert!(!b1.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "kdeg"
+        )));
+
+        let b2 = submit(&mut core, &mut cur_id, "360*3");
+        assert!(b2.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "1080"
+        )));
+        assert!(!b2.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "kdeg"
+        )));
+
+        let b3 = submit(&mut core, &mut cur_id, "1.5 kdeg");
+        assert!(b3.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "1.5"
+        )));
+        assert!(b3.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "kdeg"
+        )));
+
+        let b4 = submit(&mut core, &mut cur_id, "2 + 0.5");
+        assert!(b4.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "2.5"
+        )));
+
+        let b5 = submit(&mut core, &mut cur_id, "720 deg");
+        assert!(b5.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "720"
+        )));
+        assert!(b5.items.iter().any(|item| matches!(
+            item,
+            MountItem::Text { text, .. } if text.text == "deg"
+        )));
+
+        let b6 = submit(&mut core, &mut cur_id, "524,288");
+        assert!(b6.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "524288"
+        )));
+
+        let b7 = submit(&mut core, &mut cur_id, "1\u{ff0c}000 + 2,500.5");
+        assert!(b7.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "3500.5"
+        )));
+
+        let b8 = submit(&mut core, &mut cur_id, "1,000,");
+        assert!(b8.items.iter().any(|item| matches!(
+            item,
+            MountItem::InputValue { text, .. } if text == "3500.5"
+        )));
+
+        assert_eq!(
+            COMMITS.with(|c| c.borrow().clone()),
+            vec![249.0, 1080.0, 1500.0, 2500.0, 720.0, 524_288.0, 3500.5]
+        );
+    }
+
+    #[test]
+    fn invalid_num_input_emits_warning_toast_and_clears_when_corrected() {
+        thread_local! {
+            static NOTIFS: RefCell<Vec<crate::ui::state::ToastItem>> = const { RefCell::new(Vec::new()) };
+            static VISIBLE: RefCell<Vec<(u64, nsh_base::ToastTransitionStatus)>> = const { RefCell::new(Vec::new()) };
+            static COMMITS: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+        }
+        NOTIFS.with(|s| s.borrow_mut().clear());
+        VISIBLE.with(|s| s.borrow_mut().clear());
+        COMMITS.with(|c| c.borrow_mut().clear());
+
+        #[component]
+        fn GuardedDegField(_props: FieldsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let ctx = crate::ui::state::StudioCtx::new_headless(json!({}), false);
+            let notifs = ctx.notifications;
+            let visible = ctx.visible_toasts;
+            effect(move || NOTIFS.with(|s| *s.borrow_mut() = notifs.get()));
+            effect(move || VISIBLE.with(|s| *s.borrow_mut() = visible.get()));
+            num_input_box(
+                Some(10.0),
+                "deg",
+                Some(0.0),
+                true,
+                Some(2000.0),
+                false,
+                |n| {
+                    COMMITS.with(|c| c.borrow_mut().push(n));
+                },
+            )
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(600.), px(300.)));
+        core.mount_root(&Root::new::<GuardedDegField>(FieldsProps::default));
+        let mounted = core.commit().unwrap();
+        let mut cur_id = mounted
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::Input,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .unwrap();
+
+        let submit = |core: &mut Core<ApproxTextEngine>, id: &mut nsh_core::NodeId, s: &str| {
+            core.component_event(
+                *id,
+                EventKind::ChangeText,
+                &EventPayload::Text {
+                    text: s.to_owned(),
+                    count: 1,
+                },
+            );
+            core.commit();
+            core.component_event(
+                *id,
+                EventKind::SubmitEditing,
+                &EventPayload::Text {
+                    text: s.to_owned(),
+                    count: 1,
+                },
+            );
+            let batch = core.commit().expect("submit remount");
+            *id = batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::Create {
+                        id,
+                        kind: ViewKind::Input,
+                        ..
+                    } => Some(*id),
+                    _ => None,
+                })
+                .unwrap();
+        };
+
+        submit(&mut core, &mut cur_id, "1,000,");
+        let items = NOTIFS.with(|s| s.borrow().clone());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].tone, "warning");
+        assert_eq!(items[0].title, "输入格式无效");
+        assert!(
+            items[0].detail.contains("分隔符位置有误"),
+            "{}",
+            items[0].detail
+        );
+        assert_eq!(VISIBLE.with(|s| s.borrow().len()), 1);
+
+        submit(&mut core, &mut cur_id, "100 Hz");
+        let items = NOTIFS.with(|s| s.borrow().clone());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "单位不匹配");
+        assert!(items[0].detail.contains("deg"), "{}", items[0].detail);
+        assert_eq!(VISIBLE.with(|s| s.borrow().len()), 1);
+
+        submit(&mut core, &mut cur_id, "0");
+        let items = NOTIFS.with(|s| s.borrow().clone());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "输入值超出范围");
+        assert!(
+            items[0].detail.contains("数值须大于 0 deg"),
+            "{}",
+            items[0].detail
+        );
+
+        submit(&mut core, &mut cur_id, "1,200");
+        assert_eq!(COMMITS.with(|c| c.borrow().clone()), vec![1200.0]);
+        assert!(
+            VISIBLE
+                .with(|s| s.borrow().clone())
+                .iter()
+                .all(|(_, st)| *st == nsh_base::ToastTransitionStatus::Ending)
+        );
     }
 }

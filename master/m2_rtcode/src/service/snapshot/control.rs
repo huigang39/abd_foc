@@ -108,8 +108,8 @@ pub(super) fn calibration_features(config: &Value) -> Value {
     if procs.contains(&"friction") {
         feats.push(json!("friction"));
     }
-    if procs.contains(&"torque_ripple") {
-        feats.push(json!("torque_ripple"));
+    if procs.contains(&"harmonic_reducer_torque_ripple") {
+        feats.push(json!("harmonic_reducer_torque_ripple"));
     }
     Value::Array(feats)
 }

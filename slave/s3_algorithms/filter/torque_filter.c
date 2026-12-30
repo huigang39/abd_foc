@@ -2,11 +2,10 @@
 #include "angle_math.h"
 #include <math.h>
 #include <string.h>
-#define TAU 6.28318530717958647692f
 
 static float notch(TorqueNotchState *state, float input, float omega, float q) {
-    static const float min_omega = 0.001f * TAU;
-    static const float max_omega = 0.45f * TAU;
+    static const float min_omega = 0.001f * MATH_TAU;
+    static const float max_omega = 0.45f * MATH_TAU;
     if (!state->ready || omega < min_omega || omega >= max_omega || !isfinite(q) || q <= 0.0f) {
         *state =
             (TorqueNotchState){.x1 = input, .x2 = input, .y1 = input, .y2 = input, .ready = true};
@@ -39,7 +38,7 @@ bool torque_filter_step(const TorqueFilterConfig *config,
         state->low_pass = value;
         state->ready = true;
     } else {
-        const float k = TAU * config->cutoff_hz * dt;
+        const float k = MATH_TAU * config->cutoff_hz * dt;
         state->low_pass += k / (1.0f + k) * (value - state->low_pass);
     }
     value = state->low_pass;

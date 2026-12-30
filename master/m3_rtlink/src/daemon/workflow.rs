@@ -31,6 +31,7 @@ impl RtlinkDaemonState {
         }
         let use_seqlock =
             self.has_seqlock_mailbox() || self.has_canfd_pdo() || self.has_ethercat_pdo();
+        let has_cyclic = self.has_cyclic_pdo_session();
         let mut hold_pulse: Option<u8> = None;
         let mut cmd_pulses: Vec<u8> = Vec::new();
 
@@ -61,6 +62,9 @@ impl RtlinkDaemonState {
                     }
                     continue;
                 }
+                if has_cyclic {
+                    continue;
+                }
                 if self.connected
                     && let Some(entry) = self
                         .profile
@@ -77,7 +81,7 @@ impl RtlinkDaemonState {
             } else if let Some(sdo_k) = bk.strip_prefix("sdo.") {
                 self.sdo_values.insert(sdo_k.to_owned(), bv.clone());
                 if self.connected
-                    && !use_seqlock
+                    && !has_cyclic
                     && let Some(entry) = self.profile.find_sdo(sdo_k).cloned()
                     && let Some(val_f64) = as_f64(bv)
                     && let Ok(mut io) = self.try_open_hardware_io(&[&entry])
@@ -91,6 +95,7 @@ impl RtlinkDaemonState {
 
         if wrote_controlword && self.desired_controlword() != 15 {
             self.pp_setpoint.clear_pending();
+            self.manual_ramp.stop();
         } else if wrote_mode {
             self.pp_setpoint.clear_pending();
             if self.motion_mode() == 1 && wrote_target && self.desired_controlword() == 15 {
@@ -137,10 +142,9 @@ impl RtlinkDaemonState {
 
     fn friction_temperature_refusal(&self, command: u8) -> Option<String> {
         let target = match command {
-            0x90 | 0x91 => 20,
-            0x92 => 40,
-            0x93 => 60,
-            0x94 => 80,
+            0x90 | 0x91 => 30,
+            0x92 => 50,
+            0x93 => 70,
             _ => return None,
         };
         let flags = *self.txpdo_values.get("valid_flags")? as u8;
@@ -155,7 +159,12 @@ impl RtlinkDaemonState {
     }
 
     pub fn poll_workflows(&mut self) {
-        if self.tchl_active.is_some() || self.huayan_active.is_some() || self.yt_active.is_some() {
+        if self.tchl_active.is_some()
+            || self.huayan_active.is_some()
+            || self.yt_active.is_some()
+            || self.fsa_active.is_some()
+            || self.canopen_active.is_some()
+        {
             return;
         }
         let mut newly_pending: Vec<Value> = Vec::new();
@@ -210,7 +219,7 @@ impl RtlinkDaemonState {
                 let reason = if feedback_seen || active {
                     "校准超时"
                 } else if wf_id == "electrical_zero" {
-                    "等待设备响应超时, 未检测到通电对齐"
+                    "等待设备响应超时, 未检测到强拖对齐"
                 } else {
                     "等待硬件响应超时"
                 };

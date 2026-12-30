@@ -41,7 +41,7 @@ pub trait SampleSink: Send + Sync + 'static {
         channels: Option<&[SampleChannelMeta]>,
         row_stride: usize,
         flat_rows: &[f64],
-    );
+    ) -> Result<(), String>;
 
     fn dispatch_action(&self, action: &str, params: serde_json::Value);
 }
@@ -1572,7 +1572,7 @@ fn dispatch_binary_sample_frame(raw: &[u8], sink: &dyn SampleSink) -> Result<(),
             parsed_meta.as_deref(),
             row_stride,
             rows,
-        );
+        )?;
     } else {
         let mut aligned = Vec::with_capacity(count);
         for chunk in data_bytes.chunks_exact(8) {
@@ -1584,7 +1584,7 @@ fn dispatch_binary_sample_frame(raw: &[u8], sink: &dyn SampleSink) -> Result<(),
             parsed_meta.as_deref(),
             row_stride,
             &aligned,
-        );
+        )?;
     }
     Ok(())
 }
@@ -2176,7 +2176,7 @@ mod tests {
                 channels: Option<&[SampleChannelMeta]>,
                 row_stride: usize,
                 flat_rows: &[f64],
-            ) {
+            ) -> Result<(), String> {
                 self.batches.lock().unwrap().push((
                     channel_version,
                     seq,
@@ -2184,6 +2184,7 @@ mod tests {
                     row_stride,
                     flat_rows.to_vec(),
                 ));
+                Ok(())
             }
             fn dispatch_action(&self, _action: &str, _params: serde_json::Value) {}
         }

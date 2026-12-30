@@ -439,3 +439,251 @@ pub fn paint_multi_waveform_preview_canvas(
     }
     p
 }
+
+#[derive(Clone, Debug)]
+pub struct TrajectoryPreviewCurve {
+    pub label: String,
+    pub points: Vec<[f64; 2]>,
+    pub step: bool,
+    pub rgb: [u8; 3],
+}
+
+pub fn paint_trajectory_preview_canvas(
+    width: f32,
+    height: f32,
+    loaded: bool,
+    duration_s: f64,
+    playhead_s: Option<f64>,
+    curves: &[TrajectoryPreviewCurve],
+    is_dark: bool,
+) -> Painter {
+    let w = width.max(120.0);
+    let h = height.max(72.0);
+    let surface = if is_dark {
+        [31, 34, 40]
+    } else {
+        [255, 255, 255]
+    };
+    let bg = if is_dark {
+        [22, 25, 31]
+    } else {
+        [246, 246, 249]
+    };
+    let border = if is_dark {
+        [49, 52, 58]
+    } else {
+        [228, 228, 231]
+    };
+    let muted = if is_dark {
+        [154, 158, 165]
+    } else {
+        [95, 99, 106]
+    };
+    let cursor_rgb = if is_dark {
+        [244, 246, 250]
+    } else {
+        [45, 52, 66]
+    };
+
+    let active: Vec<&TrajectoryPreviewCurve> =
+        curves.iter().filter(|c| !c.points.is_empty()).collect();
+    if !loaded || active.is_empty() {
+        let hint = if !loaded {
+            "尚未导入轨迹文件"
+        } else {
+            "请选择通道数据列"
+        };
+        return Painter::new()
+            .fill_style(rgb_c(bg[0], bg[1], bg[2]))
+            .begin_path()
+            .rect(rect_bounds(0.0, 0.0, w, h))
+            .fill()
+            .font(&pal::canvas_font_ui(400, 11.0))
+            .fill_style(rgb_c(muted[0], muted[1], muted[2]))
+            .text_align(CanvasTextAlign::Center)
+            .text_baseline(CanvasTextBaseline::Middle)
+            .fill_text(hint, w * 0.5, h * 0.5);
+    }
+
+    let pad_l = 42.0_f32;
+    let pad_r = 10.0_f32;
+    let pad_t = if active.len() > 1 { 20.0_f32 } else { 8.0_f32 };
+    let pad_b = 18.0_f32;
+    let pw = (w - pad_l - pad_r).max(40.0);
+    let ph = (h - pad_t - pad_b).max(28.0);
+
+    let mut p = Painter::new()
+        .fill_style(rgb_c(surface[0], surface[1], surface[2]))
+        .begin_path()
+        .rect(rect_bounds(0.0, 0.0, w, h))
+        .fill()
+        .fill_style(rgb_c(bg[0], bg[1], bg[2]))
+        .begin_path()
+        .round_rect(rect_bounds(pad_l, pad_t, pw, ph), px(4.5))
+        .fill()
+        .stroke_style(rgb_c(border[0], border[1], border[2]))
+        .line_width(1.0)
+        .begin_path()
+        .round_rect(rect_bounds(pad_l, pad_t, pw, ph), px(4.5))
+        .stroke();
+
+    let dur = duration_s.max(
+        active
+            .iter()
+            .filter_map(|c| c.points.last().map(|pt| pt[0]))
+            .fold(0.0_f64, f64::max),
+    );
+    let eff_dur = dur.max(1e-6);
+
+    let mut y_lo = f64::INFINITY;
+    let mut y_hi = f64::NEG_INFINITY;
+    for c in &active {
+        for &[_, y] in &c.points {
+            if y.is_finite() {
+                y_lo = y_lo.min(y);
+                y_hi = y_hi.max(y);
+            }
+        }
+    }
+    if !y_lo.is_finite() || !y_hi.is_finite() || (y_hi - y_lo).abs() < 1e-6 {
+        let mid = if y_lo.is_finite() { y_lo } else { 0.0 };
+        y_lo = mid - 1.0;
+        y_hi = mid + 1.0;
+    } else {
+        let pad = (y_hi - y_lo) * 0.14;
+        y_lo -= pad;
+        y_hi += pad;
+    }
+    let y_span = (y_hi - y_lo).max(1e-6);
+
+    p = p
+        .font(&pal::canvas_font_ui(400, 10.0))
+        .fill_style(rgb_c(muted[0], muted[1], muted[2]));
+    for i in 0..=2 {
+        let frac = i as f32 / 2.0;
+        let gy = pad_t + ph - frac * ph;
+        if i == 1 {
+            p = p
+                .stroke_style(rgba_c(border[0], border[1], border[2], 0.8))
+                .line_width(0.8)
+                .line_dash(&[px(3.0), px(3.0)])
+                .begin_path()
+                .move_to(pad_l, gy)
+                .line_to(pad_l + pw, gy)
+                .stroke()
+                .line_dash(&[]);
+        }
+        let v = y_lo + f64::from(frac) * y_span;
+        p = p
+            .text_align(CanvasTextAlign::Right)
+            .text_baseline(CanvasTextBaseline::Middle)
+            .fill_text(&format_eng_num(v, y_span), pad_l - 5.0, gy);
+    }
+    p = p
+        .text_baseline(CanvasTextBaseline::Top)
+        .text_align(CanvasTextAlign::Left)
+        .fill_text("0 s", pad_l, pad_t + ph + 3.0)
+        .text_align(CanvasTextAlign::Right)
+        .fill_text(
+            &format!("{} s", format_eng_num(dur, dur.max(0.01))),
+            pad_l + pw,
+            pad_t + ph + 3.0,
+        );
+
+    if active.len() > 1 {
+        let mut lx = pad_l;
+        for c in &active {
+            p = p
+                .fill_style(rgb_c(c.rgb[0], c.rgb[1], c.rgb[2]))
+                .begin_path()
+                .arc(lx + 4.0, 10.0, 3.0, 0.0, std::f32::consts::TAU)
+                .fill()
+                .font(&pal::canvas_font_ui(500, 9.5))
+                .text_align(CanvasTextAlign::Left)
+                .text_baseline(CanvasTextBaseline::Middle)
+                .fill_text(&c.label, lx + 10.0, 10.0);
+            lx += 14.0 + (c.label.chars().count() as f32) * 10.5;
+        }
+    }
+
+    for c in &active {
+        let mut coords: Vec<(f32, f32)> = Vec::with_capacity(c.points.len());
+        for &[t, y] in &c.points {
+            if !t.is_finite() || !y.is_finite() {
+                continue;
+            }
+            let x_frac = if dur <= 1e-9 {
+                0.5
+            } else {
+                (t / eff_dur).clamp(0.0, 1.0) as f32
+            };
+            let sx = pad_l + x_frac * pw;
+            let sy = pad_t + ph - (((y - y_lo) / y_span).clamp(0.0, 1.0) as f32) * ph;
+            coords.push((sx, sy));
+        }
+        if coords.is_empty() {
+            continue;
+        }
+
+        let trace_path = |mut painter: Painter| -> Painter {
+            if coords.len() == 1 {
+                let (_, sy) = coords[0];
+                painter = painter.move_to(pad_l, sy).line_to(pad_l + pw, sy);
+                return painter;
+            }
+            for (idx, &(sx, sy)) in coords.iter().enumerate() {
+                if idx == 0 {
+                    painter = painter.move_to(sx, sy);
+                } else if c.step {
+                    let (_, prev_y) = coords[idx - 1];
+                    painter = painter.line_to(sx, prev_y).line_to(sx, sy);
+                } else {
+                    painter = painter.line_to(sx, sy);
+                }
+            }
+            painter
+        };
+
+        p = trace_path(
+            p.stroke_style(rgba_c(
+                c.rgb[0],
+                c.rgb[1],
+                c.rgb[2],
+                if is_dark { 0.18 } else { 0.11 },
+            ))
+            .line_width(3.4)
+            .line_cap(LineCap::Round)
+            .line_join(LineJoin::Round)
+            .begin_path(),
+        )
+        .stroke();
+
+        p = trace_path(
+            p.stroke_style(rgb_c(c.rgb[0], c.rgb[1], c.rgb[2]))
+                .line_width(1.65)
+                .line_cap(LineCap::Round)
+                .line_join(LineJoin::Round)
+                .begin_path(),
+        )
+        .stroke();
+    }
+
+    if let Some(cur_t) = playhead_s.filter(|v| v.is_finite() && dur > 1e-9) {
+        let x_frac = (cur_t / eff_dur).clamp(0.0, 1.0) as f32;
+        let cx = pad_l + x_frac * pw;
+        p = p
+            .stroke_style(rgba_c(cursor_rgb[0], cursor_rgb[1], cursor_rgb[2], 0.72))
+            .line_width(1.1)
+            .line_dash(&[px(2.5), px(2.0)])
+            .begin_path()
+            .move_to(cx, pad_t + 1.0)
+            .line_to(cx, pad_t + ph - 1.0)
+            .stroke()
+            .line_dash(&[])
+            .fill_style(rgb_c(cursor_rgb[0], cursor_rgb[1], cursor_rgb[2]))
+            .begin_path()
+            .arc(cx, pad_t + 3.0, 2.2, 0.0, std::f32::consts::TAU)
+            .fill();
+    }
+    p
+}

@@ -54,7 +54,7 @@ fn render_single_multi_chip_reactive(
 
         button()
             .selected(move || is_active.get())
-            .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out active:scale-[0.97]")
+            .app_class(crate::ui::theme::BTN_HOVER_CLASS)
             .flex()
             .flex_row()
             .items_center()
@@ -84,6 +84,13 @@ fn render_single_multi_chip_reactive(
                         pal::primary_hover()
                     } else {
                         pal::HOVER_SURFACE
+                    }
+                })
+                .border_color(move || {
+                    if is_active.get() {
+                        pal::primary()
+                    } else {
+                        pal::brand_border()
                     }
                 })
             })

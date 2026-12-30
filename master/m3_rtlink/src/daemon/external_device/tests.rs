@@ -202,7 +202,7 @@ fn daemon_serial_mode_previews_and_runs_external_device_sdo_and_actions() {
     assert_eq!(full["statusSummary"]["state"], "streaming");
     assert_eq!(full["devicePanel"]["connected"], true);
 
-    let shared = Arc::new(Mutex::new(state));
+    let shared = Arc::new(crate::daemon::StateMutex::new(state));
     let updated = sdo::dispatch(
         &shared,
         "sdo.write",
@@ -443,7 +443,7 @@ fn external_sensor_enforces_capabilities_and_exposes_adapter_exchange_and_pdo_re
     let ota_err = execute_state_action(&mut state, "update.transfer", &json!({}));
     assert!(ota_err.is_err());
 
-    let shared = Arc::new(Mutex::new(state));
+    let shared = Arc::new(crate::daemon::StateMutex::new(state));
     let save_err = sdo::dispatch(&shared, "sdo.save", &json!({}));
     assert!(save_err.is_err());
 }

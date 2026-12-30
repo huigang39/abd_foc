@@ -86,7 +86,7 @@ def run(bin_dir, project, work):
             assert not state["linkConnected"]
             data = command("invoke", "rtscope", "scope.read", '{"view":"samples","maxRows":1}')["result"]
             live = {tab["id"]: tab for tab in data["presetTabs"] if tab["id"].startswith("live-")}
-            for key in ("electrical_zero", "encoder_joint", "friction_id", "torque_ripple", "load_torque_zero"):
+            for key in ("electrical_zero", "encoder_joint", "friction_id", "harmonic_reducer_torque_ripple", "load_torque_zero"):
                 assert live["live-" + key]["title"].endswith(" · 实时观测"), key
             friction = live["live-friction_id"]
             assert friction["title"] == "摩擦与齿槽辨识 · 实时观测"

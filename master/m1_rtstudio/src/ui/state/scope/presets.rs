@@ -9,8 +9,8 @@ pub(crate) struct ScopeFreeView {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum ScopeViewMode {
-    #[default]
     Follow,
+    #[default]
     All,
     Free(ScopeFreeView),
 }
@@ -244,6 +244,8 @@ mod tests {
             ]
         })));
         let main = buf.scope_defaults(None).unwrap();
+        assert_eq!(ScopeViewMode::default(), ScopeViewMode::All);
+        assert_eq!(main.time_view.mode, ScopeViewMode::All);
         assert_eq!(main.channels, ["temperature"]);
         assert_eq!(main.window, Some(3.5));
         assert_eq!(main.scale_mode.as_deref(), Some("single"));

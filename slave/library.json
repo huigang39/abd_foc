@@ -1181,18 +1181,18 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/calibration/torque_ripple/torque_ripple_calibration.c",
+      "path": "s3_algorithms/calibration/harmonic_reducer_torque_ripple/harmonic_reducer_torque_ripple_calibration.c",
       "moduleId": "algo-calibration",
       "layer": "algorithm",
-      "feature": "torque-ripple-calibration"
+      "feature": "harmonic-reducer-torque-ripple-calibration"
     },
     {
-      "path": "s3_algorithms/calibration/torque_ripple/torque_ripple_identification.c",
+      "path": "s3_algorithms/calibration/harmonic_reducer_torque_ripple/harmonic_reducer_torque_ripple_identification.c",
       "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/calibration/torque_ripple/torque_ripple_identification.h",
+      "path": "s3_algorithms/calibration/harmonic_reducer_torque_ripple/harmonic_reducer_torque_ripple_identification.h",
       "moduleId": "algo-calibration",
       "layer": "algorithm"
     },
@@ -1219,6 +1219,11 @@
     },
     {
       "path": "s3_algorithms/common/angle_math.h",
+      "moduleId": "common",
+      "layer": "algorithm"
+    },
+    {
+      "path": "s3_algorithms/common/math_constants.h",
       "moduleId": "common",
       "layer": "algorithm"
     },
@@ -1296,17 +1301,17 @@
       "executionModule": "algo-calibration"
     },
     {
-      "path": "s3_algorithms/compensator/torque_harmonic/torque_harmonic.c",
+      "path": "s3_algorithms/compensator/harmonic_reducer_torque_harmonic/harmonic_reducer_torque_harmonic.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/compensator/torque_harmonic/torque_harmonic.h",
+      "path": "s3_algorithms/compensator/harmonic_reducer_torque_harmonic/harmonic_reducer_torque_harmonic.h",
       "moduleId": "algo-compensator",
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/compensator/torque_harmonic/torque_harmonic_config.c",
+      "path": "s3_algorithms/compensator/harmonic_reducer_torque_harmonic/harmonic_reducer_torque_harmonic_config.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
       "executionModules": [
@@ -1314,15 +1319,36 @@
       ]
     },
     {
-      "path": "s3_algorithms/compensator/torque_harmonic/torque_harmonic_fit.c",
+      "path": "s3_algorithms/compensator/harmonic_reducer_torque_harmonic/harmonic_reducer_torque_harmonic_fit.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
       "executionModule": "algo-calibration"
     },
     {
-      "path": "s3_algorithms/compensator/torque_harmonic/torque_harmonic_fit.h",
+      "path": "s3_algorithms/compensator/harmonic_reducer_torque_harmonic/harmonic_reducer_torque_harmonic_fit.h",
       "moduleId": "algo-compensator",
       "layer": "algorithm"
+    },
+    {
+      "path": "s3_algorithms/compensator/torque_thermal_gradient/torque_thermal_gradient.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
+    },
+    {
+      "path": "s3_algorithms/compensator/torque_thermal_gradient/torque_thermal_gradient.h",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm"
+    },
+    {
+      "path": "s3_algorithms/compensator/torque_thermal_gradient/torque_thermal_gradient_config.c",
+      "moduleId": "algo-compensator",
+      "layer": "algorithm",
+      "executionModules": [
+        "app-scheduler"
+      ]
     },
     {
       "path": "s3_algorithms/compensator/vibration_damping/vibration_damping.c",

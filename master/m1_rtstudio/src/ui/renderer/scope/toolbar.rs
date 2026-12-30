@@ -20,7 +20,11 @@ pub(super) struct ScopeToolbar {
     pub next_cursor_b: Signal<bool>,
     pub show_channels: Signal<bool>,
     pub frozen_samples: Memo<Option<Rc<ScopeSampleBuffer>>>,
-    pub time_plot_memo: Memo<(Rc<ScopePlot>, Option<Value>, std::ops::Range<usize>)>,
+    pub time_plot_memo: Memo<(
+        crate::ui::canvas_plot::SharedScopePlot,
+        Option<Value>,
+        std::ops::Range<usize>,
+    )>,
     pub time_chart_size: Signal<(f64, f64)>,
 }
 
@@ -28,9 +32,11 @@ impl ScopeToolbar {
     pub(super) fn render(
         self,
         ctx: &StudioCtx,
+        panel_id: &str,
         source_buf: &Rc<RefCell<ScopeSampleBuffer>>,
         history: Option<Rc<crate::ui::state::HistoryScopeData>>,
         pane_controls: AnyElement,
+        group_channels: Option<&ScopeGroupChannels>,
     ) -> AnyElement {
         let Self {
             is_history,
@@ -97,6 +103,7 @@ impl ScopeToolbar {
         let c_cur_toast = ctx.clone();
         let labels = ctx.scope_value_labels;
         let position_ctx = ctx.clone();
+        let panel_key = panel_id.to_owned();
         let position_view = ctx.position_view;
         let display_units = ctx.display_units;
         let display = ctx.clone();
@@ -748,13 +755,21 @@ impl ScopeToolbar {
                     })
                     .child(pane_controls),
             )
-            .child(dynamic(move || {
-                if show_channels.get() {
-                    channels::channel_strip(&position_ctx, controls)
-                } else {
-                    view().into_element()
-                }
-            }))
+            .child({
+                let gc_owned = group_channels.cloned();
+                dynamic(move || {
+                    if show_channels.get() {
+                        channels::channel_strip(
+                            &position_ctx,
+                            &panel_key,
+                            controls,
+                            gc_owned.as_ref(),
+                        )
+                    } else {
+                        view().into_element()
+                    }
+                })
+            })
             .into_element()
     }
 }

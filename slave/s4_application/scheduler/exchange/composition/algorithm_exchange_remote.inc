@@ -100,19 +100,27 @@ bool algorithm_friction_step(
     return true;
 }
 
-bool algorithm_harmonic_correction(
-    const TorqueHarmonicConfig *config, float phase, float velocity, float output_phase,
-    float output_velocity, float dt, float *output) {
+bool algorithm_harmonic_reducer_torque_harmonic_correction(
+    const HarmonicReducerTorqueHarmonicConfig *config,
+    float phase,
+    float velocity,
+    float output_phase,
+    float output_velocity,
+    float dt,
+    float *output) {
     if (!output)
         return false;
     *output = 0;
     if (!config)
         return false;
-    const TorqueHarmonicRequest request = {
-        .config = *config, .phase = phase, .velocity = velocity, .output_phase = output_phase,
-        .output_velocity = output_velocity, .dt = dt};
+    const HarmonicReducerTorqueHarmonicRequest request = {.config = *config,
+                                                          .phase = phase,
+                                                          .velocity = velocity,
+                                                          .output_phase = output_phase,
+                                                          .output_velocity = output_velocity,
+                                                          .dt = dt};
     return core_call_invoke(&algorithm_client,
-                            TORQUE_PROCESS_HARMONIC,
+                            TORQUE_PROCESS_HARMONIC_REDUCER_TORQUE_HARMONIC,
                             &request,
                             sizeof(request),
                             output,

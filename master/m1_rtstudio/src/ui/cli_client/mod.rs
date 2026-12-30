@@ -78,6 +78,62 @@ fn shm_owned_by_other_live_process(path: &Path) -> bool {
         .is_ok_and(|c| c.is_alive() && c.server_pid() != std::process::id())
 }
 
+struct CompanionScopeShmSink {
+    scope: Arc<rtscope::daemon::ScopeEngine>,
+    link: rtlink::daemon::LinkEngine,
+}
+
+impl CompanionScopeShmSink {
+    fn reject_external_write_if_busy(&self) -> Result<(), String> {
+        if self.link.has_active_stream() {
+            Err("工作台当前已连接设备, 拒绝外部进程覆盖实时示波器采样流".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn execute_external_action(&self, action: &str, params: &Value) -> Result<Value, String> {
+        if action == "scope.ingest" {
+            self.reject_external_write_if_busy()?;
+        } else if action == "scope.configure" && self.link.has_active_stream() {
+            let sub_action = params["action"].as_str().unwrap_or("");
+            let is_external_rtlink_reset = (sub_action == "clear" && params["quiet"] == true)
+                || sub_action == "open_model"
+                || (params["background"] != true
+                    && (params.get("path").is_some() || params.get("profile").is_some()));
+            if is_external_rtlink_reset {
+                return Err("工作台当前已连接设备, 拒绝外部进程重置实时示波器配置".into());
+            }
+        }
+        self.scope.execute(action, params)
+    }
+}
+
+impl rt_shared::shm::SampleSink for CompanionScopeShmSink {
+    fn ingest_rows(
+        &self,
+        channel_version: u64,
+        seq: u64,
+        channels: Option<&[rt_shared::contracts::SampleChannelMeta]>,
+        row_stride: usize,
+        flat_rows: &[f64],
+    ) -> Result<(), String> {
+        self.reject_external_write_if_busy()?;
+        rt_shared::shm::SampleSink::ingest_rows(
+            self.scope.as_ref(),
+            channel_version,
+            seq,
+            channels,
+            row_stride,
+            flat_rows,
+        )
+    }
+
+    fn dispatch_action(&self, action: &str, params: Value) {
+        let _ = self.execute_external_action(action, &params);
+    }
+}
+
 impl HostedEngines {
     fn start(
         initial_project: Option<&Path>,
@@ -86,11 +142,12 @@ impl HostedEngines {
     ) -> Result<Self, String> {
         let root = rtcode::commands::resolve_root(&[])?;
         let code = rtcode::service::RtcodeEngine::new_studio(root, initial_project)?;
-        let scope = Arc::new(rtscope::daemon::ScopeEngine::new(300_000, 10.0));
+        let scope = Arc::new(rtscope::daemon::ScopeEngine::new(16_777_216, 10.0));
         let sink: Arc<dyn rt_shared::shm::SampleSink> = Arc::clone(&scope) as _;
         let link = rtlink::daemon::LinkEngine::start(
             rtlink::daemon::LinkEngineOptions {
                 profile_path: initial_profile.map(Path::to_path_buf),
+                ephemeral_prefs: !expose_companion_shm,
                 ..Default::default()
             },
             Some(sink),
@@ -104,14 +161,19 @@ impl HostedEngines {
                 && let Ok(server) = rt_shared::shm::ShmCommandServer::create(&scope_shm)
             {
                 let stop = Arc::clone(&shm_stop);
-                let scope_ref = Arc::clone(&scope);
+                let guarded_scope = CompanionScopeShmSink {
+                    scope: Arc::clone(&scope),
+                    link: link.clone(),
+                };
                 if let Ok(th) = std::thread::Builder::new()
                     .name("rtstudio-scope-shm".into())
                     .spawn(move || {
                         server.serve_actions_with_samples(
                             &stop,
-                            scope_ref.as_ref(),
-                            |action, params, _| scope_ref.execute(action, params),
+                            &guarded_scope,
+                            |action, params, _| {
+                                guarded_scope.execute_external_action(action, params)
+                            },
                         );
                         server.shutdown();
                         let _ = fs::remove_file(&scope_shm);
@@ -186,6 +248,16 @@ impl CliOrchestrator {
             ui_shm_stop: Mutex::new(None),
             ui_shm_thread: Mutex::new(None),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(initial_project: Option<&Path>, initial_profile: Option<&Path>) -> Self {
+        let hosted = Arc::new(
+            HostedEngines::start(initial_project, initial_profile, false).expect("HostedEngines"),
+        );
+        let orch = Self::empty();
+        *orch.engines.write().unwrap() = Some(hosted);
+        orch
     }
 
     pub(crate) fn register_ui_shm(
@@ -326,7 +398,7 @@ impl CliOrchestrator {
         let seen_clear = (since > 0).then(|| self.last_clear_seq.load(Ordering::Acquire));
         let delta = hosted
             .scope
-            .read_samples_delta(since, seen_clear, revision, 32_768)
+            .read_samples_delta(since, seen_clear, revision, 65_536)
             .ok()?;
         self.last_clear_seq
             .store(delta.clear_seq, Ordering::Release);
@@ -371,5 +443,66 @@ mod tests {
         assert!(matches!(second_poll, FastLinkPoll::Unchanged { .. }));
 
         orch.shutdown();
+    }
+
+    #[test]
+    fn companion_scope_shm_blocks_external_hijack_while_in_process_link_is_connected() {
+        use rt_shared::contracts::SampleChannelMeta;
+        use rt_shared::shm::SampleSink;
+
+        let hosted = Arc::new(HostedEngines::start(None, None, false).unwrap());
+        let guard = CompanionScopeShmSink {
+            scope: Arc::clone(&hosted.scope),
+            link: hosted.link.clone(),
+        };
+
+        let ext_ch = [SampleChannelMeta {
+            name: "ext_v".into(),
+            unit: "V".into(),
+        }];
+        assert!(
+            guard
+                .ingest_rows(1, 1, Some(&ext_ch), 2, &[0.01, 3.3])
+                .is_ok()
+        );
+
+        hosted
+            .link
+            .execute("device.configure", &json!({"transport": "virtual"}))
+            .unwrap();
+        hosted
+            .link
+            .execute("device.connect", &json!({"deviceSn": "GUARD-SIL-01"}))
+            .unwrap();
+        assert!(hosted.link.has_active_stream());
+
+        assert!(
+            guard
+                .ingest_rows(1, 2, Some(&ext_ch), 2, &[0.02, 5.0])
+                .is_err()
+        );
+        assert!(
+            guard
+                .execute_external_action(
+                    "scope.ingest",
+                    &json!({"t": 0.02, "channels": ["ext_v"], "values": [5.0]}),
+                )
+                .is_err()
+        );
+        assert!(
+            guard
+                .execute_external_action(
+                    "scope.configure",
+                    &json!({"action": "clear", "quiet": true}),
+                )
+                .is_err()
+        );
+        assert!(
+            guard
+                .execute_external_action("scope.read", &json!({"summaryOnly": true}))
+                .is_ok()
+        );
+
+        hosted.shutdown();
     }
 }

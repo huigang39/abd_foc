@@ -190,7 +190,7 @@ impl DeviceSession {
 
     pub fn thermal_report(&self, saved: &[Value], current: &Value) -> Value {
         let mut points = Vec::new();
-        for target in [20, 40, 60, 80] {
+        for target in [30, 50, 70] {
             if let Some(point) = current["temperatures"]
                 .as_array()
                 .and_then(|v| v.iter().find(|p| p["targetC"] == target))
@@ -542,29 +542,59 @@ impl RtlinkDaemonState {
         }
     }
 
+    pub(super) fn resolve_custom_model_target(
+        &self,
+        raw_model: &str,
+    ) -> (PathBuf, String, String, bool) {
+        let trimmed = raw_model.trim();
+        let safe_folder: String = trimmed
+            .chars()
+            .map(|c| {
+                if r#"\/:*?"<>|"#.contains(c) || c.is_control() {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let folder = if safe_folder.trim().is_empty() {
+            "custom_device".to_owned()
+        } else {
+            safe_folder.trim().trim_end_matches('.').to_owned()
+        };
+        if !self.profile.name.trim().is_empty()
+            && trimmed.eq_ignore_ascii_case(self.profile.name.trim())
+        {
+            return (
+                self.project_device_root(),
+                self.project_model_key(),
+                trimmed.to_owned(),
+                true,
+            );
+        }
+        if let Some(base) = &self.profile.base_dir
+            && let Some(projects_dir) = base.parent()
+            && projects_dir.file_name().is_some_and(|n| n == "projects")
+        {
+            let sibling = projects_dir.join(&folder);
+            if sibling.is_dir() {
+                return (
+                    sibling.join("devices"),
+                    trimmed.to_owned(),
+                    trimmed.to_owned(),
+                    false,
+                );
+            }
+        }
+        (
+            self.external_devices_base().join(&folder),
+            trimmed.to_owned(),
+            trimmed.to_owned(),
+            false,
+        )
+    }
+
     pub(super) fn active_device_target(&self) -> (PathBuf, String, String, bool) {
-        if let Some(dev) = &self.external_device {
-            let desc = dev.descriptor();
-            return (
-                self.external_devices_base().join(desc.id),
-                desc.id.to_owned(),
-                desc.label.to_owned(),
-                false,
-            );
-        }
-        if self.transport == "serial" {
-            let (id, label) = external_device::descriptor(&self.serial_settings.device_id).map_or(
-                (self.serial_settings.device_id.as_str(), "串口设备"),
-                |d| (d.id, d.label),
-            );
-            let folder = if id.trim().is_empty() { "serial" } else { id };
-            return (
-                self.external_devices_base().join(folder),
-                folder.to_owned(),
-                label.to_owned(),
-                false,
-            );
-        }
         if let Some(tchl) = &self.tchl_active {
             return (
                 self.external_devices_base().join("TCHL"),
@@ -589,7 +619,99 @@ impl RtlinkDaemonState {
                 false,
             );
         }
-        if self.transport == "ethercat" {
+        if let Some(fsa) = &self.fsa_active {
+            let dir = if fsa.protocol == crate::transport::ethernet::EthernetProtocol::FsaV3 {
+                "FSA_v3"
+            } else {
+                "FSA_v2"
+            };
+            if let Some(hw_model) = fsa.device.effective_model() {
+                return (
+                    self.external_devices_base().join(dir),
+                    hw_model.to_owned(),
+                    hw_model.to_owned(),
+                    false,
+                );
+            }
+            if let Some(custom) = self
+                .active_device_model_override
+                .as_deref()
+                .and_then(crate::transport::ethernet::clean_device_model)
+            {
+                return (
+                    self.external_devices_base().join(dir),
+                    custom.to_owned(),
+                    custom.to_owned(),
+                    false,
+                );
+            }
+            return (
+                self.external_devices_base().join(dir),
+                dir.to_owned(),
+                fsa.protocol.label().to_owned(),
+                false,
+            );
+        }
+        if let Some(co) = &self.canopen_active {
+            let hw_name = crate::transport::ethernet::clean_device_model(&co.device_name)
+                .filter(|s| !s.starts_with("CANopen 节点"));
+            if let Some(name) = hw_name {
+                return (
+                    self.external_devices_base().join("CANopen"),
+                    name.to_owned(),
+                    name.to_owned(),
+                    false,
+                );
+            }
+            if let Some(custom) = self
+                .active_device_model_override
+                .as_deref()
+                .and_then(crate::transport::ethernet::clean_device_model)
+            {
+                return (
+                    self.external_devices_base().join("CANopen"),
+                    custom.to_owned(),
+                    custom.to_owned(),
+                    false,
+                );
+            }
+            return (
+                self.external_devices_base().join("CANopen"),
+                "CANopen".to_owned(),
+                co.device_name.clone(),
+                false,
+            );
+        }
+        if let Some(custom) = self
+            .active_device_model_override
+            .as_deref()
+            .and_then(crate::transport::ethernet::clean_device_model)
+        {
+            return self.resolve_custom_model_target(custom);
+        }
+        if let Some(dev) = &self.external_device {
+            let desc = dev.descriptor();
+            return (
+                self.external_devices_base().join(desc.id),
+                desc.id.to_owned(),
+                desc.label.to_owned(),
+                false,
+            );
+        }
+        if self.transport == "serial" {
+            let (id, label) = external_device::descriptor(&self.serial_settings.device_id).map_or(
+                (self.serial_settings.device_id.as_str(), "串口设备"),
+                |d| (d.id, d.label),
+            );
+            let folder = if id.trim().is_empty() { "serial" } else { id };
+            return (
+                self.external_devices_base().join(folder),
+                folder.to_owned(),
+                label.to_owned(),
+                false,
+            );
+        }
+        if self.transport == "ethernet" && self.ethernet_protocol == "ethercat" {
             if let Some(slave) = self.selected_scanned_slave() {
                 let family = slave["deviceFamily"].as_str().unwrap_or("");
                 let vendor = slave["vendor"].as_u64();

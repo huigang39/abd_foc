@@ -57,7 +57,7 @@ pub(super) fn draw_ui(f: &mut Frame, app: &mut AppState) {
             app.ethercat_interface.as_deref().unwrap_or("-"),
             app.slave
         )
-    } else if app.transport == Some(TransportKind::Ethercat)
+    } else if app.transport == Some(TransportKind::Ethernet)
         && let Some(nic) = &app.ethercat_interface
     {
         format!("EtherCAT {} #{}", nic, app.slave)

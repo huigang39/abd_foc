@@ -1,11 +1,12 @@
 use super::{
     config::{clear_auth_session, load_config, save_auth_session},
     protocol::{
-        AuthResponse, AuthUser, BlobUploadResponse, HealthResponse, LoginRequest,
+        AuthResponse, AuthUser, BlobUploadResponse, CollabDeleteResponse, CollabPublishRequest,
+        CollabSessionEntry, CollabSessionsListResponse, HealthResponse, LoginRequest,
         MissingBlobsRequest, MissingBlobsResponse, RegisterRequest, RemoteEvent, RemoteModelDoc,
         RemoteRun, RemoteSession, RemoteSnapshot, RemoteUnit, SessionBlocksUploadResponse,
         SyncConfig, SyncPullResponse, SyncPushRequest, SyncPushResponse, SyncReport,
-        UsersListResponse,
+        UsersListResponse, normalize_collab_short_code,
     },
     rtblk::{BlockBundleEntry, BlockBundleHeader, MAGIC, read_bundle_header},
     schema::{get_state, machine_id, now_ms, open_rw, set_state},
@@ -435,7 +436,8 @@ fn push_session_block_bundles(
         .prepare(
             "SELECT id, session_uuid
              FROM sessions
-             WHERE ended_at IS NOT NULL
+             WHERE deleted_at IS NULL
+               AND ended_at IS NOT NULL
                AND blocks_total > 0
                AND blocks_local_cached = 1
                AND blocks_remote_ready = 0
@@ -1041,22 +1043,24 @@ fn apply_pulled_doc(conn: &Connection, d: &RemoteModelDoc, now: i64) -> Result<(
 }
 
 fn apply_pulled_session(conn: &Connection, s: &RemoteSession, now: i64) -> Result<(), String> {
-    conn.execute(
-        "INSERT OR IGNORE INTO units(
-            model, unit_sn, created_at, updated_at, synced_at,
-            uploaded_by_user_id, uploaded_by_username
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            &s.model,
-            &s.unit_sn,
-            &s.started_at,
-            s.updated_at,
-            now,
-            &s.uploaded_by_user_id,
-            &s.uploaded_by_username
-        ],
-    )
-    .map_err(|e| format!("补充远端会话设备编号失败: {e}"))?;
+    if s.deleted_at.is_none() {
+        conn.execute(
+            "INSERT OR IGNORE INTO units(
+                model, unit_sn, created_at, updated_at, synced_at,
+                uploaded_by_user_id, uploaded_by_username
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                &s.model,
+                &s.unit_sn,
+                &s.started_at,
+                s.updated_at,
+                now,
+                &s.uploaded_by_user_id,
+                &s.uploaded_by_username
+            ],
+        )
+        .map_err(|e| format!("补充远端会话设备编号失败: {e}"))?;
+    }
 
     let existing: Option<(i64, i64, i64)> = conn
         .query_row(
@@ -1551,4 +1555,78 @@ pub fn fetch_doc_blob(db_path: &Path, config: &SyncConfig, sha256: &str) -> Resu
     )
     .map_err(|e| format!("写入本地资料缓存失败: {e}"))?;
     Ok(true)
+}
+
+pub fn publish_collab_session(
+    config: &SyncConfig,
+    req: &CollabPublishRequest,
+) -> Result<CollabSessionEntry, String> {
+    let base = require_url(config)?;
+    let auth = require_auth(config)?;
+    let agent = build_agent(12);
+    let mut resp = agent
+        .post(&format!("{base}/api/v1/collab/sessions"))
+        .header("Authorization", &auth)
+        .send_json(req)
+        .map_err(|e| format_http_error("发布云端联调房间", e))?;
+    resp.body_mut()
+        .read_json::<CollabSessionEntry>()
+        .map_err(|e| format!("解析云端联调房间响应失败: {e}"))
+}
+
+pub fn list_collab_sessions(config: &SyncConfig) -> Result<Vec<CollabSessionEntry>, String> {
+    let base = require_url(config)?;
+    let auth = require_auth(config)?;
+    let agent = build_agent(12);
+    let mut resp = agent
+        .get(&format!("{base}/api/v1/collab/sessions"))
+        .header("Authorization", &auth)
+        .call()
+        .map_err(|e| format_http_error("获取云端在线联调列表", e))?;
+    let parsed = resp
+        .body_mut()
+        .read_json::<CollabSessionsListResponse>()
+        .map_err(|e| format!("解析云端在线联调列表失败: {e}"))?;
+    Ok(parsed.sessions)
+}
+
+pub fn resolve_collab_session(
+    config: &SyncConfig,
+    raw_code: &str,
+) -> Result<CollabSessionEntry, String> {
+    let code = normalize_collab_short_code(raw_code)
+        .ok_or_else(|| "请输入有效的 6 位数字联调短码 (如 628-419)".to_owned())?;
+    let base = require_url(config)?;
+    let auth = require_auth(config)?;
+    let agent = build_agent(12);
+    let mut resp = agent
+        .get(&format!("{base}/api/v1/collab/sessions/{code}"))
+        .header("Authorization", &auth)
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(404) => "未找到该 6 位联调短码, 或主机已结束远程共享".into(),
+            other => format_http_error("解析联调短码", other),
+        })?;
+    resp.body_mut()
+        .read_json::<CollabSessionEntry>()
+        .map_err(|e| format!("解析云端联调房间信息失败: {e}"))
+}
+
+pub fn unpublish_collab_session(config: &SyncConfig, raw_code: &str) -> Result<bool, String> {
+    let Some(code) = normalize_collab_short_code(raw_code) else {
+        return Ok(false);
+    };
+    let base = require_url(config)?;
+    let auth = require_auth(config)?;
+    let agent = build_agent(8);
+    let mut resp = agent
+        .delete(&format!("{base}/api/v1/collab/sessions/{code}"))
+        .header("Authorization", &auth)
+        .call()
+        .map_err(|e| format_http_error("下线云端联调房间", e))?;
+    let parsed = resp
+        .body_mut()
+        .read_json::<CollabDeleteResponse>()
+        .map_err(|e| format!("解析下线联调房间响应失败: {e}"))?;
+    Ok(parsed.removed)
 }

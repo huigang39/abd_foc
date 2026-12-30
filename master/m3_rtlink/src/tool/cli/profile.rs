@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 fn resolve_transport(args: &[String], profile: Option<&DeviceProfile>) -> Option<TransportKind> {
     if let Some(raw) = find_option(args, "--transport") {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "ethercat" => return Some(TransportKind::Ethercat),
-            "jlink" | "j-link" => return Some(TransportKind::Jlink),
-            "canfd" | "can-fd" => return Some(TransportKind::CanFd),
+            "ethernet" => return Some(TransportKind::Ethernet),
+            "debugger" => return Some(TransportKind::Debugger),
+            "can" => return Some(TransportKind::Can),
             "serial" | "rs485" | "uart" => return Some(TransportKind::Serial),
             _ => {}
         }
@@ -25,7 +25,7 @@ fn resolve_transport(args: &[String], profile: Option<&DeviceProfile>) -> Option
         && !iface.eq_ignore_ascii_case("swd")
         && !iface.eq_ignore_ascii_case("jtag")
     {
-        return Some(TransportKind::Ethercat);
+        return Some(TransportKind::Ethernet);
     }
     if let Some(tr) = profile.and_then(DeviceProfile::default_transport) {
         return Some(tr);
@@ -39,7 +39,7 @@ fn resolve_transport(args: &[String], profile: Option<&DeviceProfile>) -> Option
         .flatten()
         .is_some();
     if has_ecat && !has_jlink {
-        return Some(TransportKind::Ethercat);
+        return Some(TransportKind::Ethernet);
     }
     None
 }
@@ -140,7 +140,7 @@ fn resolve_conn<'a>(
 ) -> Result<ObjectConnection<'a>, String> {
     let transport = resolve_transport(args, profile);
     let requested_probe = explicit_jlink_probe(args)?;
-    let active_jlink = if transport != Some(TransportKind::Ethercat) {
+    let active_jlink = if transport != Some(TransportKind::Ethernet) {
         crate::tool::session_share::find_jlink_session(requested_probe)
             .ok()
             .flatten()
@@ -184,7 +184,7 @@ fn resolve_conn<'a>(
     });
     let explicit_nic = find_option(args, "--interface")
         .filter(|s| !s.eq_ignore_ascii_case("swd") && !s.eq_ignore_ascii_case("jtag"));
-    let active_ecat = if transport == Some(TransportKind::Ethercat) || explicit_nic.is_some() {
+    let active_ecat = if transport == Some(TransportKind::Ethernet) || explicit_nic.is_some() {
         crate::tool::session_share::find_ethercat_session_any(explicit_nic.as_deref())
             .ok()
             .flatten()
@@ -500,7 +500,7 @@ pub(crate) fn run_pdo(
         "map" | "inspect" => {
             let profile = discover_profile_with_session(rest)?;
             let conn = resolve_conn(rest, profile.as_ref())?;
-            if conn.transport == Some(TransportKind::Ethercat)
+            if conn.transport == Some(TransportKind::Ethernet)
                 && (profile.is_none() || has_flag(rest, "--bus"))
             {
                 let nic = conn.ethercat_interface.ok_or_else(|| {
@@ -528,13 +528,13 @@ pub(crate) fn run_pdo(
                     .map(|e| {
                         let jlink_b = e
                             .resolve_for_transport_with_mailbox(
-                                Some(TransportKind::Jlink),
+                                Some(TransportKind::Debugger),
                                 loaded_syms,
                                 mbox_base,
                             )
                             .ok();
                         let bus_b = e
-                            .resolve_for_transport(Some(TransportKind::Ethercat), None)
+                            .resolve_for_transport(Some(TransportKind::Ethernet), None)
                             .ok();
                         json!({
                             "id": e.key(),
@@ -542,7 +542,7 @@ pub(crate) fn run_pdo(
                             "group": e.group,
                             "type": e.data_type,
                             "unit": e.unit,
-                            "jlink": jlink_b.map(|b| binding_label(Some(&b), e)),
+                            "debugger": jlink_b.map(|b| binding_label(Some(&b), e)),
                             "bus": bus_b.map(|b| binding_label(Some(&b), e)),
                             "hz": e.hz.or(prof.pdo.default_hz),
                         })
@@ -699,7 +699,7 @@ fn run_pdo_stream(
         .into());
     }
 
-    let eff_transport = transport.unwrap_or(TransportKind::Jlink);
+    let eff_transport = transport.unwrap_or(TransportKind::Debugger);
     let explicit_jlink = rx_specs.iter().any(|r| {
         matches!(
             r,
@@ -708,7 +708,7 @@ fn run_pdo_stream(
     }) || tx_specs
         .iter()
         .any(|t| matches!(t, TxSpec::Mem { .. } | TxSpec::Rtt { .. }));
-    let auto_on_jlink = eff_transport == TransportKind::Jlink
+    let auto_on_jlink = eff_transport == TransportKind::Debugger
         && (rx_specs.iter().any(|r| matches!(r, RxSpec::Auto { .. }))
             || tx_specs.iter().any(|t| matches!(t, TxSpec::Auto { .. })));
 
@@ -765,7 +765,7 @@ fn run_pdo_stream(
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned)
         });
-    let active_ecat_opt = if eff_transport == TransportKind::Ethercat || explicit_ecat_nic.is_some()
+    let active_ecat_opt = if eff_transport == TransportKind::Ethernet || explicit_ecat_nic.is_some()
     {
         crate::tool::session_share::find_ethercat_session_any(explicit_ecat_nic.as_deref())?
     } else {
@@ -835,7 +835,7 @@ fn run_pdo_stream(
     let needs_exclusive_jlink = !force_dmr
         && (rx_specs.iter().any(|r| match r {
             RxSpec::Hss { .. } | RxSpec::Rtt { .. } | RxSpec::RttPlus { .. } => true,
-            RxSpec::Auto { raw_target, .. } if eff_transport == TransportKind::Jlink => {
+            RxSpec::Auto { raw_target, .. } if eff_transport == TransportKind::Debugger => {
                 let entry_mode = profile
                     .as_ref()
                     .and_then(|p| p.find_any(raw_target))

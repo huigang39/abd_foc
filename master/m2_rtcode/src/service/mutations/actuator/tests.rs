@@ -247,3 +247,119 @@ fn actuator_defaults_clamp_friction_velocity_to_output_limit() {
         3.14
     );
 }
+
+#[test]
+fn yita_presets_configure_shunt_gain_and_calibration_bounds() {
+    let board: Value =
+        serde_json::from_str(include_str!("../../../../catalog/boards/yita.json")).unwrap();
+    for (raw, expected_shunt, expected_gain, expected_fric_v) in [
+        (
+            include_str!("../../../../catalog/actuators/yita_88p.json"),
+            0.002,
+            0.02,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_100p_c.json"),
+            0.002,
+            0.02,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_84p_c.json"),
+            0.003,
+            0.03,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_65p_c.json"),
+            0.003,
+            0.03,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_58p.json"),
+            0.003,
+            0.03,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_68p.json"),
+            0.003,
+            0.03,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_93k_e.json"),
+            0.002,
+            0.02,
+            3.96,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_93k_hdb.json"),
+            0.002,
+            0.02,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_65p_c_2.json"),
+            0.003,
+            0.03,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_122p_c.json"),
+            0.0015,
+            0.015,
+            5.0,
+        ),
+        (
+            include_str!("../../../../catalog/actuators/yita_50p_c.json"),
+            0.005,
+            0.05,
+            5.0,
+        ),
+    ] {
+        let mut config = json!({
+            "target":{"mcu":"HPM5E3Y","board":"YTD-DRV-HPMMAIN62H-V101"},
+            "catalog":{"drivers":[{"id":"ytd-hpm5e3y"}]},
+            "instances":{"hw-peripherals":{"parameters":board["driver"]["hardware"]["hw-peripherals"]}}
+        });
+        let mut preset: Value = serde_json::from_str(raw).unwrap();
+        let id = preset["asset"]["id"].as_str().unwrap().to_owned();
+        apply(
+            &mut config,
+            0,
+            0,
+            preset["asset"].take(),
+            std::slice::from_ref(&board),
+        )
+        .unwrap();
+        let drv = &config["catalog"]["drivers"][0];
+        assert_eq!(
+            drv["shuntResistanceOhm"].as_f64(),
+            Some(expected_shunt),
+            "{id}"
+        );
+        assert_eq!(drv["currentAmplifierGain"].as_f64(), Some(10.0), "{id}");
+        let hw_drv = &config["instances"]["hw-drivers"]["parameters"];
+        assert_eq!(hw_drv["gateDriverModel"], "discrete", "{id}");
+        assert_eq!(hw_drv["gateDriverEnablePin"], "PF06", "{id}");
+        assert_eq!(hw_drv["gateDriverEnableLevel"], "low", "{id}");
+        assert_eq!(hw_drv["torqueCapability"], "absent", "{id}");
+        for phase in config["instances"]["hw-peripherals"]["parameters"]["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["preset"] == "phase-current")
+        {
+            let gain = phase["settings"]["currentGain"].as_f64().unwrap();
+            assert!((gain - expected_gain).abs() < 1e-9, "{id}: {gain}");
+        }
+        assert_eq!(
+            config["instances"]["algo-calibration"]["parameters"]["frictionVelocityRadS"].as_f64(),
+            Some(expected_fric_v),
+            "{id}"
+        );
+    }
+}

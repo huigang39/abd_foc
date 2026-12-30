@@ -124,9 +124,10 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
         const float elec_scale = drive_config->pole_pairs * drive_config->ratio;
         if (drive_state->calibration_kind == 5u) {
             ref->iq_a = drive_state->calibration_iq_a;
-            ref->enabled =
-                drive_state->aligned && drive_state->torque_ripple_identification.active &&
-                drive_state->torque_ripple_identification.stage < 4u && isfinite(ref->iq_a);
+            ref->enabled = drive_state->aligned &&
+                           drive_state->harmonic_reducer_torque_ripple_identification.active &&
+                           drive_state->harmonic_reducer_torque_ripple_identification.stage < 4u &&
+                           isfinite(ref->iq_a);
             return;
         }
         if (drive_state->calibration_kind == 4u) {
@@ -305,6 +306,7 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
             if (!isfinite(cmd->iq_a) || !isfinite(cmd->effort))
                 ref->iq_a = NAN;
         } else if (cmd->mode == CONTROL_MODE_PT) {
+            ref->id_a = (cmd->controlword & 0x100u) ? 0.0f : cmd->id_a;
             ref->iq_a = drive_state->held_iq_a;
         } else if (control_mode_requires_feedback(cmd->mode)) {
 #include "composition/lifecycle_motion_feedback.inc"
@@ -331,8 +333,9 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
                                   cmd->sound.frequency_hz > 0.0f;
         const bool motion_idle = fabsf(ref->sensorless_velocity_rad_s) < 1e-3f &&
                                  fabsf(drive_state->sample.sensorless.velocity_rad_s) < 5.0f &&
+                                 fabsf(cmd->id_a) < 1e-3f &&
                                  ((cmd->mode == CONTROL_MODE_CST || cmd->mode == CONTROL_MODE_PT)
-                                      ? (fabsf(cmd->iq_a) < 1e-3f && fabsf(cmd->id_a) < 1e-3f)
+                                      ? (fabsf(cmd->iq_a) < 1e-3f)
                                       : (fabsf(cmd->velocity_rad_s) < 1e-3f &&
                                          drive_state->sample.sensorless.stage < 4u));
         if (!motion_idle) {

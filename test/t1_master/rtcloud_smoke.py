@@ -512,7 +512,7 @@ def run(rtcloud_bin: Path, work: Path) -> None:
         with open_db(db_b) as conn:
             conn.execute(
                 "INSERT INTO units(model, unit_sn, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                ("YITA_100P", "SN-2002", "2026-12-24T10:05:00Z", del_ts),
+                ("YITA_100P_C", "SN-2002", "2026-12-24T10:05:00Z", del_ts),
             )
             conn.commit()
 
@@ -526,7 +526,7 @@ def run(rtcloud_bin: Path, work: Path) -> None:
             assert conn.execute("SELECT COUNT(*) FROM model_docs WHERE deleted_at IS NULL").fetchone()[0] == 0
         with open_db(db_a) as conn:
             yita_row = conn.execute(
-                "SELECT uploaded_by_username FROM units WHERE model = 'YITA_100P' AND unit_sn = 'SN-2002'"
+                "SELECT uploaded_by_username FROM units WHERE model = 'YITA_100P_C' AND unit_sn = 'SN-2002'"
             ).fetchone()
             assert yita_row == ("bob",), yita_row
         print("PASS [6/8] Bidirectional sync, soft-delete propagation & cross-user attribution", flush=True)
@@ -575,7 +575,7 @@ def run(rtcloud_bin: Path, work: Path) -> None:
             "machineId": "spoof-machine",
             "units": [
                 {
-                    "model": "YITA_100P",
+                    "model": "YITA_100P_C",
                     "unitSn": "SN-SPOOF",
                     "createdAt": "2026-12-24T10:10:00Z",
                     "updatedAt": del_ts + 1000,
@@ -649,6 +649,41 @@ def run(rtcloud_bin: Path, work: Path) -> None:
             ],
         )
         assert relogin["ok"] is True and relogin["username"] == "bob", relogin
+
+        collab_ticket = "rtlink1:eJyrVkrLzClJLSpWsoqOrQUAJusF6Q"
+        pub_room = run_cli(
+            rtcloud_bin,
+            [
+                "collab",
+                "publish",
+                "--ticket",
+                collab_ticket,
+                "--host-label",
+                "LAB-BENCH-SMOKE",
+                "--device",
+                "YITA-88P",
+                "--permission",
+                "control",
+                "--db",
+                str(db_a),
+            ],
+        )
+        assert len(pub_room["shortCode"]) == 6, pub_room
+        listed_rooms = run_cli(rtcloud_bin, ["collab", "list", "--db", str(db_b)])
+        assert len(listed_rooms["sessions"]) == 1, listed_rooms
+        assert listed_rooms["sessions"][0]["hostLabel"] == "LAB-BENCH-SMOKE", listed_rooms
+        resolved_room = run_cli(
+            rtcloud_bin,
+            ["collab", "resolve", pub_room["displayCode"], "--db", str(db_b)],
+        )
+        assert resolved_room["ticket"] == collab_ticket, resolved_room
+        unpub_res = run_cli(
+            rtcloud_bin,
+            ["collab", "unpublish", "--code", pub_room["shortCode"], "--db", str(db_a)],
+        )
+        assert unpub_res["ok"] is True and unpub_res["removed"] is True, unpub_res
+        after_rooms = run_cli(rtcloud_bin, ["collab", "list", "--db", str(db_b)])
+        assert after_rooms["sessions"] == [], after_rooms
 
     with CloudServer(rtcloud_bin, server_dir, invite) as srv_restarted:
         tok_a = read_db_token(db_a)

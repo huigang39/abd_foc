@@ -7,7 +7,7 @@ use std::f64::consts::TAU;
 mod harmonics;
 
 pub(in crate::daemon) fn dispatch(
-    shared: &Mutex<RtlinkDaemonState>,
+    shared: &crate::daemon::StateMutex,
     params: &Value,
 ) -> std::result::Result<Value, String> {
     let run = || -> Result<Value> {
@@ -96,7 +96,7 @@ fn load(
 ) -> Result<Value> {
     let keys = match kind {
         "friction_id" if report["start"].is_number() => &[][..],
-        "torque_ripple" => RIPPLE,
+        "harmonic_reducer_torque_ripple" => RIPPLE,
         "load_torque_zero" => ZERO,
         _ => return Ok(Value::Null),
     };
@@ -151,8 +151,8 @@ fn load(
             let matched = event.is_some_and(|s| {
                 let confirmed = s.starts_with("已确认") || s.contains("已确认写入");
                 confirmed
-                    && if kind == "torque_ripple" {
-                        s.contains("倍频辨识")
+                    && if kind == "harmonic_reducer_torque_ripple" {
+                        s.contains("谐波减速机力矩倍频辨识")
                     } else {
                         s.contains("力矩传感器零位校准") || s.contains("标零")
                     }
@@ -181,7 +181,7 @@ fn load(
         }
         let mut samples = Vec::new();
         let friction = kind == "friction_id";
-        let ripple = kind == "torque_ripple";
+        let ripple = kind == "harmonic_reducer_torque_ripple";
         let mut done = false;
         sample_blocks(&db, session, first, end, |channels, data| {
             if done {
@@ -211,9 +211,10 @@ fn load(
             };
             for a in data.chunks_exact(channels.len() + 1) {
                 let phase = a[stage] as u32;
-                if friction && report["temperatureMask"] == 15 {
-                    let slot = report["targetC"].as_u64().unwrap_or(20).saturating_sub(20) / 20;
-                    if (a[progress] / 25.).floor() as u64 != slot {
+                if friction && report["temperatureMask"] == 7 {
+                    let slot = report["targetC"].as_u64().unwrap_or(30).saturating_sub(30) / 20;
+                    let tenths = (a[progress] * 10.).round().max(0.) as u64;
+                    if ((tenths * 3 + 2) / 1000).min(2) != slot {
                         continue;
                     }
                 }
@@ -242,7 +243,7 @@ fn load(
         })?;
         let mut out = match kind {
             "friction_id" => transients(&samples),
-            "torque_ripple" => ripple_points(&samples),
+            "harmonic_reducer_torque_ripple" => ripple_points(&samples),
             _ => zero_points(&samples),
         };
         if out.is_object() {

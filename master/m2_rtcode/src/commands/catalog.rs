@@ -17,7 +17,10 @@ fn english_module(id: &str) -> (&'static str, &'static str) {
         "algo-modulation" => ("Modulator", "SVPWM and SPWM duty cycles"),
         "algo-observer" => ("Observer", "Electrical state estimation"),
         "algo-filter" => ("Filter", "Low-pass and notch filters"),
-        "algo-compensator" => ("Compensator", "Friction and torque ripple compensation"),
+        "algo-compensator" => (
+            "Compensator",
+            "Friction and harmonic reducer torque compensation",
+        ),
         "algo-calibration" => (
             "Calibration",
             "Encoder calibration, electrical zero and identification",

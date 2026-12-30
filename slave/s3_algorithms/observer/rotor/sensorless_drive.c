@@ -44,10 +44,33 @@ FAST_FUNC static void sensorless_rearm_hfi(const SensorlessConfig *config,
                                            bool observed_valid) {
     const bool had_probe = state->hfi.probe_done && state->hfi.delay_samples > 0u &&
                            state->hfi.y_sigma > 0.0f && state->hfi.y_delta > 0.0f;
+    if (state->hfi_active && state->hfi_fading_out && had_probe && !state->hfi.error) {
+        if (state->blend >= 1.0f && observed_valid) {
+            state->hfi.angle_rad = observed.angle_rad;
+            state->hfi.velocity_rad_s = observed.velocity_rad_s;
+            state->hfi.velocity_filtered_rad_s = observed.velocity_rad_s;
+        }
+        state->hfi.initialized = true;
+        state->hfi.stage = 3u;
+        state->hfi.amp_gain = fmaxf(state->hfi.amp_gain, 0.70f);
+        if (state->hfi.elapsed_us < 10000u)
+            state->hfi.elapsed_us = 10000u;
+        state->hfi.lost_us = 0u;
+        state->hfi.demod_us = 0u;
+        state->hfi.demod_edges = 0u;
+        state->hfi.sum_yd_num = 0.0f;
+        state->hfi.sum_yq_num = 0.0f;
+        state->hfi.sum_v2_den = 0.0f;
+        state->hfi_fading_out = false;
+        state->hfi_fade = 1.0f;
+        state->hfi_drain_us = 0u;
+        return;
+    }
     const uint8_t prev_delay = state->hfi.delay_samples;
     const float prev_y_sigma = state->hfi.y_sigma;
     const float prev_y_delta = state->hfi.y_delta;
     const float prev_y_d = state->hfi.y_d_track;
+    const bool prev_acquired = state->hfi.acquired;
     if (state->hfi.elapsed_us || state->hfi_fading_out) {
         hfi_observer_reset(&state->hfi);
         state->hfi.configuration = config->hfi;
@@ -60,17 +83,22 @@ FAST_FUNC static void sensorless_rearm_hfi(const SensorlessConfig *config,
         state->hfi.velocity_filtered_rad_s = state->hfi.velocity_rad_s;
         state->hfi.initialized = true;
         state->hfi.stage = 3u;
-        state->hfi.amp_gain = 1.0f;
+        state->hfi.amp_gain = (had_probe && observed_valid) ? 0.30f : 1.0f;
         if (had_probe) {
             state->hfi.delay_samples = prev_delay;
             state->hfi.y_sigma = prev_y_sigma;
             state->hfi.y_delta = prev_y_delta;
             state->hfi.y_d_track = prev_y_d > 0.0f ? prev_y_d : prev_y_sigma;
+            state->hfi.y_d_dc = state->hfi.y_d_track;
             state->hfi.inv_y_sigma = 1.0f / prev_y_sigma;
             state->hfi.sal_ratio = prev_y_delta * state->hfi.inv_y_sigma;
             state->hfi.inv_yd_eff = 1.0f / fmaxf(prev_y_delta, prev_y_sigma * 0.025f);
+            state->hfi.signal_a =
+                config->hfi.voltage_v * (0.5f / config->hfi.frequency_hz) * prev_y_delta;
             state->hfi.probe_done = true;
             state->hfi.probe_phase = 2u;
+            state->hfi.elapsed_us = observed_valid ? 0u : 3500u;
+            state->hfi.acquired = prev_acquired && observed_valid;
             state->hfi.stable_us = config->hfi.lock_us > 8000u ? config->hfi.lock_us - 8000u : 0u;
         }
     }
@@ -121,7 +149,8 @@ FAST_FUNC bool sensorless_drive_step(const SensorlessConfig *config,
     if (config->startup) {
         if (state->blend >= 1.0f) {
             if (reversing || braking_dropout ||
-                (!observed_valid && actual_velocity <= sw * 1.25f) ||
+                (!observed_valid &&
+                 (actual_velocity <= sw * 1.45f || fabsf(target_rad_s) <= sw * 1.25f)) ||
                 actual_velocity <= sw * 0.85f) {
                 state->high_requested = false;
             } else if (fabsf(target_rad_s) >= sw * 1.15f || actual_velocity >= sw * 1.15f) {
@@ -129,7 +158,8 @@ FAST_FUNC bool sensorless_drive_step(const SensorlessConfig *config,
             }
         } else {
             if ((fabsf(target_rad_s) >= sw * 1.15f ||
-                 (observed_valid && fabsf(observed.velocity_rad_s) >= sw * 1.35f)) &&
+                 (observed_valid && fabsf(observed.velocity_rad_s) >= sw * 1.35f &&
+                  (state->blend <= 0.0f || fabsf(target_rad_s) >= sw * 1.05f))) &&
                 !reversing && !braking_dropout) {
                 state->high_requested = true;
             } else if (reversing || braking_dropout ||
@@ -169,10 +199,16 @@ FAST_FUNC bool sensorless_drive_step(const SensorlessConfig *config,
         }
     }
 
-    const bool hfi_prewarm =
-        config->startup && state->blend >= 1.0f && state->high_requested && observed_valid &&
-        (actual_velocity <= sw * 1.05f || (actual_velocity <= sw * 2.0f && opposing_target) ||
-         (actual_velocity <= sw * 1.35f && fabsf(target_rad_s) < actual_velocity * 0.65f));
+    const bool prewarm_enter =
+        (!observed_valid && actual_velocity <= sw * 1.45f) || actual_velocity <= sw * 1.05f ||
+        (actual_velocity <= sw * 1.20f && fabsf(target_rad_s) <= sw * 1.15f) ||
+        (actual_velocity <= sw * 2.0f && opposing_target) ||
+        (actual_velocity <= sw * 1.35f && fabsf(target_rad_s) < actual_velocity * 0.65f);
+    const bool prewarm_hold = state->hfi_active && !state->hfi_fading_out &&
+                              (!observed_valid || actual_velocity < sw * 1.22f ||
+                               fabsf(target_rad_s) < sw * 1.18f || opposing_target);
+    const bool hfi_prewarm = config->startup && state->blend >= 1.0f && state->high_requested &&
+                             (prewarm_enter || prewarm_hold);
 
     float low_angle = state->low_angle_rad;
     float low_velocity = state->low_velocity_rad_s;

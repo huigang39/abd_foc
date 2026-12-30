@@ -56,6 +56,47 @@ pub fn paint_scope_plot(
     paint_scope_hover(p, plot, is_dark, hover_px_x, read_sample, &layout)
 }
 
+fn axis_channel_color(curves: &[ScopeCurve], right: bool, normalized: bool) -> Option<[u8; 3]> {
+    if normalized && curves.len() > 1 {
+        return None;
+    }
+    let mut first_any: Option<[u8; 3]> = None;
+    let mut any_uniform = true;
+    let mut first_solid: Option<[u8; 3]> = None;
+    let mut solid_uniform = true;
+    for c in curves.iter().filter(|c| c.right_axis == right) {
+        match first_any {
+            None => first_any = Some(c.rgb),
+            Some(rgb) if rgb != c.rgb => any_uniform = false,
+            _ => {}
+        }
+        if c.pattern == CurvePattern::Solid && c.line_width > 0.0 {
+            match first_solid {
+                None => first_solid = Some(c.rgb),
+                Some(rgb) if rgb != c.rgb => solid_uniform = false,
+                _ => {}
+            }
+        }
+    }
+    if let Some(rgb) = first_solid {
+        solid_uniform.then_some(rgb)
+    } else {
+        any_uniform.then_some(first_any?)
+    }
+}
+
+fn axis_ink_rgb(color: [u8; 3], is_dark: bool) -> [u8; 3] {
+    let luma =
+        0.2126 * f32::from(color[0]) + 0.7152 * f32::from(color[1]) + 0.0722 * f32::from(color[2]);
+    if is_dark {
+        let t = if luma < 85.0 { 0.26 } else { 0.12 };
+        mix_rgb(color, [255, 255, 255], t)
+    } else {
+        let t = if luma > 165.0 { 0.28 } else { 0.14 };
+        mix_rgb(color, [0, 0, 0], t)
+    }
+}
+
 pub(super) fn paint_chart_base(
     plot: &ScopePlot,
     width: f64,
@@ -102,6 +143,15 @@ pub(super) fn paint_chart_base(
     let has_right = layout.right.is_some();
     let has_points = curves.iter().any(|c| !c.points.is_empty());
     let compact = tab["compact"] == true;
+    let normalized = tab["scaleMode"] == "normalized";
+    let left_ch_rgb = axis_channel_color(curves, false, normalized);
+    let right_ch_rgb = has_right
+        .then(|| axis_channel_color(curves, true, normalized))
+        .flatten();
+    let left_ink = left_ch_rgb.map_or(muted, |c| axis_ink_rgb(c, is_dark));
+    let right_ink = right_ch_rgb.map_or(muted, |c| axis_ink_rgb(c, is_dark));
+    let left_tick_font = pal::canvas_font_ui(if left_ch_rgb.is_some() { 500 } else { 400 }, 11.0);
+    let right_tick_font = pal::canvas_font_ui(if right_ch_rgb.is_some() { 500 } else { 400 }, 11.0);
     let gutter = layout.gutter as f32;
     let pad_t = layout.top;
     let (pad_l, pw, x_min, x_max) = layout.x_bounds;
@@ -147,13 +197,32 @@ pub(super) fn paint_chart_base(
         .round_rect(rect_bounds(min_x, min_y, pw, ph), px(4.0))
         .stroke();
 
+    if let Some(c) = left_ch_rgb {
+        p = p
+            .stroke_style(rgba_c(c[0], c[1], c[2], if is_dark { 0.62 } else { 0.52 }))
+            .line_width(1.5)
+            .begin_path()
+            .move_to(min_x, min_y + 3.0)
+            .line_to(min_x, max_y - 3.0)
+            .stroke();
+    }
+    if let Some(c) = right_ch_rgb {
+        p = p
+            .stroke_style(rgba_c(c[0], c[1], c[2], if is_dark { 0.62 } else { 0.52 }))
+            .line_width(1.5)
+            .begin_path()
+            .move_to(max_x, min_y + 3.0)
+            .line_to(max_x, max_y - 3.0)
+            .stroke();
+    }
+
     let y1_lbl = tab["yLabel"].as_str().unwrap_or("").trim();
     if !y1_lbl.is_empty() {
         p = p
             .font(&pal::canvas_font_ui(600, 11.0))
             .text_baseline(CanvasTextBaseline::Middle)
             .text_align(CanvasTextAlign::Left)
-            .fill_style(rgb_c(muted[0], muted[1], muted[2]))
+            .fill_style(rgb_c(left_ink[0], left_ink[1], left_ink[2]))
             .fill_text(&format!("◀ {y1_lbl}"), 10.0, 15.0);
     }
 
@@ -166,7 +235,7 @@ pub(super) fn paint_chart_base(
             .font(&pal::canvas_font_ui(600, 11.0))
             .text_baseline(CanvasTextBaseline::Middle)
             .text_align(CanvasTextAlign::Right)
-            .fill_style(rgb_c(muted[0], muted[1], muted[2]))
+            .fill_style(rgb_c(right_ink[0], right_ink[1], right_ink[2]))
             .fill_text(&format!("{y2_lbl} ▶"), w - 10.0, 15.0);
     }
 
@@ -240,20 +309,22 @@ pub(super) fn paint_chart_base(
                 .line_dash(&[]);
         }
         p = p
+            .font(&left_tick_font)
             .text_align(CanvasTextAlign::Right)
             .text_baseline(CanvasTextBaseline::Middle)
-            .fill_style(rgb_c(muted[0], muted[1], muted[2]))
+            .fill_style(rgb_c(left_ink[0], left_ink[1], left_ink[2]))
             .fill_text(&layout.left.labels[i], min_x - TICK_GAP, gy);
 
         if let Some(axis) = &layout.right {
-            p = p.text_align(CanvasTextAlign::Left).fill_text(
-                &axis.labels[i],
-                max_x + gutter + TICK_GAP,
-                gy,
-            );
+            p = p
+                .font(&right_tick_font)
+                .text_align(CanvasTextAlign::Left)
+                .fill_style(rgb_c(right_ink[0], right_ink[1], right_ink[2]))
+                .fill_text(&axis.labels[i], max_x + gutter + TICK_GAP, gy);
         }
     }
 
+    p = p.font(&pal::canvas_font_ui(400, 11.0));
     let x_unit_lbl = tab["xLabel"].as_str().unwrap_or("").trim();
     let x_ticks = ((pw / 115.0).floor() as usize).clamp(2, 10);
     for i in 0..=x_ticks {
@@ -307,6 +378,19 @@ pub(super) fn paint_chart_base(
     }
 
     if !has_points {
+        if show_overview(width, height) && curves.iter().any(|c| c.overview.len() >= 2) {
+            p = lines::with_scratch_projection(|projection| {
+                overview::draw(
+                    p,
+                    plot,
+                    projection,
+                    (max_x, max_y),
+                    (x_min, x_max),
+                    is_dark,
+                    [surface, border, accent],
+                )
+            });
+        }
         return p;
     }
 
@@ -650,7 +734,7 @@ fn paint_chart_hover(
         format!("t = {} s", format_eng_num(x_val, x_span))
     };
 
-    let show_axis_badge = compact || x_unit_lbl.contains("Hz");
+    let show_axis_badge = compact || tab["hoverOverlay"] == true || x_unit_lbl.contains("Hz");
     if show_axis_badge {
         let badge_w = ((x_txt.chars().count() as f32) * 6.8 + 14.0).min(pw);
         if badge_w >= 62.0 {
@@ -687,4 +771,58 @@ fn paint_chart_hover(
         items,
     };
     (p, Some(hover_readout))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_curve(rgb: [u8; 3], right_axis: bool, pattern: CurvePattern) -> ScopeCurve {
+        ScopeCurve {
+            source_col: 0,
+            normalization: None,
+            label: "ch".into(),
+            unit: "A".into(),
+            rgb,
+            right_axis,
+            pattern,
+            line_width: 1.6,
+            point_size: 0.0,
+            points: vec![[0.0, -1.0], [1.0, 1.0]],
+            overview: Vec::new(),
+            latest: None,
+        }
+    }
+
+    #[test]
+    fn axis_channel_color_matches_single_or_primary_solid_curve_per_side() {
+        let red = [239, 68, 68];
+        let blue = [14, 165, 233];
+        let green = [52, 211, 153];
+        let amber = [245, 158, 11];
+
+        let dual = vec![
+            sample_curve(red, false, CurvePattern::Solid),
+            sample_curve(blue, true, CurvePattern::Solid),
+        ];
+        assert_eq!(axis_channel_color(&dual, false, false), Some(red));
+        assert_eq!(axis_channel_color(&dual, true, false), Some(blue));
+        assert_eq!(axis_channel_color(&dual, false, true), None);
+
+        let tx_plus_rx = vec![
+            sample_curve(blue, false, CurvePattern::Solid),
+            sample_curve(green, false, CurvePattern::Dashed),
+            sample_curve(red, true, CurvePattern::Solid),
+        ];
+        assert_eq!(axis_channel_color(&tx_plus_rx, false, false), Some(blue));
+        assert_eq!(axis_channel_color(&tx_plus_rx, true, false), Some(red));
+
+        let shared_left = vec![
+            sample_curve(blue, false, CurvePattern::Solid),
+            sample_curve(amber, false, CurvePattern::Solid),
+            sample_curve(red, true, CurvePattern::Solid),
+        ];
+        assert_eq!(axis_channel_color(&shared_left, false, false), None);
+        assert_eq!(axis_channel_color(&shared_left, true, false), Some(red));
+    }
 }

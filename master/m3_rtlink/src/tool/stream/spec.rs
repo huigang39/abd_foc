@@ -11,7 +11,7 @@ pub enum RttSelector {
 impl RttSelector {
     pub fn parse(raw: &str) -> Self {
         let trimmed = raw.trim();
-        if let Ok(idx) = trimmed.parse::<u32>() {
+        if let Ok(idx) = rt_shared::strip_number_separators(trimmed).parse::<u32>() {
             Self::Index(idx)
         } else {
             Self::Name(trimmed.to_owned())
@@ -37,7 +37,7 @@ pub enum MemTargetSpec {
 }
 
 fn parse_hex_u32(raw: &str, label: &str) -> Result<u32, String> {
-    let t = raw.trim().replace('_', "");
+    let t = rt_shared::strip_number_separators(raw);
     if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         u32::from_str_radix(hex, 16).map_err(|_| format!("无效的{label}十六进制数\"{raw}\""))
     } else {
@@ -53,7 +53,7 @@ fn parse_hz_suffix(raw: &str, default_hz: Option<f64>) -> Result<(&str, Option<f
             .trim_end_matches("Hz")
             .trim_end_matches("hz")
             .trim();
-        let hz = trimmed
+        let hz = rt_shared::strip_number_separators(trimmed)
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite() && *v >= 0.0)

@@ -52,8 +52,8 @@ pub(crate) fn resolve_ethercat_target(
         .or_else(|| profile.and_then(|p| p.connection.ethercat_interface.clone()))
         .ok_or_else(|| {
             crate::tool::tr(
-                "EtherCAT adapter required: pass --interface <nic> or run `rtlink connect --transport ethercat --interface <nic>` first",
-                "需要指定 EtherCAT 网卡: 请传入 --interface <网卡名> 或先执行 `rtlink connect --transport ethercat --interface <网卡名>`",
+                "EtherCAT adapter required: pass --interface <nic> or run `rtlink connect --transport ethernet --interface <nic>` first",
+                "需要指定 EtherCAT 网卡: 请传入 --interface <网卡名> 或先执行 `rtlink connect --transport ethernet --interface <网卡名>`",
             )
             .to_owned()
         })?;
@@ -134,7 +134,8 @@ pub(crate) fn run_ethercat_daemon(args: &[String]) -> Result<(), String> {
         "ok": true,
         "session": {
             "status": "connected",
-            "transport": "ethercat",
+            "transport": "ethernet",
+            "protocol": "ethercat",
             "interface": interface,
             "slave": slave,
             "slaveName": slave_name,

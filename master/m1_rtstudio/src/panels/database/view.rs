@@ -1,6 +1,6 @@
 use super::{
-    DatabaseState,
-    detail_views::{empty_box, render_database_tab, verdict_label, verdict_tone},
+    DatabaseState, PendingDelete,
+    detail_views::{render_database_tab, verdict_label, verdict_tone},
     normalize_path_key,
     store::{
         DatabaseModel, ModelDocKind, ModelDocRecord, format_bytes, format_compact_count,
@@ -9,17 +9,18 @@ use super::{
 };
 use crate::ui::{
     shell::capture,
-    state::{SIDEBAR_RAIL_WIDTH, StudioCtx},
+    state::StudioCtx,
     theme::{icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, compact_btn, editable_input, empty_state, empty_state_with_hint,
-        kpi_tile, page_header_bar, page_header_title, section_card, sidebar_rail_tooltip,
-        sidebar_toggle_btn, status_badge, underline_tabs_bar_reactive,
+        BtnTone, action_btn, collapsible_sidebar_shell, compact_btn, editable_input, empty_state,
+        empty_state_with_hint, kpi_tile, page_header_bar, page_header_title, search_filter_box,
+        section_card, sidebar_rail_tooltip, sidebar_toggle_btn, status_badge,
+        underline_tabs_bar_reactive,
     },
 };
 use nsh_base::{button, tab, tabs};
 use nsh_core::{
-    element::{FileDragEvent, FileDropEvent, SubmitBehavior, element_ref, scroll},
+    element::{FileDragEvent, FileDropEvent, MouseEvent, SubmitBehavior, element_ref, scroll},
     geometry::Axis,
     prelude::*,
 };
@@ -27,6 +28,7 @@ use std::{path::Path, rc::Rc};
 
 pub(super) fn render(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
     let c_modal = ctx.clone();
+    let c_del_modal = ctx.clone();
     view()
         .relative()
         .flex()
@@ -52,6 +54,13 @@ pub(super) fn render(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
         .child(dynamic(move || {
             if state.cloud_modal_open.get() {
                 render_cloud_modal(&c_modal, state)
+            } else {
+                view().into_element()
+            }
+        }))
+        .child(dynamic(move || {
+            if let Some(target) = state.pending_delete.get() {
+                render_delete_confirm_modal(&c_del_modal, state, target)
             } else {
                 view().into_element()
             }
@@ -588,8 +597,6 @@ fn render_model_rail_item(
 }
 
 fn render_model_sidebar(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
-    let c_sw = ctx.clone();
-    let c_top = ctx.clone();
     let c_list = ctx.clone();
     let code_sig = ctx.code_state;
     let fast_sig = ctx.link_fast;
@@ -614,202 +621,176 @@ fn render_model_sidebar(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
         }
     });
 
-    view()
-        .flex()
-        .flex_col()
-        .w(move || {
-            if c_sw.is_sidebar_collapsed("database") {
-                px(SIDEBAR_RAIL_WIDTH)
-            } else {
-                px(c_sw.responsive().sidebar_width)
-            }
-        })
-        .h_full()
-        .flex_shrink_0()
-        .bg(pal::sidebar_bg())
-        .border_r_1()
-        .border_color(pal::sidebar_border())
-        .child(dynamic(move || {
-            if c_top.is_sidebar_collapsed("database") {
-                return view().into_element();
-            }
+    collapsible_sidebar_shell(
+        ctx,
+        "database",
+        |c| c.responsive().sidebar_width,
+        move |visually_collapsed| {
             view()
                 .flex()
                 .flex_col()
-                .w_full()
-                .child(
+                .child(dynamic(move || {
+                    if visually_collapsed.get() {
+                        return view().into_element();
+                    }
                     view()
                         .flex()
                         .flex_col()
                         .w_full()
-                        .px_2p5()
-                        .py_2()
-                        .border_b_1()
-                        .border_color(pal::sidebar_border())
                         .child(
                             view()
                                 .flex()
-                                .flex_row()
-                                .items_center()
+                                .flex_col()
                                 .w_full()
-                                .h(px(28.0))
+                                .px_2p5()
+                                .py_2()
+                                .border_b_1()
+                                .border_color(pal::sidebar_border())
+                                .child(search_filter_box(
+                                    state.search,
+                                    "搜索型号, 驱动板, 编号或 UID...",
+                                    28.0,
+                                    "database",
+                                    None,
+                                )),
+                        )
+                        .child(
+                            view()
+                                .flex()
+                                .flex_col()
+                                .w_full()
                                 .px_2()
-                                .gap_1p5()
-                                .rounded(px(7.0))
-                                .bg(pal::field_bg())
-                                .border_1()
-                                .border_color(pal::FIELD_BORDER)
-                                .child(icon_svg("search", 12.5).text_color(pal::TEXT_FAINT))
-                                .child(
-                                    editable_input(state.search, element_ref())
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .text_xs()
-                                        .text_color(pal::TEXT_PRIMARY)
-                                        .bg(AdaptiveColor::TRANSPARENT)
-                                        .placeholder("搜索型号, 驱动板, 编号或 UID..."),
-                                ),
-                        ),
-                )
+                                .pt_1()
+                                .bg(pal::card_bg())
+                                .child(underline_tabs_bar_reactive(
+                                    move || state.model_filter.get(),
+                                    &[("all", "全部型号"), ("with_units", "已有编号")],
+                                    true,
+                                    move |v| state.model_filter.set(v),
+                                )),
+                        )
+                        .into_element()
+                }))
                 .child(
                     view()
                         .flex()
                         .flex_col()
-                        .w_full()
-                        .px_2()
-                        .pt_1()
-                        .bg(pal::card_bg())
-                        .child(underline_tabs_bar_reactive(
-                            move || state.model_filter.get(),
-                            &[("all", "全部型号"), ("with_units", "已有编号")],
-                            true,
-                            move |v| state.model_filter.set(v),
-                        )),
-                )
-                .into_element()
-        }))
-        .child(
-            view()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .w_full()
-                .min_h(px(0.0))
-                .bg(pal::sidebar_bg())
-                .overflow_hidden()
-                .child(dynamic(move || {
-                    let collapsed = c_list.is_sidebar_collapsed("database");
-                    let models = state.models.get();
-                    let filter = if collapsed {
-                        "all".to_owned()
-                    } else {
-                        state.model_filter.get()
-                    };
-                    let query = if collapsed {
-                        String::new()
-                    } else {
-                        state.search.get().trim().to_lowercase()
-                    };
-                    let active_proj = active_proj_memo.get();
-                    let live_root = live_root_memo.get();
-
-                    let visible: Vec<&DatabaseModel> = models
-                        .iter()
-                        .filter(|m| filter != "with_units" || !m.units.is_empty())
-                        .filter(|m| model_matches_query(m, &query))
-                        .collect();
-
-                    if state.loading.get() && models.is_empty() {
-                        return view()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .size_full()
-                            .items_center()
-                            .justify_center()
-                            .gap_2()
-                            .px_2()
-                            .child(
-                                icon_svg("loader-circle", 18.0)
-                                    .text_color(pal::brand_ink())
-                                    .animate_spin(),
-                            )
-                            .when(!collapsed, |v| {
-                                v.child(
-                                    text("正在扫描数据库...")
-                                        .text_xs()
-                                        .text_color(pal::TEXT_MUTED),
-                                )
-                            })
-                            .into_element();
-                    }
-
-                    if visible.is_empty() {
-                        if collapsed {
-                            return view()
-                                .flex()
-                                .flex_1()
-                                .size_full()
-                                .items_center()
-                                .justify_center()
-                                .child(icon_svg("database", 16.0).text_color(pal::TEXT_FAINT))
-                                .into_element();
-                        }
-                        return empty_state(
-                            "database",
-                            if models.is_empty() {
-                                "暂无设备型号"
-                            } else {
-                                "没有匹配的设备型号"
-                            },
-                        );
-                    }
-
-                    let mut list = view().flex().flex_col().w_full().gap_1();
-                    for model in visible {
-                        let is_active = (!model.is_external && model.name == active_proj)
-                            || live_root.as_deref()
-                                == Some(
-                                    normalize_path_key(&model.units_root.to_string_lossy())
-                                        .as_str(),
-                                );
-                        list = list.child(if collapsed {
-                            render_model_rail_item(state, model, is_active)
-                        } else {
-                            render_model_nav_item(state, model, is_active)
-                        });
-                    }
-                    scroll()
                         .flex_1()
                         .w_full()
                         .min_h(px(0.0))
                         .bg(pal::sidebar_bg())
-                        .child(
-                            tabs()
-                                .orientation(Some(Axis::Vertical))
-                                .relative()
-                                .flex()
-                                .flex_col()
-                                .w_full()
-                                .when(collapsed, |t| t.p_1p5())
-                                .when(!collapsed, |t| t.p_2p5())
-                                .gap_1()
-                                .indicator_class(if collapsed {
-                                    "inset-x-[6px] rounded-[8px] shadow-2xs"
+                        .overflow_hidden()
+                        .child(dynamic(move || {
+                            let collapsed = visually_collapsed.get();
+                            let models = state.models.get();
+                            let filter = if collapsed {
+                                "all".to_owned()
+                            } else {
+                                state.model_filter.get()
+                            };
+                            let query = if collapsed {
+                                String::new()
+                            } else {
+                                state.search.get().trim().to_lowercase()
+                            };
+                            let active_proj = active_proj_memo.get();
+                            let live_root = live_root_memo.get();
+
+                            let visible: Vec<&DatabaseModel> = models
+                                .iter()
+                                .filter(|m| filter != "with_units" || !m.units.is_empty())
+                                .filter(|m| model_matches_query(m, &query))
+                                .collect();
+
+                            if state.loading.get() && models.is_empty() {
+                                if collapsed {
+                                    return view()
+                                        .flex()
+                                        .flex_1()
+                                        .size_full()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            icon_svg("loader-circle", 16.0)
+                                                .text_color(pal::TEXT_FAINT)
+                                                .when(!nsh_core::element::reduce_motion(), |s| {
+                                                    s.animate_spin()
+                                                }),
+                                        )
+                                        .into_element();
+                                }
+                                return empty_state("loader-circle", "正在扫描数据库...");
+                            }
+
+                            if visible.is_empty() {
+                                if collapsed {
+                                    return view()
+                                        .flex()
+                                        .flex_1()
+                                        .size_full()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            icon_svg("database", 16.0).text_color(pal::TEXT_FAINT),
+                                        )
+                                        .into_element();
+                                }
+                                return empty_state(
+                                    "database",
+                                    if models.is_empty() {
+                                        "暂无设备型号"
+                                    } else {
+                                        "没有匹配的设备型号"
+                                    },
+                                );
+                            }
+
+                            let mut list = view().flex().flex_col().w_full().gap_1();
+                            for model in visible {
+                                let is_active = (!model.is_external && model.name == active_proj)
+                                    || live_root.as_deref()
+                                        == Some(
+                                            normalize_path_key(&model.units_root.to_string_lossy())
+                                                .as_str(),
+                                        );
+                                list = list.child(if collapsed {
+                                    render_model_rail_item(state, model, is_active)
                                 } else {
-                                    "inset-x-[10px] rounded-[7px] shadow-2xs"
-                                })
-                                .indicator_style(|s| {
-                                    s.bg(pal::brand_soft())
-                                        .border_1()
-                                        .border_color(pal::brand_border())
-                                })
-                                .child(list),
-                        )
-                        .into_element()
-                })),
-        )
-        .into_element()
+                                    render_model_nav_item(&c_list, state, model, is_active)
+                                });
+                            }
+                            scroll()
+                                .flex_1()
+                                .w_full()
+                                .min_h(px(0.0))
+                                .bg(pal::sidebar_bg())
+                                .child(
+                                    tabs()
+                                        .orientation(Some(Axis::Vertical))
+                                        .relative()
+                                        .flex()
+                                        .flex_col()
+                                        .w_full()
+                                        .when(collapsed, |t| t.p_1p5())
+                                        .when(!collapsed, |t| t.p_2p5())
+                                        .gap_1()
+                                        .indicator_class(if collapsed {
+                                            "inset-x-[6px] rounded-[8px] shadow-2xs"
+                                        } else {
+                                            "inset-x-[10px] rounded-[7px] shadow-2xs"
+                                        })
+                                        .indicator_style(|s| {
+                                            s.bg(pal::brand_soft())
+                                                .border_1()
+                                                .border_color(pal::brand_border())
+                                        })
+                                        .child(list),
+                                )
+                                .into_element()
+                        })),
+                )
+        },
+    )
 }
 
 fn model_matches_query(model: &DatabaseModel, query: &str) -> bool {
@@ -841,6 +822,7 @@ fn model_matches_query(model: &DatabaseModel, query: &str) -> bool {
 }
 
 fn render_model_nav_item(
+    ctx: &StudioCtx,
     state: DatabaseState,
     model: &DatabaseModel,
     is_active_project: bool,
@@ -850,6 +832,8 @@ fn render_model_nav_item(
     let name_hov = name.clone();
     let name_txt = name.clone();
     let name_press = name.clone();
+    let name_del = name.clone();
+    let c_del = ctx.clone();
 
     let mut sub_parts = Vec::new();
     if !model.actuator_name.is_empty() {
@@ -861,18 +845,64 @@ fn render_model_nav_item(
     let sub_text = sub_parts.join(" · ");
     let unit_cnt = model.units.len();
     let assigned_cnt = model.assigned_unit_count();
+    let is_external = model.is_external;
+    let can_delete = is_external || unit_cnt > 0 || !model.docs.is_empty();
+    let hovered = signal(false);
+    let del_tip = if is_external {
+        "删除此型号记录"
+    } else {
+        "清空数据库记录"
+    };
 
-    tab()
+    let count_pill = view()
+        .flex_shrink_0()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(if assigned_cnt > 0 {
+            pal::brand_soft()
+        } else if unit_cnt > 0 {
+            pal::MUTED_BG
+        } else {
+            pal::HOVER_CLEAR
+        })
+        .border_1()
+        .border_color(if assigned_cnt > 0 {
+            pal::brand_border()
+        } else {
+            pal::BORDER
+        })
+        .child(
+            text(if unit_cnt == 0 {
+                "0".into()
+            } else if assigned_cnt > 0 {
+                format!("{assigned_cnt} 台")
+            } else {
+                format!("{unit_cnt} 项")
+            })
+            .app_class("tabular-nums")
+            .whitespace_nowrap()
+            .text_xs()
+            .font_family(pal::FONT_MONO)
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(if assigned_cnt > 0 {
+                pal::brand_ink()
+            } else {
+                pal::TEXT_FAINT
+            }),
+        );
+
+    let item_tab = tab()
         .selected(move || state.selected_model.get().as_deref() == Some(name_sel.as_str()))
         .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
+        .flex_col()
         .w_full()
+        .min_w(px(0.0))
         .px_2p5()
         .py_2()
-        .gap_2()
+        .gap_1()
         .rounded(px(7.0))
+        .overflow_hidden()
         .cursor(Cursor::Pointer)
         .hover(move |h| {
             h.bg(move || {
@@ -887,110 +917,153 @@ fn render_model_nav_item(
         .child(
             view()
                 .flex()
-                .flex_col()
-                .flex_1()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
                 .min_w(px(0.0))
-                .gap_0p5()
+                .gap_1p5()
                 .child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_1p5()
-                        .child(
-                            text(name)
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || {
-                                    if state.selected_model.get().as_deref()
-                                        == Some(name_txt.as_str())
-                                    {
-                                        pal::brand_ink()
-                                    } else {
-                                        pal::TEXT_PRIMARY
-                                    }
-                                }),
-                        )
-                        .when(model.is_external, |v| {
-                            v.child(
-                                view()
-                                    .px_1p5()
-                                    .rounded_full()
-                                    .bg(pal::MUTED_BG)
-                                    .border_1()
-                                    .border_color(pal::BORDER)
-                                    .child(
-                                        text("非工程")
-                                            .text_size(px(10.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(pal::TEXT_MUTED),
-                                    ),
-                            )
-                        })
-                        .when(is_active_project, |v| {
-                            v.child(
-                                view()
-                                    .px_1p5()
-                                    .rounded_full()
-                                    .bg(pal::ACCENT_BLUE_SOFT)
-                                    .border_1()
-                                    .border_color(pal::ACCENT_BLUE_BORDER)
-                                    .child(
-                                        text("当前")
-                                            .text_size(px(10.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(pal::ACCENT_BLUE),
-                                    ),
-                            )
+                    text(name)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || {
+                            if state.selected_model.get().as_deref() == Some(name_txt.as_str()) {
+                                pal::brand_ink()
+                            } else {
+                                pal::TEXT_PRIMARY
+                            }
                         }),
                 )
+                .child(
+                    view()
+                        .flex_shrink_0()
+                        .opacity(move || {
+                            if can_delete && hovered.get() {
+                                0.0_f32
+                            } else {
+                                1.0_f32
+                            }
+                        })
+                        .child(count_pill),
+                ),
+        )
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .min_w(px(0.0))
+                .gap_1()
+                .when(is_active_project, |v| {
+                    v.child(
+                        view()
+                            .flex_shrink_0()
+                            .px_1p5()
+                            .rounded_full()
+                            .bg(pal::ACCENT_BLUE_SOFT)
+                            .border_1()
+                            .border_color(pal::ACCENT_BLUE_BORDER)
+                            .child(
+                                text("当前")
+                                    .whitespace_nowrap()
+                                    .text_size(px(10.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal::ACCENT_BLUE),
+                            ),
+                    )
+                })
+                .when(is_external, |v| {
+                    v.child(
+                        view()
+                            .flex_shrink_0()
+                            .px_1p5()
+                            .rounded_full()
+                            .bg(pal::MUTED_BG)
+                            .border_1()
+                            .border_color(pal::BORDER)
+                            .child(
+                                text("非工程")
+                                    .whitespace_nowrap()
+                                    .text_size(px(10.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal::TEXT_MUTED),
+                            ),
+                    )
+                })
                 .child(
                     text(if sub_text.is_empty() {
                         "—".into()
                     } else {
                         sub_text
                     })
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate()
                     .text_xs()
                     .text_color(pal::TEXT_FAINT),
                 ),
-        )
-        .child(
-            view()
-                .px_2()
-                .py_0p5()
-                .rounded_full()
-                .bg(if assigned_cnt > 0 {
-                    pal::brand_soft()
-                } else if unit_cnt > 0 {
-                    pal::MUTED_BG
-                } else {
-                    pal::HOVER_CLEAR
-                })
-                .border_1()
-                .border_color(if assigned_cnt > 0 {
-                    pal::brand_border()
-                } else {
-                    pal::BORDER
-                })
-                .child(
-                    text(if unit_cnt == 0 {
-                        "0".into()
-                    } else if assigned_cnt > 0 {
-                        format!("{assigned_cnt} 台")
-                    } else {
-                        format!("{unit_cnt} 项")
-                    })
-                    .app_class("tabular-nums")
-                    .text_xs()
-                    .font_family(pal::FONT_MONO)
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if assigned_cnt > 0 {
-                        pal::brand_ink()
-                    } else {
-                        pal::TEXT_FAINT
-                    }),
-                ),
-        )
+        );
+
+    view()
+        .relative()
+        .w_full()
+        .min_w(px(0.0))
+        .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+        .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+        .child(item_tab)
+        .when(can_delete, |w| {
+            w.child(dynamic(move || {
+                if !hovered.get() {
+                    return view().into_element();
+                }
+                let c = c_del.clone();
+                let target_model = name_del.clone();
+                view()
+                    .absolute()
+                    .top(px(6.0))
+                    .right(px(8.0))
+                    .child(
+                        button()
+                            .accessibility_label(del_tip)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(22.0))
+                            .rounded(px(6.0))
+                            .cursor(Cursor::Pointer)
+                            .bg(pal::DANGER_SOFT)
+                            .border_1()
+                            .border_color(pal::DANGER_BORDER)
+                            .hover(|h| h.opacity(0.85))
+                            .tooltip(
+                                view()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(5.5))
+                                    .bg(pal::POPOVER_BG)
+                                    .border_1()
+                                    .border_color(pal::control_border())
+                                    .app_class("shadow-md")
+                                    .child(
+                                        text(del_tip)
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(pal::TEXT_PRIMARY),
+                                    ),
+                            )
+                            .on_press(move || {
+                                state.request_delete_model(&c, target_model.clone());
+                            })
+                            .child(icon_svg("trash", 12.0).text_color(pal::DANGER)),
+                    )
+                    .into_element()
+            }))
+        })
         .into_element()
 }
 
@@ -1060,6 +1133,7 @@ struct ModelOverviewSpec {
     torque_sensor_range_nm: Option<f64>,
     unit_count: usize,
     assigned_unit_count: usize,
+    doc_count: usize,
     total_sessions: u64,
     total_scope_samples: u64,
     total_bytes: u64,
@@ -1151,6 +1225,7 @@ fn render_model_database_layout(
                 torque_sensor_range_nm: m.torque_sensor_range_nm,
                 unit_count: m.units.len(),
                 assigned_unit_count: m.assigned_unit_count(),
+                doc_count: m.docs.len(),
                 total_sessions: m.units.iter().map(|u| u.session_count).sum(),
                 total_scope_samples: m.units.iter().map(|u| u.scope_sample_count).sum(),
                 total_bytes: m.units.iter().map(|u| u.total_bytes).sum(),
@@ -1192,6 +1267,9 @@ fn render_model_database_layout(
             return view().into_element();
         };
         let c = c_open.clone();
+        let c_del = c_open.clone();
+        let del_name = ov.name.clone();
+        let has_records = ov.unit_count > 0 || ov.doc_count > 0;
         match ov.project_path {
             Some(p) => view()
                 .flex()
@@ -1206,6 +1284,15 @@ fn render_model_database_layout(
                         BtnTone::Primary,
                         false,
                         move || state.open_model_project(&c, p.clone()),
+                    ))
+                })
+                .when(has_records, |v| {
+                    v.child(action_btn(
+                        "清空记录",
+                        Some("trash"),
+                        BtnTone::Danger,
+                        false,
+                        move || state.request_delete_model(&c_del, del_name.clone()),
                     ))
                 })
                 .into_element(),
@@ -1238,6 +1325,13 @@ fn render_model_database_layout(
                         false,
                         move || capture::reveal_file(&reveal_target),
                     ))
+                    .child(action_btn(
+                        "删除型号",
+                        Some("trash"),
+                        BtnTone::Danger,
+                        false,
+                        move || state.request_delete_model(&c_del, del_name.clone()),
+                    ))
                     .into_element()
             }
         }
@@ -1246,7 +1340,7 @@ fn render_model_database_layout(
 
     let overview_body = dynamic(move || {
         let Some(model) = overview_memo.get() else {
-            return empty_box("database", "未找到该型号配置");
+            return empty_state("database", "未找到该型号配置");
         };
         if model.is_external {
             let folder_name = model
@@ -1415,7 +1509,7 @@ fn render_model_database_layout(
     let units_body = dynamic(move || {
         let keys = unit_keys_memo.get();
         if keys.is_empty() {
-            return empty_box("database", "该型号下暂无已入库编号");
+            return empty_state("database", "该型号下暂无已入库编号");
         }
         let mut grid = view().flex().flex_row().flex_wrap().w_full().gap_3();
         for (unit_sn, unit_unassigned, unit_dir_key) in keys {
@@ -2107,6 +2201,9 @@ fn render_unit_card(
     let c_open = ctx.clone();
     let m_open = model_name.to_owned();
     let sn_open = unit_sn.clone();
+    let c_del = ctx.clone();
+    let m_del = model_name.to_owned();
+    let sn_del = unit_sn.clone();
     let m_memo = model_name.to_owned();
     let sn_memo = unit_sn.clone();
     let sn_fallback = unit_sn;
@@ -2120,12 +2217,10 @@ fn render_unit_card(
             .cloned()
     });
 
-    button()
+    let card_btn = button()
         .flex()
         .flex_col()
-        .w(px(340.0))
-        .min_w(px(280.0))
-        .flex_grow(1.0)
+        .w_full()
         .p_3p5()
         .gap_2p5()
         .rounded(px(12.0))
@@ -2149,6 +2244,8 @@ fn render_unit_card(
                 .items_center()
                 .justify_between()
                 .w_full()
+                .min_w(px(0.0))
+                .pr(px(30.0))
                 .gap_2()
                 .child(
                     view()
@@ -2157,12 +2254,15 @@ fn render_unit_card(
                         .items_center()
                         .flex_1()
                         .min_w(px(0.0))
+                        .overflow_hidden()
                         .gap_2()
-                        .child(icon_svg("cpu", 15.0).text_color(if unit_unassigned {
-                            pal::TEXT_MUTED
-                        } else {
-                            pal::brand_ink()
-                        }))
+                        .child(icon_svg("cpu", 15.0).flex_shrink_0().text_color(
+                            if unit_unassigned {
+                                pal::TEXT_MUTED
+                            } else {
+                                pal::brand_ink()
+                            },
+                        ))
                         .child(
                             text(move || {
                                 let title = unit_memo
@@ -2183,7 +2283,9 @@ fn render_unit_card(
                                     });
                                 SharedString::from(title)
                             })
+                            .flex_1()
                             .min_w(px(0.0))
+                            .overflow_hidden()
                             .truncate()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -2199,11 +2301,16 @@ fn render_unit_card(
                         .gap_1p5()
                         .child(dynamic(move || {
                             if let Some(u) = unit_memo.get()
-                                && u.label.is_some()
                                 && let Some(uid) = u.mcu_uid.as_deref()
+                                && rt_shared::device_sn::distinct_label(
+                                    u.label.as_deref(),
+                                    Some(uid),
+                                )
+                                .is_some()
                             {
                                 text(rt_shared::device_sn::format_uid_badge(uid, 16))
                                     .app_class("tabular-nums")
+                                    .whitespace_nowrap()
                                     .text_xs()
                                     .font_family(pal::FONT_MONO)
                                     .text_color(pal::TEXT_FAINT)
@@ -2313,7 +2420,50 @@ fn render_unit_card(
                         ),
                 )
                 .into_element()
-        }))
+        }));
+
+    view()
+        .relative()
+        .w(px(340.0))
+        .min_w(px(280.0))
+        .flex_grow(1.0)
+        .child(card_btn)
+        .child(
+            view().absolute().top(px(11.0)).right(px(12.0)).child(
+                button()
+                    .accessibility_label("删除样品")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(26.0))
+                    .rounded(px(6.0))
+                    .cursor(Cursor::Pointer)
+                    .bg(pal::DANGER_SOFT)
+                    .border_1()
+                    .border_color(pal::DANGER_BORDER)
+                    .hover(|h| h.opacity(0.85))
+                    .tooltip(
+                        view()
+                            .px_2()
+                            .py_1()
+                            .rounded(px(5.5))
+                            .bg(pal::POPOVER_BG)
+                            .border_1()
+                            .border_color(pal::control_border())
+                            .app_class("shadow-md")
+                            .child(
+                                text("删除样品")
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal::TEXT_PRIMARY),
+                            ),
+                    )
+                    .on_press(move || {
+                        state.request_delete_unit(&c_del, m_del.clone(), sn_del.clone());
+                    })
+                    .child(icon_svg("trash", 13.0).text_color(pal::DANGER)),
+            ),
+        )
         .into_element()
 }
 
@@ -2348,6 +2498,9 @@ fn render_unit_detail_view(
     sn: String,
 ) -> AnyElement {
     let c_body = ctx.clone();
+    let c_del = ctx.clone();
+    let m_del = model_name.clone();
+    let sn_del = sn.clone();
     let m_hdr = model_name.clone();
     let sn_hdr = sn.clone();
     let header_title = computed(move || {
@@ -2472,25 +2625,10 @@ fn render_unit_detail_view(
                 .overflow_hidden()
                 .child(dynamic(move || {
                     if show_loading.get() {
-                        return view()
-                            .flex()
-                            .flex_1()
-                            .size_full()
-                            .items_center()
-                            .justify_center()
-                            .py_12()
-                            .gap_2()
-                            .child(
-                                icon_svg("loader-circle", 20.0)
-                                    .text_color(pal::brand_ink())
-                                    .animate_spin(),
-                            )
-                            .child(
-                                text("正在读取设备测试数据与 SQLite 数据库...")
-                                    .text_sm()
-                                    .text_color(pal::TEXT_MUTED),
-                            )
-                            .into_element();
+                        return empty_state(
+                            "loader-circle",
+                            "正在读取设备测试数据与 SQLite 数据库...",
+                        );
                     }
                     if !has_detail.get() {
                         return empty_state("database", "未能加载该编号数据");
@@ -2503,7 +2641,7 @@ fn render_unit_detail_view(
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_start()
+                .justify_between()
                 .flex_shrink_0()
                 .w_full()
                 .px_4()
@@ -2517,7 +2655,189 @@ fn render_unit_detail_view(
                     BtnTone::Outline,
                     false,
                     move || state.back_to_model(),
+                ))
+                .child(action_btn(
+                    "删除样品",
+                    Some("trash"),
+                    BtnTone::Danger,
+                    false,
+                    move || state.request_delete_unit(&c_del, m_del.clone(), sn_del.clone()),
                 )),
+        )
+        .into_element()
+}
+
+fn render_delete_confirm_modal(
+    ctx: &StudioCtx,
+    state: DatabaseState,
+    target: PendingDelete,
+) -> AnyElement {
+    on_key_with(
+        "escape",
+        KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            over_focused: nsh_core::keymap::OverFocused::Always,
+            ..Default::default()
+        },
+        move |_| state.cancel_pending_delete(),
+    );
+
+    let (title, desc, confirm_label) = match target {
+        PendingDelete::Model {
+            model_name,
+            is_external,
+            unit_count,
+            doc_count,
+            ..
+        } => {
+            if is_external {
+                (
+                    "删除非工程型号记录",
+                    format!(
+                        "确定删除 \"{model_name}\" 吗? 将清除该型号下的 {unit_count} 个样品, {doc_count} 份资料及本地设备记录目录."
+                    ),
+                    "删除型号",
+                )
+            } else {
+                (
+                    "清空型号数据库记录",
+                    format!(
+                        "确定清空 \"{model_name}\" 的全部数据库记录吗? 将清除 {unit_count} 个样品, {doc_count} 份资料及本地测试文件, 工程配置文件 (.rtcode.json) 不会被删除."
+                    ),
+                    "清空记录",
+                )
+            }
+        }
+        PendingDelete::Unit {
+            model_name,
+            display_title,
+            ..
+        } => (
+            "删除样品记录",
+            format!(
+                "确定从 \"{model_name}\" 中删除样品 \"{display_title}\" 吗? 该样品的会话日志, 示波器波形, 测试报告与截屏录屏将被一并清除."
+            ),
+            "删除样品",
+        ),
+        PendingDelete::TestReport {
+            model_name,
+            sn,
+            file_name,
+            ..
+        } => (
+            "删除测试报告",
+            format!("确定删除 \"{model_name} / {sn}\" 下的测试报告 \"{file_name}\" 吗?"),
+            "删除报告",
+        ),
+        PendingDelete::Session {
+            model_name,
+            sn,
+            session_id,
+            started_at,
+            ..
+        } => {
+            let msg = if started_at.is_empty() {
+                format!(
+                    "确定删除 \"{model_name} / {sn}\" 的会话 #{session_id} 及其关联事件, 快照与录波数据吗?"
+                )
+            } else {
+                format!(
+                    "确定删除 \"{model_name} / {sn}\" 的会话 #{session_id} ({started_at}) 及其关联事件, 快照与录波数据吗?"
+                )
+            };
+            ("删除连接会话", msg, "删除会话")
+        }
+    };
+
+    let c_confirm = ctx.clone();
+    let busy = state.busy_action.get();
+
+    view()
+        .app_class(crate::ui::theme::MODAL_BACKDROP_CLASS)
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(AdaptiveColor::rgb(0x000000, 0x000000).opacity(0.45))
+        .child(
+            view()
+                .app_class(crate::ui::theme::MODAL_CARD_CLASS)
+                .flex()
+                .flex_col()
+                .w(px(420.0))
+                .max_w(relative(0.92))
+                .overflow_hidden()
+                .p_4()
+                .gap_3()
+                .rounded_xl()
+                .bg(pal::POPOVER_BG)
+                .border_1()
+                .border_color(pal::BORDER_STRONG)
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(icon_svg("trash", 15.0).text_color(pal::DANGER))
+                                .child(
+                                    text(title)
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(pal::TEXT_PRIMARY),
+                                ),
+                        )
+                        .child(
+                            button()
+                                .size(px(26.0))
+                                .rounded_md()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor(Cursor::Pointer)
+                                .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                .on_press(move || state.cancel_pending_delete())
+                                .child(icon_svg("x", 14.0).text_color(pal::TEXT_MUTED)),
+                        ),
+                )
+                .child(
+                    text(desc)
+                        .w_full()
+                        .min_w(px(0.0))
+                        .text_xs()
+                        .line_height(px(18.0))
+                        .text_color(pal::TEXT_SECONDARY),
+                )
+                .child(
+                    view()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .gap_2()
+                        .pt_1()
+                        .child(action_btn(
+                            "取消",
+                            None,
+                            BtnTone::Outline,
+                            busy,
+                            move || state.cancel_pending_delete(),
+                        ))
+                        .child(action_btn(
+                            confirm_label,
+                            Some("trash"),
+                            BtnTone::Danger,
+                            busy,
+                            move || state.confirm_pending_delete(&c_confirm),
+                        )),
+                ),
         )
         .into_element()
 }
@@ -2539,4 +2859,137 @@ fn render_detail_body(ctx: &StudioCtx, state: DatabaseState) -> AnyElement {
 fn format_trim_f64(v: f64) -> String {
     let raw = format!("{v:.2}");
     raw.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::store::{DatabaseModel, DatabaseUnitSummary};
+    use super::*;
+    use nsh_core::{ApproxTextEngine, Core, MountItem, Size, element::Root};
+    use std::path::PathBuf;
+
+    #[derive(Debug, Clone, PartialEq, Eq, Props)]
+    struct UnitCardTestProps {
+        label: Option<String>,
+        live: bool,
+    }
+
+    #[test]
+    fn unit_card_header_deduplicates_uid_label_and_never_overlaps_uid_badge() {
+        crate::install();
+
+        #[component]
+        fn UnitCardHarness(props: UnitCardTestProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let doc = crate::ui::workbench::load_repo_workbench();
+            let ctx = StudioCtx::new_headless(doc, true);
+            super::super::bind(&ctx);
+            let state = DatabaseState::get(&ctx);
+            let uid = "200037001651333532333638".to_owned();
+            state.models.set(Rc::new(vec![DatabaseModel {
+                name: "FSANeo".into(),
+                project_path: None,
+                project_dir: PathBuf::new(),
+                units_root: PathBuf::new(),
+                is_external: false,
+                actuator_name: String::new(),
+                mcu: String::new(),
+                board_model: String::new(),
+                rated_current_a: None,
+                max_current_a: None,
+                reducer_ratio: None,
+                rated_output_torque_nm: None,
+                max_output_torque_nm: None,
+                encoder_name: String::new(),
+                encoder_detail: String::new(),
+                torque_sensor: None,
+                torque_sensor_range_nm: None,
+                units: vec![DatabaseUnitSummary {
+                    sn: uid.clone(),
+                    mcu_uid: Some(uid.clone()),
+                    label: props.label.clone(),
+                    is_unassigned: false,
+                    dir: PathBuf::new(),
+                    session_count: 17,
+                    event_count: 0,
+                    error_event_count: 18,
+                    param_snapshot_count: 23,
+                    calibration_count: 7,
+                    db_file_count: 1,
+                    scope_block_count: 0,
+                    scope_sample_count: 50_810_000,
+                    test_report_count: 0,
+                    latest_test_verdict: None,
+                    latest_test_summary: String::new(),
+                    backup_count: 0,
+                    screenshot_count: 0,
+                    recording_count: 0,
+                    total_bytes: 1_782_000_000,
+                    last_activity: "2026-12-29 18:34:52".into(),
+                }],
+                docs: Vec::new(),
+                records_db_path: PathBuf::new(),
+            }]));
+            let live = props.live;
+            let live_memo = computed(move || live);
+            render_unit_card(&ctx, state, "FSANeo", uid, false, live_memo)
+        }
+
+        {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(340.0), px(220.0)));
+            let root = Root::new::<UnitCardHarness>(|| UnitCardTestProps {
+                label: Some("200037001651333532333638".into()),
+                live: false,
+            });
+            core.mount_root(&root);
+            let batch = core.commit().expect("card mounted");
+            let texts: Vec<String> = batch
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    MountItem::Text { text, .. } => Some(text.text.to_string()),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                !texts.iter().any(|t| t.starts_with("编号 ")),
+                "UID should not render as 编号: {texts:?}"
+            );
+            assert_eq!(
+                texts
+                    .iter()
+                    .filter(|t| t.as_str() == "UID 20003700..32333638")
+                    .count(),
+                1,
+                "UID should render once: {texts:?}"
+            );
+        }
+
+        {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(340.0), px(220.0)));
+            let root = Root::new::<UnitCardHarness>(|| UnitCardTestProps {
+                label: Some("20261229-高低温老化耐久测试长名称样机-A001".into()),
+                live: true,
+            });
+            core.mount_root(&root);
+            let batch = core.commit().expect("card mounted");
+            let mut title_id = None;
+            let mut uid_id = None;
+            for item in &batch.items {
+                if let MountItem::Text { id, text, .. } = item {
+                    let s = text.text.to_string();
+                    if s.starts_with("编号 ") {
+                        title_id = Some(*id);
+                    } else if s == "UID 20003700..32333638" {
+                        uid_id = Some(*id);
+                    }
+                }
+            }
+            let title_m = core.measure(title_id.expect("title mounted")).unwrap();
+            let uid_m = core.measure(uid_id.expect("uid badge mounted")).unwrap();
+            assert!(
+                title_m.page.x.0 + title_m.frame.size.width.0 <= uid_m.page.x.0 + 0.5,
+                "title ({title_m:?}) overlapped uid badge ({uid_m:?})"
+            );
+        }
+    }
 }

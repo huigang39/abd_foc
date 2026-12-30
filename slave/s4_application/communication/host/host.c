@@ -82,7 +82,7 @@ static void accept(HostState *host_state,
     const uint16_t word = mailbox->controlword;
     const int8_t mode = mailbox->mode;
     const uint8_t raw_flags = mailbox->flags;
-    const bool thermal = raw_flags >= 0x90u && raw_flags <= 0x94u;
+    const bool thermal = raw_flags >= 0x90u && raw_flags <= 0x93u;
     const uint8_t flags = thermal ? 128u : raw_flags;
     const bool review_commit = flags == 130u;
     const bool review_discard = flags == 131u;
@@ -90,15 +90,15 @@ static void accept(HostState *host_state,
     const bool review_action = review_commit || review_discard || review_hold;
     const bool nonlinear = (flags & 8u) != 0;
     const bool friction = flags == 128u;
-    const bool ripple = flags == 129u;
+    const bool harmonic_reducer_torque_ripple = flags == 129u;
     const bool pd_override = !review_action && (flags & 4u) != 0u;
     const bool tuning_write = !review_action && (word & HOST_CONTROLWORD_TUNING_WRITE) != 0u;
-    const uint8_t calibration_kind = ripple           ? 5u
-                                     : friction       ? 4u
-                                     : !nonlinear     ? 0u
-                                     : (flags & 16u)  ? 3u
-                                     : (flags & 128u) ? 2u
-                                                      : 1u;
+    const uint8_t calibration_kind = harmonic_reducer_torque_ripple ? 5u
+                                     : friction                     ? 4u
+                                     : !nonlinear                   ? 0u
+                                     : (flags & 16u)                ? 3u
+                                     : (flags & 128u)               ? 2u
+                                                                    : 1u;
     const bool sensorless_cal = friction && sensorless_hfi_calibration(drive_config);
     const bool sensorless = sensorless_active(drive_config, mode) || sensorless_cal;
     const uint32_t faults = blocking_faults(mode, previous->faults, sensorless);
@@ -145,12 +145,13 @@ static void accept(HostState *host_state,
         mode_supported(mode, drive_config) &&
         (nonlinear ? drive_config->encoder_calibration_enabled && !(flags & 103u) &&
                          (flags & 144u) != 144u
-         : ripple        ? drive_config->torque_ripple_identification_enabled
+         : harmonic_reducer_torque_ripple
+             ? drive_config->harmonic_reducer_torque_ripple_identification_enabled
          : friction      ? drive_config->friction_identification_enabled
          : review_action ? (!(word & 8u) && ((review_discard && previous->calibrating) ||
                                              (!previous->gate_enabled && !previous->calibrating)))
                          : (flags & ~119u) == 0u);
-    if ((friction || ripple) &&
+    if ((friction || harmonic_reducer_torque_ripple) &&
         ((word & 8u) || (!previous->alignment_ready && !sensorless_cal) ||
          (previous->gate_enabled && !previous->calibrating) ||
          (host_state->calibration_requested && host_state->calibration_kind != calibration_kind)))
@@ -175,7 +176,8 @@ static void accept(HostState *host_state,
                          ((tuning_mask & HOST_TUNING_TORQUE_LIMIT) && !isfinite(values[13])) ||
                          raw_values[14] != 0u))
         valid = false;
-    if (!review_action && (flags & 1u) && !ripple && !drive_config->calibration_enabled)
+    if (!review_action && (flags & 1u) && !harmonic_reducer_torque_ripple &&
+        !drive_config->calibration_enabled)
         valid = false;
     const bool sound_pcm_pdo = !tuning_write && flags == 0 && isfinite(values[11]) &&
                                values[11] >= SOUND_PCM_PDO_MAGIC_BASE &&
@@ -226,7 +228,8 @@ static void accept(HostState *host_state,
     }
     float minimum = 0.0f, maximum = 0.0f, iq = 0.0f;
     bool id_valid = false;
-    if (mode == 10) {
+    const bool mode_allows_id = mode != -124 && mode != 6;
+    if (mode_allows_id) {
         if (valid && isfinite(drive_config->current.current_limit_a) &&
             drive_config->current.current_limit_a >= 0.0f) {
             const float current_limit = drive_config->current.current_limit_a;
@@ -295,7 +298,7 @@ static void accept(HostState *host_state,
     if ((word & 0x10u) && (!(host_state->command_controlword & 0x10u) || mode != host_state->mode))
         ++host_state->setpoint_sequence;
     host_state->mode = mode;
-    host_state->id_a = mode == 10 ? values[3] : 0.0f;
+    host_state->id_a = mode_allows_id ? values[3] : 0.0f;
     host_state->iq_a = iq;
     host_state->effort = values[2];
     host_state->position_rad = values[0];

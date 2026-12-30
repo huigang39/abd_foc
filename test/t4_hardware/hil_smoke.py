@@ -52,8 +52,8 @@ BOARD_PROFILES: Dict[str, BoardProfile] = {
     ),
     "yita": BoardProfile(
         id="yita",
-        label="YITA 代表板 (YITA_100P · HPM5E3Y)",
-        project_rel="projects/YITA_100P/YITA_100P.rtcode.json",
+        label="YITA 代表板 (YITA_100P_C · HPM5E3Y)",
+        project_rel="projects/YITA_100P_C/YITA_100P_C.rtcode.json",
         jlink_device="HPM5E31",
     ),
 }
@@ -158,18 +158,24 @@ class Bench:
     def configure(self):
         args = self.args
         config = {"transport": args.transport, "sampleHz": args.sample_hz}
-        if args.transport == "jlink":
+        if args.transport == "debugger":
             if args.probe:
-                config["jlinkProbe"] = args.probe
-            config["jlinkDevice"] = args.device or self.board.jlink_device
-        elif args.transport == "canfd":
+                config["debuggerProbe"] = args.probe
+            config["debuggerDevice"] = args.device or self.board.jlink_device
+        elif args.transport == "can":
+            if args.protocol:
+                config["canProtocol"] = args.protocol
             if args.adapter:
-                config["canfdAdapter"] = args.adapter
-            config["canfdNodeId"] = args.node_id
-        elif args.transport == "ethercat":
+                config["canAdapter"] = args.adapter
+            config["canNodeId"] = args.node_id
+        elif args.transport == "ethernet":
+            if args.protocol:
+                config["ethernetProtocol"] = args.protocol
             if args.nic:
-                config["ethercatNic"] = args.nic
-            config["ethercatSlave"] = args.slave
+                config["ethernetNic"] = args.nic
+            if args.host:
+                config["ethernetHost"] = args.host
+            config["ethernetSlave"] = args.slave
         state = self.call("device.configure", config)
         if state.get("transport") != args.transport:
             raise RuntimeError("通信方式未按预期配置")
@@ -525,12 +531,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--board", choices=sorted(BOARD_PROFILES), default="neo", help="代表板预设 (neo / yita)")
     parser.add_argument("--project", type=Path, help="覆盖默认工程 *.rtcode.json 路径")
     parser.add_argument("--bin-dir", type=Path, default=ROOT / "target" / "debug")
-    parser.add_argument("--transport", choices=("jlink", "canfd", "ethercat", "virtual"), help="默认 virtual, 使用实机必须明确指定通信方式")
-    parser.add_argument("--probe", help="J-Link 序列号")
-    parser.add_argument("--device", help="J-Link 目标芯片名 (覆盖代表板默认值)")
-    parser.add_argument("--adapter", help="CAN-FD 适配器标识")
-    parser.add_argument("--node-id", type=int, default=1, help="CAN-FD 从站节点号")
-    parser.add_argument("--nic", help="EtherCAT 网卡标识")
+    parser.add_argument("--transport", choices=("debugger", "can", "ethernet", "virtual"), help="默认 virtual, 使用实机必须明确指定通信方式")
+    parser.add_argument("--protocol", choices=("ethercat", "fsa_v3", "fsa_v2", "canfd", "canopen"), help="以太网或 CAN 子协议")
+    parser.add_argument("--probe", help="调试器序列号")
+    parser.add_argument("--device", help="调试器目标芯片名 (覆盖代表板默认值)")
+    parser.add_argument("--adapter", help="CAN 适配器标识")
+    parser.add_argument("--node-id", type=int, default=1, help="CAN 从站节点号")
+    parser.add_argument("--nic", help="以太网 EtherCAT 网卡标识")
+    parser.add_argument("--host", help="以太网 FSA 执行器 IP 地址")
     parser.add_argument("--slave", type=int, default=1, help="EtherCAT 从站序号")
     parser.add_argument("--device-sn", help="测试台架设备 SN 标识")
     parser.add_argument("--firmware", type=Path, help="待烧录固件文件 (.bin/.hex)")

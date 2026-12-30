@@ -256,68 +256,80 @@
   },
   {
     "page": "algo-compensator",
-    "title": "负载力矩倍频补偿",
-    "items": [
-      {"index": "7101", "field": "torque_harmonic.gain"},
-      {"index": "7102", "field": "torque_harmonic.limitNm"}
-    ]
-  },
-  {
-    "page": "algo-compensator",
     "title": "摩擦补偿",
     "items": [
-      {"index": "7201", "field": "friction.gain"},
-      {"index": "7202", "field": "friction.limitA"}
-    ]
-  },
-  {
-    "page": "algo-compensator",
-    "title": "振动抑制",
-    "items": [
-      {"index": "7301", "field": "vibration_damping.gain"},
-      {"index": "7302", "field": "vibration_damping.rateGain"},
-      {"index": "7303", "field": "vibration_damping.velocityGain"},
-      {"index": "7304", "field": "vibration_damping.highpassHz"},
-      {"index": "7305", "field": "vibration_damping.lowpassHz"},
-      {"index": "7306", "field": "vibration_damping.limitNm"}
+      {"index": "7101", "field": "friction.gain"},
+      {"index": "7102", "field": "friction.limitA"}
     ]
   },
   {
     "page": "algo-compensator",
     "title": "齿槽转矩补偿",
     "items": [
-      {"index": "7401", "field": "cogging.gain"},
-      {"index": "7402", "field": "cogging.limitA"}
+      {"index": "7103", "field": "cogging.gain"},
+      {"index": "7104", "field": "cogging.limitA"}
     ]
   },
   {
-    "page": "algo-filter",
-    "title": "负载力矩低通滤波器",
+    "page": "algo-compensator",
+    "title": "谐波减速机力矩倍频补偿",
     "items": [
-      {"index": "8101", "field": "load_torque_low_pass.cutoffHz"}
+      {"index": "7201", "field": "harmonic_reducer_torque_harmonic.gain"},
+      {"index": "7202", "field": "harmonic_reducer_torque_harmonic.limitNm"}
     ]
   },
   {
-    "page": "algo-filter",
-    "title": "负载力矩动态陷波器",
+    "page": "algo-compensator",
+    "title": "力矩传感器热梯度补偿",
     "items": [
-      {"index": "8201", "field": "load_torque_motor_velocity_notch.multiplier1"},
-      {"index": "8202", "field": "load_torque_motor_velocity_notch.multiplier2"},
-      {"index": "8203", "field": "load_torque_motor_velocity_notch.multiplier3"},
-      {"index": "8204", "field": "load_torque_motor_velocity_notch.multiplier4"},
-      {"index": "8205", "field": "load_torque_motor_velocity_notch.multiplier5"},
-      {"index": "8206", "field": "load_torque_motor_velocity_notch.multiplier6"},
-      {"index": "8207", "field": "load_torque_motor_velocity_notch.multiplier7"},
-      {"index": "8208", "field": "load_torque_motor_velocity_notch.multiplier8"},
-      {"index": "8209", "field": "load_torque_motor_velocity_notch.q"}
+      {"index": "7301", "field": "torque_thermal_gradient.gain"},
+      {"index": "7302", "field": "torque_thermal_gradient.tempGainNmPerC"},
+      {"index": "7303", "field": "torque_thermal_gradient.conductionTauS"},
+      {"index": "7304", "field": "torque_thermal_gradient.frictionGain"},
+      {"index": "7305", "field": "torque_thermal_gradient.frictionTauS"},
+      {"index": "7306", "field": "torque_thermal_gradient.limitNm"}
+    ]
+  },
+  {
+    "page": "algo-compensator",
+    "title": "振动抑制",
+    "items": [
+      {"index": "7401", "field": "vibration_damping.gain"},
+      {"index": "7402", "field": "vibration_damping.rateGain"},
+      {"index": "7403", "field": "vibration_damping.velocityGain"},
+      {"index": "7404", "field": "vibration_damping.highpassHz"},
+      {"index": "7405", "field": "vibration_damping.lowpassHz"},
+      {"index": "7406", "field": "vibration_damping.limitNm"}
     ]
   },
   {
     "page": "algo-filter",
     "title": "温度低通滤波器",
     "items": [
-      {"index": "8301", "field": "temperature_low_pass.motorCutoffHz"},
-      {"index": "8302", "field": "temperature_low_pass.boardCutoffHz"}
+      {"index": "8101", "field": "temperature_low_pass.motorCutoffHz"},
+      {"index": "8102", "field": "temperature_low_pass.boardCutoffHz"}
+    ]
+  },
+  {
+    "page": "algo-filter",
+    "title": "负载力矩低通滤波器",
+    "items": [
+      {"index": "8201", "field": "load_torque_low_pass.cutoffHz"}
+    ]
+  },
+  {
+    "page": "algo-filter",
+    "title": "谐波减速机力矩动态陷波器",
+    "items": [
+      {"index": "8301", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier1"},
+      {"index": "8302", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier2"},
+      {"index": "8303", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier3"},
+      {"index": "8304", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier4"},
+      {"index": "8305", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier5"},
+      {"index": "8306", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier6"},
+      {"index": "8307", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier7"},
+      {"index": "8308", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier8"},
+      {"index": "8309", "field": "harmonic_reducer_load_torque_motor_velocity_notch.q"}
     ]
   },
   {
@@ -344,22 +356,16 @@
       {"index": "9301", "field": "frictionModel"},
       {"index": "9302", "field": "frictionVelocityRadS"},
       {"index": "9303", "field": "frictionHeatRate"},
-      {"index": "9304", "field": "frictionHeatLimitA"}
+      {"index": "9304", "field": "frictionHeatLimitA"},
+      {"index": "9305", "field": "coggingCurrentA"}
     ]
   },
   {
     "page": "algo-calibration",
-    "title": "负载力矩倍频辨识",
+    "title": "谐波减速机力矩倍频辨识",
     "items": [
-      {"index": "9401", "field": "rippleVelocityRadS"},
-      {"index": "9402", "field": "rippleCurrentA"}
-    ]
-  },
-  {
-    "page": "algo-calibration",
-    "title": "摩擦与齿槽辨识",
-    "items": [
-      {"index": "9501", "field": "coggingCurrentA"}
+      {"index": "9401", "field": "harmonicReducerTorqueRippleVelocityRadS"},
+      {"index": "9402", "field": "harmonicReducerTorqueRippleCurrentA"}
     ]
   },
   {
@@ -631,21 +637,21 @@
   },
   {
     "page": "app-fault",
-    "title": "负载力矩倍频辨识",
+    "title": "谐波减速机力矩倍频辨识",
     "items": [
-      {"index": "DB01", "field": "calibration_050c.rippleReadyMs"},
-      {"index": "DB02", "field": "calibration_050c.rippleDataMs"},
-      {"index": "DB03", "field": "calibration_050d.rippleStepMs"},
-      {"index": "DB04", "field": "calibration_050e.rippleTimeS"},
-      {"index": "DB05", "field": "calibration_050e.rippleSettleMs"},
-      {"index": "DB06", "field": "calibration_050e.rippleMeanRatio"},
-      {"index": "DB07", "field": "calibration_050e.rippleVelocityRatio"},
-      {"index": "DB08", "field": "calibration_050f.rippleMaxFactor"},
-      {"index": "DB09", "field": "calibration_050f.rippleMinLimit"},
-      {"index": "DB0A", "field": "calibration_0510.rippleBinSamples"},
-      {"index": "DB0B", "field": "calibration_0510.rippleStepTurns"},
-      {"index": "DB0C", "field": "calibration_0511.rippleResidualNm"},
-      {"index": "DB0D", "field": "calibration_0511.rippleAmplitude"}
+      {"index": "DB01", "field": "calibration_050c.harmonicReducerTorqueRippleReadyMs"},
+      {"index": "DB02", "field": "calibration_050c.harmonicReducerTorqueRippleDataMs"},
+      {"index": "DB03", "field": "calibration_050d.harmonicReducerTorqueRippleStepMs"},
+      {"index": "DB04", "field": "calibration_050e.harmonicReducerTorqueRippleTimeS"},
+      {"index": "DB05", "field": "calibration_050e.harmonicReducerTorqueRippleSettleMs"},
+      {"index": "DB06", "field": "calibration_050e.harmonicReducerTorqueRippleMeanRatio"},
+      {"index": "DB07", "field": "calibration_050e.harmonicReducerTorqueRippleVelocityRatio"},
+      {"index": "DB08", "field": "calibration_050f.harmonicReducerTorqueRippleMaxFactor"},
+      {"index": "DB09", "field": "calibration_050f.harmonicReducerTorqueRippleMinLimit"},
+      {"index": "DB0A", "field": "calibration_0510.harmonicReducerTorqueRippleBinSamples"},
+      {"index": "DB0B", "field": "calibration_0510.harmonicReducerTorqueRippleStepTurns"},
+      {"index": "DB0C", "field": "calibration_0511.harmonicReducerTorqueRippleResidualNm"},
+      {"index": "DB0D", "field": "calibration_0511.harmonicReducerTorqueRippleAmplitude"}
     ]
   },
   {
@@ -693,7 +699,7 @@
   },
   {
     "page": "calibration-data",
-    "title": "负载力矩倍频辨识",
+    "title": "谐波减速机力矩倍频辨识",
     "items": [
       {"index": "E301"},
       {"index": "E302"},

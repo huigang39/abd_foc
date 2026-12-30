@@ -76,11 +76,12 @@ impl<'a> Drive<'a> {
             armed: false,
         };
         drive.disable()?;
+        let _ = call_ok(orch, "rtlink", "pdo.set_shaft", json!({"shaft": "output"}));
         Ok(drive)
     }
 
     fn read(&self) -> Result<Value, String> {
-        let fast = rpc_ok(
+        let fast = call_ok(
             self.orch,
             "rtlink",
             "device.query",
@@ -91,7 +92,7 @@ impl<'a> Drive<'a> {
     }
 
     pub(super) fn disable(&mut self) -> Result<(), String> {
-        if let Err(err) = rpc_ok(
+        if let Err(err) = call_ok(
             self.orch,
             "rtlink",
             "device.disable",
@@ -102,7 +103,7 @@ impl<'a> Drive<'a> {
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
-            let fast = rpc_ok(
+            let fast = call_ok(
                 self.orch,
                 "rtlink",
                 "device.query",
@@ -139,14 +140,14 @@ impl<'a> Drive<'a> {
 
     pub(super) fn set_id_target(&self, value: f64) -> Result<(), String> {
         let mode = self.mode.ok_or("驱动尚未使能")?;
-        if mode != 10 {
-            return Err("d 轴电流给定仅支持 CST(10) 模式".into());
+        if matches!(mode, -124 | 6) {
+            return Err("当前模式不支持 d 轴电流给定".into());
         }
         let _ = self.feedback()?;
         if !(value as f32).is_finite() {
             return Err("d 轴电流目标无效".into());
         }
-        rpc_ok(
+        call_ok(
             self.orch,
             "rtlink",
             "pdo.write",
@@ -175,7 +176,7 @@ impl<'a> Drive<'a> {
             position(&idle)?;
         }
         channel(&idle, "iq_a")?;
-        rpc_ok(
+        call_ok(
             self.orch,
             "rtlink",
             "pdo.write",
@@ -186,7 +187,7 @@ impl<'a> Drive<'a> {
         check_cancelled(self.cancel)?;
         self.armed = true;
         self.max_current = max_current;
-        rpc_ok(
+        call_ok(
             self.orch,
             "rtlink",
             "pdo.enable_neutral",
@@ -236,7 +237,7 @@ impl<'a> Drive<'a> {
         if !(value as f32).is_finite() {
             return Err("控制目标无效".into());
         }
-        rpc_ok(
+        call_ok(
             self.orch,
             "rtlink",
             "pdo.write",

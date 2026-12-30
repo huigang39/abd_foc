@@ -26,7 +26,9 @@ pub mod sensorless {
         }
         let mut children =
             items(&project["instances"]["algo-observer"]["parameters"]["children"]).to_vec();
-        if kind != "none" {
+        if kind == "none" {
+            children.retain(|child| !matches!(string(&child["type"]), "flux" | "smo"));
+        } else {
             for observer in ["flux", "smo"] {
                 if !children.iter().any(|child| child["type"] == observer) {
                     children.push(localized(

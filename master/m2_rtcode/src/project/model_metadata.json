@@ -40,7 +40,7 @@
       ],
       "defaults": {}
     },
-    "load_torque_motor_velocity_notch": {
+    "harmonic_reducer_load_torque_motor_velocity_notch": {
       "group": "固定功能",
       "quantities": [
         "sensor-torque"
@@ -311,7 +311,7 @@
       "fixedFunction": "load_torque_notch"
     },
     {
-      "id": "load_torque_motor_velocity_notch.output",
+      "id": "harmonic_reducer_load_torque_motor_velocity_notch.output",
       "port": "output",
       "label": "动态陷波后的负载力矩",
       "quantity": "sensor-torque",
@@ -319,8 +319,8 @@
       "type": "f32",
       "count": 1,
       "module": "algo-filter",
-      "child": "load_torque_motor_velocity_notch",
-      "fixedFunction": "load_torque_motor_velocity_notch"
+      "child": "harmonic_reducer_load_torque_motor_velocity_notch",
+      "fixedFunction": "harmonic_reducer_load_torque_motor_velocity_notch"
     },
     {
       "id": "sensor.motor_angle",

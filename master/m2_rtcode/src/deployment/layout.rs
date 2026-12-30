@@ -466,10 +466,18 @@ pub fn auto_configure_bootloader(project: &mut Value, spec: &DeploymentSpec) -> 
     {
         if b2_secs.len() >= 7 {
             project["memory"]["placementMode"] = json!("firmware");
+            let peer_managed = spec
+                .cores
+                .iter()
+                .skip(1)
+                .any(|c| c.ownership == CoreOwnership::Managed);
+            let pkg_start = usize::from(peer_managed);
+            let split_journals = b2_secs.len() >= pkg_start + 7;
+            let app_end = if split_journals { 3 } else { 2 };
             let mut fw = serde_json::Map::new();
             fw.insert(
                 primary_core.clone(),
-                mk_placement(&b1_id, &b1_secs[1..=2], true),
+                mk_placement(&b1_id, &b1_secs[1..=app_end], true),
             );
             for core in spec.cores.iter().skip(1) {
                 if core.ownership == CoreOwnership::Managed {
@@ -477,32 +485,40 @@ pub fn auto_configure_bootloader(project: &mut Value, spec: &DeploymentSpec) -> 
                 }
             }
             project["memory"]["firmware"] = Value::Object(fw);
+            let data_start = app_end + 1;
             for (idx, name) in ["parameters", "motion-calibration", "fault-records"]
                 .iter()
                 .enumerate()
             {
                 project["memory"]["placements"][*name] =
-                    mk_placement(&b1_id, &b1_secs[3 + idx..=3 + idx], true);
+                    mk_placement(&b1_id, &b1_secs[data_start + idx..=data_start + idx], true);
             }
             for name in ["hw", "algo", "app"] {
                 project["memory"]["placements"][name] = mk_placement("", &[], true);
             }
-            let peer_managed = spec
-                .cores
-                .iter()
-                .skip(1)
-                .any(|c| c.ownership == CoreOwnership::Managed);
-            let pkg_start = usize::from(peer_managed);
-            let pkg_span = ((b2_secs.len().saturating_sub(pkg_start)) / 2).clamp(1, 3);
+            let (journal_a, journal_b, pkg_base) = if split_journals {
+                (
+                    mk_placement(&b1_id, &b1_secs[7..=7], false),
+                    mk_placement(&b2_id, &b2_secs[pkg_start..=pkg_start], false),
+                    pkg_start + 1,
+                )
+            } else {
+                (
+                    mk_placement(&b1_id, &b1_secs[6..=6], false),
+                    mk_placement(&b1_id, &b1_secs[7..=7], false),
+                    pkg_start,
+                )
+            };
+            let pkg_span = ((b2_secs.len().saturating_sub(pkg_base)) / 2).clamp(1, 3);
             project["build"]["bootloader"] = json!({
                 "enabled": true,
                 "core": primary_core,
                 "regions": {
                     "loader": mk_placement(&b1_id, &b1_secs[0..=0], false),
-                    "journal-a": mk_placement(&b1_id, &b1_secs[6..=6], false),
-                    "journal-b": mk_placement(&b1_id, &b1_secs[7..=7], false),
-                    "package-a": mk_placement(&b2_id, &b2_secs[pkg_start..pkg_start + pkg_span], false),
-                    "package-b": mk_placement(&b2_id, &b2_secs[pkg_start + pkg_span..pkg_start + pkg_span * 2], false),
+                    "journal-a": journal_a,
+                    "journal-b": journal_b,
+                    "package-a": mk_placement(&b2_id, &b2_secs[pkg_base..pkg_base + pkg_span], false),
+                    "package-b": mk_placement(&b2_id, &b2_secs[pkg_base + pkg_span..pkg_base + pkg_span * 2], false),
                 }
             });
             return Ok(());
@@ -631,74 +647,93 @@ fn reallocate_flash_for_spec(
             if let Some(build) = project["build"].as_object_mut() {
                 build.remove("bootloader");
             }
-            let has_storage = storage_supported(project);
-            let default_fw_len = if multi_sector_layers {
-                ["hw", "algo", "app"]
-                    .iter()
-                    .map(|k| items(&mcu["memory"]["placements"][*k]["sectorIds"]).len())
-                    .sum()
+            if spec.has_external_core() && banks_len >= 2 && b1_secs.len() >= 8 {
+                if let Some(mem) = project["memory"].as_object_mut() {
+                    mem.remove("firmware");
+                }
+                project["memory"]["placementMode"] = json!("layers");
+                for (name, first, last) in [
+                    ("hw", 0, 0),
+                    ("algo", 1, 2),
+                    ("app", 3, 4),
+                    ("parameters", 5, 5),
+                    ("motion-calibration", 6, 6),
+                    ("fault-records", 7, 7),
+                ] {
+                    project["memory"]["placements"][name] =
+                        mk_placement(&b1_id, &b1_secs[first..=last], true);
+                }
             } else {
-                items(&mcu["memory"]["firmware"][&primary_core]["sectorIds"]).len()
-            };
-            let app_end = if !has_storage {
-                if default_fw_len > 0 && default_fw_len <= b1_secs.len() {
+                let has_storage = storage_supported(project);
+                let default_fw_len = if multi_sector_layers {
+                    ["hw", "algo", "app"]
+                        .iter()
+                        .map(|k| items(&mcu["memory"]["placements"][*k]["sectorIds"]).len())
+                        .sum()
+                } else {
+                    items(&mcu["memory"]["firmware"][&primary_core]["sectorIds"]).len()
+                };
+                let app_end = if !has_storage {
+                    if default_fw_len > 0 && default_fw_len <= b1_secs.len() {
+                        default_fw_len - 1
+                    } else {
+                        b1_secs.len().saturating_sub(1)
+                    }
+                } else if default_fw_len > 0 && default_fw_len + 3 <= b1_secs.len() {
                     default_fw_len - 1
                 } else {
-                    b1_secs.len().saturating_sub(1)
-                }
-            } else if banks_len >= 2 {
-                b1_secs.len().saturating_sub(4).clamp(0, 2)
-            } else if default_fw_len > 0 && default_fw_len + 3 <= b1_secs.len() {
-                default_fw_len - 1
-            } else {
-                b1_secs.len().saturating_sub(4)
-            };
-            if multi_sector_layers && app_end + 1 >= 6 {
-                assign_multi_sector_layers(project, &b1_id, &b1_secs[0..=app_end]);
-            } else {
-                project["memory"]["placementMode"] = json!("firmware");
-                let mut fw = serde_json::Map::new();
-                fw.insert(
-                    primary_core,
-                    mk_placement(&b1_id, &b1_secs[0..=app_end], true),
-                );
-                if let Some((ref b2_id, ref b2_secs)) = bank2_info
-                    && !b2_secs.is_empty()
-                {
-                    for core in spec.cores.iter().skip(1) {
-                        if core.ownership == CoreOwnership::Managed {
-                            fw.insert(core.id.clone(), mk_placement(b2_id, &b2_secs[0..=0], true));
+                    b1_secs.len().saturating_sub(4)
+                };
+                if multi_sector_layers && app_end + 1 >= 6 {
+                    assign_multi_sector_layers(project, &b1_id, &b1_secs[0..=app_end]);
+                } else {
+                    project["memory"]["placementMode"] = json!("firmware");
+                    let mut fw = serde_json::Map::new();
+                    fw.insert(
+                        primary_core,
+                        mk_placement(&b1_id, &b1_secs[0..=app_end], true),
+                    );
+                    if let Some((ref b2_id, ref b2_secs)) = bank2_info
+                        && !b2_secs.is_empty()
+                    {
+                        for core in spec.cores.iter().skip(1) {
+                            if core.ownership == CoreOwnership::Managed {
+                                fw.insert(
+                                    core.id.clone(),
+                                    mk_placement(b2_id, &b2_secs[0..=0], true),
+                                );
+                            }
                         }
                     }
+                    project["memory"]["firmware"] = Value::Object(fw);
+                    clear_placements(project, &["hw", "algo", "app"]);
                 }
-                project["memory"]["firmware"] = Value::Object(fw);
-                clear_placements(project, &["hw", "algo", "app"]);
-            }
-            if has_storage {
-                let backup_start = if banks_len == 1 && app_end + 4 <= b1_secs.len() {
-                    b1_secs.len() - 3
-                } else {
-                    (app_end + 1).min(b1_secs.len())
-                };
-                for (idx, name) in ["parameters", "motion-calibration", "fault-records"]
-                    .iter()
-                    .enumerate()
-                {
-                    if backup_start + idx < b1_secs.len() {
-                        project["memory"]["placements"][*name] = mk_placement(
-                            &b1_id,
-                            &b1_secs[backup_start + idx..=backup_start + idx],
-                            true,
-                        );
+                if has_storage {
+                    let backup_start = if banks_len == 1 && app_end + 4 <= b1_secs.len() {
+                        b1_secs.len() - 3
                     } else {
-                        project["memory"]["placements"][*name] = mk_placement("", &[], true);
+                        (app_end + 1).min(b1_secs.len())
+                    };
+                    for (idx, name) in ["parameters", "motion-calibration", "fault-records"]
+                        .iter()
+                        .enumerate()
+                    {
+                        if backup_start + idx < b1_secs.len() {
+                            project["memory"]["placements"][*name] = mk_placement(
+                                &b1_id,
+                                &b1_secs[backup_start + idx..=backup_start + idx],
+                                true,
+                            );
+                        } else {
+                            project["memory"]["placements"][*name] = mk_placement("", &[], true);
+                        }
                     }
+                } else {
+                    clear_placements(
+                        project,
+                        &["parameters", "motion-calibration", "fault-records"],
+                    );
                 }
-            } else {
-                clear_placements(
-                    project,
-                    &["parameters", "motion-calibration", "fault-records"],
-                );
             }
         }
         BootMode::External => {
@@ -748,11 +783,7 @@ fn reallocate_flash_for_spec(
                 } else {
                     0
                 };
-                let app_end = if banks_len >= 2 {
-                    (entry_idx + 1).min(b1_secs.len() - 1)
-                } else {
-                    b1_secs.len().saturating_sub(1 + need_after).max(entry_idx)
-                };
+                let app_end = b1_secs.len().saturating_sub(1 + need_after).max(entry_idx);
                 let mut free_after: Vec<usize> =
                     ((app_end + 1).min(b1_secs.len())..b1_secs.len()).collect();
                 if multi_sector_layers && app_end + 1 >= entry_idx + 6 {
@@ -836,7 +867,9 @@ fn reconcile_execution_and_comms(project: &mut Value, spec: &DeploymentSpec) {
         project["execution"]["assignments"]["app-communication"] = json!(primary);
     } else if using_shared {
         let platform = crate::platforms::for_project(project);
-        if platform.as_ref().is_some_and(|p| p.supports("ethercat")) {
+        if platform.as_ref().is_some_and(|p| p.supports("ethercat"))
+            && crate::compiler::sdk::ssc_sdk(&crate::workspace_root()).is_ok()
+        {
             let comm_core = platform
                 .as_ref()
                 .and_then(|p| p.communication_core.as_deref())
@@ -900,15 +933,12 @@ fn stash_current_state(project: &mut Value) {
         project["build"]["profiles"] = json!([]);
     }
     let arr = project["build"]["profiles"].as_array_mut().unwrap();
-    if let Some(hit) = arr.iter_mut().find(|p| string(&p["id"]) == key) {
-        hit["snapshot"] = snap;
-    } else {
-        arr.push(json!({
-            "id": key,
-            "name": key,
-            "snapshot": snap
-        }));
-    }
+    arr.retain(|p| string(&p["id"]) != key);
+    arr.push(json!({
+        "id": key,
+        "name": key,
+        "snapshot": snap
+    }));
 }
 
 fn has_flash_overlap(project: &Value) -> bool {
@@ -998,15 +1028,100 @@ fn try_restore_stashed_state(project: &mut Value, spec: &DeploymentSpec) -> bool
     true
 }
 
+fn try_restore_stashed_boot_mode(project: &mut Value, mode: BootMode) -> bool {
+    let prefix = format!("auto:{}:", mode.as_str());
+    let snaps: Vec<Value> = items(&project["build"]["profiles"])
+        .iter()
+        .rev()
+        .filter(|p| string(&p["id"]).starts_with(&prefix))
+        .map(|p| p["snapshot"].clone())
+        .collect();
+    for snap in snaps {
+        let mut candidate = project.clone();
+        restore_snapshot(&mut candidate, &snap);
+        let mut restored_spec = inspect(&candidate);
+        restored_spec.boot = mode;
+        write_spec(&mut candidate, &restored_spec);
+        if !storage_supported(&candidate)
+            && candidate["memory"]["placements"]
+                .as_object()
+                .is_some_and(|m| m.values().any(|v| !items(&v["sectorIds"]).is_empty()))
+        {
+            continue;
+        }
+        if has_flash_overlap(&candidate)
+            || crate::communication::validate(&candidate).is_err()
+            || crate::bootloader::resolve(&candidate).is_err()
+            || crate::generator::flash::resolve(&candidate).is_err()
+        {
+            continue;
+        }
+        *project = candidate;
+        return true;
+    }
+    false
+}
+
+fn restore_pre_managed_cores(project: &mut Value, spec: &mut DeploymentSpec) {
+    let Some(snap) = items(&project["build"]["profiles"])
+        .iter()
+        .rev()
+        .find(|p| {
+            let id = string(&p["id"]);
+            id.starts_with("auto:") && !id.starts_with("auto:managed:")
+        })
+        .map(|p| p["snapshot"].clone())
+    else {
+        return;
+    };
+    let mut temp = project.clone();
+    restore_snapshot(&mut temp, &snap);
+    let prev_spec = inspect(&temp);
+    for core in &mut spec.cores {
+        if !core.primary
+            && let Some(prev) = prev_spec.cores.iter().find(|c| c.id == core.id)
+        {
+            core.ownership = prev.ownership;
+            core.external_image = prev.external_image.clone();
+        }
+    }
+    if snap["execution"].is_object() {
+        project["execution"] = snap["execution"].clone();
+    }
+    if snap["communication"].is_object() {
+        project["instances"]["app-communication"] = snap["communication"].clone();
+    }
+    if snap["protocol"].is_object() {
+        project["design"]["protocol"] = snap["protocol"].clone();
+    } else if snap["protocolTransport"].is_string() {
+        project["design"]["protocol"]["transport"] = snap["protocolTransport"].clone();
+    }
+}
+
 pub fn set_boot_mode(project: &mut Value, mode: BootMode) -> Result<(), String> {
     let mut spec = inspect(project);
-    if spec.boot == mode && project["build"].get("deployment").is_some() {
+    let prev_boot = spec.boot;
+    if prev_boot == mode && project["build"].get("deployment").is_some() {
         return Ok(());
     }
     let mut next = project.clone();
     stash_current_state(&mut next);
     spec.boot = mode;
-    if !try_restore_stashed_state(&mut next, &spec) {
+    if mode == BootMode::Managed {
+        for core in &mut spec.cores {
+            core.ownership = CoreOwnership::Managed;
+        }
+    }
+    let restored = if mode == BootMode::Managed {
+        try_restore_stashed_state(&mut next, &spec)
+    } else if prev_boot == BootMode::Managed {
+        restore_pre_managed_cores(&mut next, &mut spec);
+        try_restore_stashed_state(&mut next, &spec)
+            || try_restore_stashed_boot_mode(&mut next, mode)
+    } else {
+        try_restore_stashed_state(&mut next, &spec)
+    };
+    if !restored {
         write_spec(&mut next, &spec);
         reconcile_execution_and_comms(&mut next, &spec);
         reallocate_flash_for_spec(&mut next, &spec, None)?;
@@ -1114,6 +1229,7 @@ fn snapshot_current(project: &Value) -> Value {
         "memory": temp["memory"],
         "execution": temp["execution"],
         "communication": temp["instances"]["app-communication"],
+        "protocol": temp["design"]["protocol"],
         "protocolTransport": temp["design"]["protocol"]["transport"],
     })
 }
@@ -1136,7 +1252,9 @@ fn restore_snapshot(project: &mut Value, snap: &Value) {
     if snap["communication"].is_object() {
         project["instances"]["app-communication"] = snap["communication"].clone();
     }
-    if snap["protocolTransport"].is_string() {
+    if snap["protocol"].is_object() {
+        project["design"]["protocol"] = snap["protocol"].clone();
+    } else if snap["protocolTransport"].is_string() {
         project["design"]["protocol"]["transport"] = snap["protocolTransport"].clone();
     }
 }
@@ -1509,10 +1627,10 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap()
-            .join("projects/YITA_100P/YITA_100P.rtcode.json");
-        let bytes = std::fs::read(path).expect("read YITA_100P.rtcode.json");
+            .join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
+        let bytes = std::fs::read(path).expect("read YITA_100P_C.rtcode.json");
         let mut project: Value =
-            serde_json::from_slice(&bytes).expect("parse YITA_100P.rtcode.json");
+            serde_json::from_slice(&bytes).expect("parse YITA_100P_C.rtcode.json");
         crate::configuration::normalize_project(&mut project);
         project
     }
@@ -1626,5 +1744,87 @@ mod tests {
             project["memory"]["placements"]["fault-records"]["sectorIds"],
             json!(["s255"])
         );
+    }
+
+    #[test]
+    fn stm32h7_non_layered_modes_allocate_full_available_bank1_sectors() {
+        let mut project = sample_stm32h7_project();
+
+        set_boot_mode(&mut project, BootMode::None).unwrap();
+        assert!(inspect(&project).is_core_external("cm4"));
+        assert_eq!(project["memory"]["placementMode"], json!("layers"));
+        assert_eq!(
+            project["memory"]["placements"]["hw"]["sectorIds"],
+            json!(["bank1-sector0"])
+        );
+        assert_eq!(
+            project["memory"]["placements"]["algo"]["sectorIds"],
+            json!(["bank1-sector1", "bank1-sector2"])
+        );
+        assert_eq!(
+            project["memory"]["placements"]["app"]["sectorIds"],
+            json!(["bank1-sector3", "bank1-sector4"])
+        );
+        assert_eq!(
+            project["memory"]["placements"]["parameters"]["sectorIds"],
+            json!(["bank1-sector5"])
+        );
+        assert_eq!(
+            project["memory"]["placements"]["motion-calibration"]["sectorIds"],
+            json!(["bank1-sector6"])
+        );
+        assert_eq!(
+            project["memory"]["placements"]["fault-records"]["sectorIds"],
+            json!(["bank1-sector7"])
+        );
+        let none_layered = crate::generator::flash::resolve(&project).unwrap();
+        assert_eq!(none_layered["cm7"]["maxBytes"], json!(640 * 1024));
+
+        let mut direct = project.clone();
+        set_core_ownership(&mut direct, "cm4", CoreOwnership::Managed).unwrap();
+        assert_eq!(direct["memory"]["placementMode"], json!("firmware"));
+        assert_eq!(
+            direct["memory"]["firmware"]["cm7"]["sectorIds"],
+            json!([
+                "bank1-sector0",
+                "bank1-sector1",
+                "bank1-sector2",
+                "bank1-sector3",
+                "bank1-sector4"
+            ])
+        );
+        let none_layout = crate::generator::flash::resolve(&direct).unwrap();
+        assert_eq!(none_layout["cm7"]["maxBytes"], json!(640 * 1024));
+
+        set_boot_mode(&mut project, BootMode::External).unwrap();
+        set_primary_entry_choice(&mut project, "internal-flash-1:bank1-sector2").unwrap();
+        assert_eq!(
+            project["memory"]["firmware"]["cm7"]["sectorIds"],
+            json!([
+                "bank1-sector2",
+                "bank1-sector3",
+                "bank1-sector4",
+                "bank1-sector5"
+            ])
+        );
+        let ext_layout = crate::generator::flash::resolve(&project).unwrap();
+        assert_eq!(ext_layout["cm7"]["maxBytes"], json!(512 * 1024));
+
+        set_boot_mode(&mut project, BootMode::Managed).unwrap();
+        assert!(!inspect(&project).has_external_core());
+        assert_eq!(
+            project["memory"]["firmware"]["cm7"]["sectorIds"],
+            json!(["bank1-sector1", "bank1-sector2", "bank1-sector3"])
+        );
+        let managed_layout = crate::generator::flash::resolve(&project).unwrap();
+        assert_eq!(managed_layout["cm7"]["maxBytes"], json!(384 * 1024));
+
+        set_boot_mode(&mut project, BootMode::None).unwrap();
+        assert!(inspect(&project).is_core_external("cm4"));
+        assert_eq!(project["memory"]["placementMode"], json!("layers"));
+
+        set_boot_mode(&mut project, BootMode::External).unwrap();
+        assert!(inspect(&project).is_core_external("cm4"));
+        assert!(crate::generator::flash::resolve(&project).is_ok());
     }
 }

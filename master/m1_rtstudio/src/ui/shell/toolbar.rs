@@ -16,6 +16,7 @@ fn notification_badge_tone(items: &[ToastItem]) -> &'static str {
 pub(super) fn render_right_toolbar_strip(
     ctx: &StudioCtx,
     compact_search: Signal<bool>,
+    compact: Signal<TopbarCompact>,
 ) -> AnyElement {
     let init_notif_open = matches!(
         current_launch_config().initial_open_menu.as_deref(),
@@ -26,10 +27,12 @@ pub(super) fn render_right_toolbar_strip(
     let cmd_pop_open = signal(false);
     let c_mod_k = ctx.clone();
     on_key_with("mod+k", KeyOptions::default(), move |_| {
+        c_mod_k.connection_prompt.set(None);
         if c_mod_k.has_blocking_modal() {
             return;
         }
         c_mod_k.show_connection_settings.set(false);
+        c_mod_k.show_remote_collab.set(false);
         cmd_search_sig.set(String::new());
         cmd_pop_open.set(!cmd_pop_open.get_untracked());
     });
@@ -62,6 +65,8 @@ pub(super) fn render_right_toolbar_strip(
             Some(kbd_search),
             Some(cmd_pop_open),
             Some(compact_search),
+            Some("command_palette"),
+            false,
             move || {
                 let mut entries = Vec::new();
                 let wb = c_cmd_list.workbench.get();
@@ -228,7 +233,7 @@ pub(super) fn render_right_toolbar_strip(
                         group: "工程与设备".into(),
                         icon: Some("connection"),
                         hint: String::new(),
-                        keywords: vec!["jlink".into(), "connect".into()],
+                        keywords: vec!["debugger".into(), "connect".into()],
                         disabled: false,
                         checked: false,
                     },
@@ -241,15 +246,37 @@ pub(super) fn render_right_toolbar_strip(
                         keywords: vec![
                             "connection".into(),
                             "settings".into(),
-                            "jlink".into(),
+                            "debugger".into(),
+                            "ethernet".into(),
                             "ethercat".into(),
-                            "canfd".into(),
+                            "can".into(),
+                            "canopen".into(),
                             "serial".into(),
+                            "ota".into(),
                             "连接设置".into(),
                             "连接".into(),
                         ],
                         disabled: false,
                         checked: c_cmd_list.show_connection_settings.get(),
+                    },
+                    CommandSearchEntry {
+                        id: "act:remote_collab".into(),
+                        label: "远程控制".into(),
+                        group: "工程与设备".into(),
+                        icon: Some("repeat"),
+                        hint: String::new(),
+                        keywords: vec![
+                            "remote".into(),
+                            "control".into(),
+                            "p2p".into(),
+                            "ticket".into(),
+                            "rtcloud".into(),
+                            "远程".into(),
+                            "远程控制".into(),
+                            "连接码".into(),
+                        ],
+                        disabled: false,
+                        checked: c_cmd_list.show_remote_collab.get(),
                     },
                     CommandSearchEntry {
                         id: "act:toggle_developer_mode".into(),
@@ -400,7 +427,14 @@ pub(super) fn render_right_toolbar_strip(
                             c_cmd_pick.call_rtlink("device.toggle", json!({}), None);
                         }
                         "act:connection_settings" => {
+                            c_cmd_pick.connection_prompt.set(None);
+                            c_cmd_pick.show_remote_collab.set(false);
                             c_cmd_pick.show_connection_settings.set(true);
+                        }
+                        "act:remote_collab" => {
+                            c_cmd_pick.connection_prompt.set(None);
+                            c_cmd_pick.show_connection_settings.set(false);
+                            c_cmd_pick.show_remote_collab.set(true);
                         }
                         "act:toggle_developer_mode" => {
                             c_cmd_pick.toggle_developer_mode();
@@ -471,10 +505,6 @@ pub(super) fn render_right_toolbar_strip(
             if let Some(tr_spec) = topbar.get("transport").filter(|v| v.is_object()) {
                 let val_path = tr_spec["valuePath"].as_str().unwrap_or("").to_owned();
                 let opts = tr_spec["options"].as_array().cloned().unwrap_or_default();
-                let pairs: Vec<(&str, &str)> = opts
-                    .iter()
-                    .filter_map(|o| Some((o["value"].as_str()?, o["label"].as_str()?)))
-                    .collect();
                 let on_chg = tr_spec["onChange"].clone();
                 let c_cur = c_conn.clone();
                 let al_cur = aliases.clone();
@@ -497,20 +527,61 @@ pub(super) fn render_right_toolbar_strip(
                         .unwrap_or_default()
                         .to_owned()
                 });
+                let tr_dropdown = computed(move || compact.get().transport_dropdown);
                 let c_tr = c_conn.clone();
-                row = row.child(choice_bar_reactive(
-                    move || tr_memo.get(),
-                    &pairs,
-                    false,
-                    false,
-                    move |next| {
-                        if is_connected_memo.get_untracked() {
-                            c_tr.push_toast("warning", "请先断开设备连接", "断开后可切换通信方式");
-                        } else {
-                            c_tr.execute_action(&on_chg, json!(next), None);
-                        }
-                    },
-                ));
+                row = row.child(dynamic(move || {
+                    if tr_dropdown.get() {
+                        let cur = Value::String(tr_memo.get());
+                        let c_dd = c_tr.clone();
+                        let act_dd = on_chg.clone();
+                        view()
+                            .w(px(104.0))
+                            .flex_shrink_0()
+                            .child(crate::ui::widgets::dropdown_select_plain_with_commit(
+                                &cur,
+                                &opts,
+                                "-",
+                                104.0,
+                                false,
+                                move |next| {
+                                    if is_connected_memo.get_untracked() {
+                                        c_dd.push_toast(
+                                            "warning",
+                                            "请先断开设备连接",
+                                            "断开后可切换通信方式",
+                                        );
+                                    } else {
+                                        c_dd.execute_action(&act_dd, next, None);
+                                    }
+                                },
+                            ))
+                            .into_element()
+                    } else {
+                        let pairs: Vec<(&str, &str)> = opts
+                            .iter()
+                            .filter_map(|o| Some((o["value"].as_str()?, o["label"].as_str()?)))
+                            .collect();
+                        let c_bar = c_tr.clone();
+                        let act_bar = on_chg.clone();
+                        choice_bar_reactive(
+                            move || tr_memo.get(),
+                            &pairs,
+                            false,
+                            false,
+                            move |next| {
+                                if is_connected_memo.get_untracked() {
+                                    c_bar.push_toast(
+                                        "warning",
+                                        "请先断开设备连接",
+                                        "断开后可切换通信方式",
+                                    );
+                                } else {
+                                    c_bar.execute_action(&act_bar, json!(next), None);
+                                }
+                            },
+                        )
+                    }
+                }));
             }
 
             if let Some(cb_spec) = topbar
@@ -529,53 +600,179 @@ pub(super) fn render_right_toolbar_strip(
                     true,
                     false,
                 );
-                row = row.child(dynamic(move || {
-                    let connected = is_connected_memo.get();
-                    let busy = c_btn.connection_pending.get();
-                    let lbl = if busy {
-                        if connected {
-                            "正在断开..."
-                        } else {
-                            "正在连接..."
-                        }
-                    } else if connected {
-                        disconnect_lbl.as_str()
-                    } else {
-                        connect_lbl.as_str()
+                let build_connect_btn =
+                    move |c_btn: StudioCtx,
+                          cb_spec: Value,
+                          connect_lbl: String,
+                          disconnect_lbl: String| {
+                        dynamic(move || {
+                            let connected = is_connected_memo.get();
+                            let busy = c_btn.connection_pending.get();
+                            let lbl = if busy {
+                                if connected {
+                                    "正在断开..."
+                                } else {
+                                    "正在连接..."
+                                }
+                            } else if connected {
+                                disconnect_lbl.as_str()
+                            } else {
+                                connect_lbl.as_str()
+                            };
+                            let on_clk = cb_spec["onClick"].clone();
+                            let c_tg = c_btn.clone();
+                            action_btn_fixed(
+                                btn_w,
+                                lbl,
+                                Some(if busy {
+                                    "loader-circle"
+                                } else if connected {
+                                    "unlink"
+                                } else {
+                                    "connection"
+                                }),
+                                if connected {
+                                    BtnTone::Danger
+                                } else {
+                                    BtnTone::Primary
+                                },
+                                busy,
+                                move || {
+                                    if !connected
+                                        && c_tg.connection_prompt.get_untracked().is_some()
+                                    {
+                                        c_tg.connection_prompt.set(None);
+                                    } else {
+                                        c_tg.execute_action(&on_clk, Value::Null, None);
+                                    }
+                                },
+                            )
+                        })
                     };
-                    let on_clk = cb_spec["onClick"].clone();
-                    let c_tg = c_btn.clone();
-                    action_btn_fixed(
-                        btn_w,
-                        lbl,
-                        Some(if busy {
-                            "loader-circle"
-                        } else if connected {
-                            "unlink"
-                        } else {
-                            "connection"
-                        }),
-                        if connected {
-                            BtnTone::Danger
-                        } else {
-                            BtnTone::Primary
-                        },
-                        busy,
-                        move || {
-                            c_tg.execute_action(&on_clk, Value::Null, None);
-                        },
-                    )
-                }));
+                if let Some(render_prompt) = crate::ui::extension::current().connection_prompt {
+                    let prompt_sig = c_conn.connection_prompt;
+                    let c_pop_chg = c_conn.clone();
+                    let c_pop_body = c_conn.clone();
+                    row = row.child(
+                        popover()
+                            .open(move || {
+                                !is_connected_memo.get() && prompt_sig.get().is_some()
+                            })
+                            .placement(Placement::Bottom)
+                            .align(Align::End)
+                            .offset(px(6.0))
+                            .margin(px(12.0))
+                            .on_open_change(move |ev: &PopoverEvent| {
+                                if let PopoverEvent::OpenChange(next, reason) = ev
+                                    && !*next
+                                    && *reason != nsh_base::OpenChangeReason::TriggerPress
+                                {
+                                    if *reason == nsh_base::OpenChangeReason::Cancel
+                                        && c_pop_chg.step_back_connection_records()
+                                    {
+                                        return;
+                                    }
+                                    c_pop_chg.connection_prompt.set(None);
+                                }
+                            })
+                            .trigger(build_connect_btn(
+                                c_btn,
+                                cb_spec,
+                                connect_lbl,
+                                disconnect_lbl,
+                            ))
+                            .child(render_prompt(&c_pop_body)),
+                    );
+                } else {
+                    row = row.child(build_connect_btn(
+                        c_btn,
+                        cb_spec,
+                        connect_lbl,
+                        disconnect_lbl,
+                    ));
+                }
             }
 
             if let Some(sb_spec) = topbar.get("settingsButton").filter(|v| v.is_object()) {
-                let lbl = sb_spec["label"].as_str().unwrap_or("连接设置");
-                let icon = sb_spec["icon"].as_str().unwrap_or("settings");
+                let lbl = sb_spec["label"].as_str().unwrap_or("连接设置").to_owned();
+                let icon = sb_spec["icon"].as_str().unwrap_or("settings").to_owned();
+                let settings_icon_only = computed(move || compact.get().settings_icon);
                 if let Some(pop_spec) = sb_spec.get("popover").filter(|v| v.is_object()).cloned() {
                     let open_sig = c_conn.show_connection_settings;
                     let c_sb = c_conn.clone();
                     let c_pop = c_conn.clone();
-                    row = row.child(
+                    let c_marker = c_conn.clone();
+                    row = row.child(dynamic(move || {
+                        let icon_only = settings_icon_only.get();
+                        let c_sb_in = c_sb.clone();
+                        let c_pop_in = c_pop.clone();
+                        let pop_in = pop_spec.clone();
+                        let trigger = view()
+                            .focusable(true)
+                            .role(AccessibilityRole::Button)
+                            .label(lbl.clone())
+                            .relative()
+                            .app_class(
+                                "shadow-2xs transition duration-150 ease-out active:scale-[0.97]",
+                            )
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .h(px(28.0))
+                            .when(icon_only, |v| {
+                                v.w(px(28.0)).tooltip(topbar_tooltip(&lbl))
+                            })
+                            .when(!icon_only, |v| v.px_2p5().gap_1p5())
+                            .rounded(px(7.0))
+                            .cursor(Cursor::Pointer)
+                            .bg(move || {
+                                if open_sig.get() {
+                                    pal::HOVER_SURFACE
+                                } else {
+                                    pal::RAISED_BG
+                                }
+                            })
+                            .border_1()
+                            .border_color(move || {
+                                if open_sig.get() {
+                                    pal::brand_ink()
+                                } else {
+                                    pal::control_border()
+                                }
+                            })
+                            .hover(|h| h.bg(pal::HOVER_SURFACE))
+                            .when_some(c_marker.guide.marker("settings"), View::child)
+                            .child(
+                                icon_svg(&icon, 13.5)
+                                    .flex_shrink_0()
+                                    .text_color(pal::TEXT_PRIMARY),
+                            )
+                            .when(!icon_only, |v| {
+                                v.child(
+                                    text(lbl.clone())
+                                        .text_xs()
+                                        .whitespace_nowrap()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal::TEXT_PRIMARY),
+                                )
+                                .child(
+                                    view()
+                                        .app_class("transition-transform ease-spring-[520,34]")
+                                        .rotate(move || {
+                                            if open_sig.get() {
+                                                deg(180.0)
+                                            } else {
+                                                deg(0.0)
+                                            }
+                                        })
+                                        .child(
+                                            icon_svg("chevron-down", 12.0)
+                                                .text_color(pal::TEXT_MUTED),
+                                        ),
+                                )
+                            });
                         popover()
                             .open(move || open_sig.get())
                             .placement(Placement::Bottom)
@@ -584,107 +781,80 @@ pub(super) fn render_right_toolbar_strip(
                             .margin(px(12.0))
                             .on_open_change(move |ev: &PopoverEvent| {
                                 if let PopoverEvent::OpenChange(next, _) = ev {
+                                    if *next {
+                                        c_sb_in.connection_prompt.set(None);
+                                        c_sb_in.show_remote_collab.set(false);
+                                    }
                                     open_sig.set(*next);
                                     if *next {
-                                        c_sb.hit_connection_settings_guide();
+                                        c_sb_in.hit_connection_settings_guide();
                                     }
                                 }
                             })
-                            .trigger(
-                                view()
-                                    .focusable(true)
-                                    .role(AccessibilityRole::Button)
-                                    .relative()
-                                    .app_class(
-                                        "shadow-2xs transition duration-150 ease-out active:scale-[0.97]",
-                                    )
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_center()
-                                    .flex_shrink_0()
-                                    .h(px(28.0))
-                                    .px_2p5()
-                                    .gap_1p5()
-                                    .rounded(px(7.0))
-                                    .cursor(Cursor::Pointer)
-                                    .bg(move || {
-                                        if open_sig.get() {
-                                            pal::HOVER_SURFACE
-                                        } else {
-                                            pal::RAISED_BG
-                                        }
-                                    })
-                                    .border_1()
-                                    .border_color(move || {
-                                        if open_sig.get() {
-                                            pal::brand_ink()
-                                        } else {
-                                            pal::control_border()
-                                        }
-                                    })
-                                    .hover(|h| h.bg(pal::HOVER_SURFACE))
-                                    .when_some(c_conn.guide.marker("settings"), View::child)
-                                    .child(
-                                        icon_svg(icon, 13.5)
-                                            .flex_shrink_0()
-                                            .text_color(pal::TEXT_PRIMARY),
-                                    )
-                                    .child(
-                                        text(lbl.to_owned())
-                                            .text_xs()
-                                            .whitespace_nowrap()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(pal::TEXT_PRIMARY),
-                                    )
-                                    .child(
-                                        view()
-                                            .app_class(
-                                                "transition-transform ease-spring-[520,34]",
-                                            )
-                                            .rotate(move || {
-                                                if open_sig.get() {
-                                                    deg(180.0)
-                                                } else {
-                                                    deg(0.0)
-                                                }
-                                            })
-                                            .child(
-                                                icon_svg("chevron-down", 12.0)
-                                                    .text_color(pal::TEXT_MUTED),
-                                            ),
-                                    ),
-                            )
+                            .trigger(trigger)
                             .child(crate::ui::renderer::render_connection_settings_popover(
-                                &c_pop, &pop_spec,
-                            )),
-                    );
+                                &c_pop_in, &pop_in,
+                            ))
+                            .into_element()
+                    }));
                 } else {
                     let on_clk = sb_spec["onClick"].clone();
                     let c_sb = c_conn.clone();
-                    row = row.child(
-                        view()
-                            .flex_shrink_0()
-                            .when_some(c_conn.guide.anchor("settings"), |v, anchor| {
-                                v.element_ref(&anchor)
-                            })
-                            .child(action_btn(
-                                lbl,
-                                Some(icon),
+                    let c_guide = c_conn.clone();
+                    row = row.child(dynamic(move || {
+                        let icon_only = settings_icon_only.get();
+                        let c_act = c_sb.clone();
+                        let clk = on_clk.clone();
+                        let inner = if icon_only {
+                            button()
+                                .accessibility_label(lbl.clone())
+                                .app_class(
+                                    "shadow-2xs transition duration-150 ease-out active:scale-[0.97]",
+                                )
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(28.0))
+                                .rounded(px(7.0))
+                                .cursor(Cursor::Pointer)
+                                .bg(pal::RAISED_BG)
+                                .border_1()
+                                .border_color(pal::control_border())
+                                .hover(|h| h.bg(pal::HOVER_SURFACE))
+                                .tooltip(topbar_tooltip(&lbl))
+                                .on_press(move || {
+                                    c_act.execute_action(&clk, Value::Null, None);
+                                    c_act.guide.hit("settings");
+                                })
+                                .child(icon_svg(&icon, 13.5).text_color(pal::TEXT_PRIMARY))
+                                .into_element()
+                        } else {
+                            action_btn(
+                                &lbl,
+                                Some(&icon),
                                 BtnTone::Outline,
                                 false,
                                 move || {
-                                    c_sb.execute_action(&on_clk, Value::Null, None);
-                                    c_sb.guide.hit("settings");
+                                    c_act.execute_action(&clk, Value::Null, None);
+                                    c_act.guide.hit("settings");
                                 },
-                            )),
-                    );
+                            )
+                        };
+                        view()
+                            .flex_shrink_0()
+                            .when_some(c_guide.guide.anchor("settings"), |v, anchor| {
+                                v.element_ref(&anchor)
+                            })
+                            .child(inner)
+                            .into_element()
+                    }));
                 }
             }
 
             row.into_element()
         }))
         .child(view().w(px(1.0)).h(px(18.0)).bg(pal::BORDER))
+        .child(render_remote_collab_button(&c_notif))
         .child(render_capture_buttons(&c_notif))
         .child({
             let win_pop = signal(false);
@@ -738,7 +908,7 @@ pub(super) fn render_right_toolbar_strip(
                     view()
                         .focusable(true)
                         .role(AccessibilityRole::Button)
-                        .app_class("transition duration-150 ease-out active:scale-90")
+                        .app_class("group transition-all ease-spring-[520,30] hover:scale-105 active:scale-90")
                         .relative()
                         .flex()
                         .items_center()
@@ -747,7 +917,11 @@ pub(super) fn render_right_toolbar_strip(
                         .rounded(px(7.0))
                         .cursor(Cursor::Pointer)
                         .hover(|h| h.bg(pal::HOVER_SURFACE))
-                        .child(icon_svg("bell", 14.5).text_color(pal::TEXT_SECONDARY))
+                        .child(
+                            icon_svg("bell", 14.5)
+                                .app_class("transition-transform ease-spring-[540,30] group-hover:scale-110")
+                                .text_color(pal::TEXT_SECONDARY),
+                        )
                         .child(dynamic(move || {
                             let unread = unread_sig.get();
                             let severity =
@@ -759,9 +933,9 @@ pub(super) fn render_right_toolbar_strip(
                                     AdaptiveColor::rgb(0xFFFFFF, 0xFFFFFF),
                                 ),
                                 "warning" => (
-                                    pal::WARNING,
-                                    pal::WARNING,
-                                    AdaptiveColor::rgb(0x1C1400, 0x1C1400),
+                                    pal::WARNING_BADGE,
+                                    pal::WARNING_BADGE_BORDER,
+                                    AdaptiveColor::rgb(0x101319, 0x101319),
                                 ),
                                 _ => (pal::primary(), pal::primary_border(), pal::primary_fg()),
                             };
@@ -871,45 +1045,14 @@ pub(super) fn render_right_toolbar_strip(
                                 }),
                         )
                         .when(count > 0, |r| {
-                            r.child(
-                                button()
-                                    .app_class("transition duration-150 ease-out active:scale-95")
-                                    .h(px(22.0))
-                                    .px_2()
-                                    .rounded(px(6.0))
-                                    .flex()
-                                    .items_center()
-                                    .cursor(Cursor::Pointer)
-                                    .hover(|h| h.bg(pal::HOVER_SURFACE))
-                                    .on_press(move || {
-                                        c_clr.clear_notifications();
-                                        c_clr.dismiss_non_loading_toasts();
-                                    })
-                                    .child(
-                                        text("清空")
-                                            .text_xs()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(pal::TEXT_MUTED),
-                                    ),
-                            )
+                            r.child(compact_icon_btn("trash", "清空通知", false, move || {
+                                c_clr.clear_notifications();
+                                c_clr.dismiss_non_loading_toasts();
+                            }))
                         });
 
                     let body = if list.is_empty() {
-                        view()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .py_7()
-                            .px_4()
-                            .gap_1p5()
-                            .child(icon_svg("bell", 18.0).text_color(pal::TEXT_FAINT))
-                            .child(
-                                text("暂无通知")
-                                    .text_size(px(12.5))
-                                    .text_color(pal::TEXT_MUTED),
-                            )
-                            .into_element()
+                        crate::ui::widgets::empty_state_compact("bell", "暂无通知")
                     } else {
                         let mut rows = view().flex().flex_col().w_full();
                         for (idx, n) in list.iter().enumerate() {
@@ -1223,10 +1366,10 @@ mod tests {
                 "transport": {
                     "valuePath": "$link/transport",
                     "options": [
-                        {"value": "jlink", "label": "J-Link"},
-                        {"value": "ethercat", "label": "EtherCAT"},
-                        {"value": "canfd", "label": "CAN-FD"},
-                        {"value": "serial", "label": "Serial"}
+                        {"value": "debugger", "label": "调试器"},
+                        {"value": "ethernet", "label": "以太网"},
+                        {"value": "can", "label": "CAN"},
+                        {"value": "serial", "label": "串口"}
                     ],
                     "onChange": {}
                 },
@@ -1244,9 +1387,11 @@ mod tests {
             "workspaces": []
         });
         let ctx = StudioCtx::new_headless(workbench, false);
-        ctx.link_fast
-            .set(Rc::new(json!({"transport": "jlink", "connected": false})));
-        let compact = signal(false);
+        ctx.link_fast.set(Rc::new(
+            json!({"transport": "debugger", "connected": false}),
+        ));
+        let compact_search = signal(false);
+        let compact = signal(TopbarCompact::default());
         let c_driver = ctx.clone();
         view()
             .flex()
@@ -1261,7 +1406,7 @@ mod tests {
                     f(&c_driver);
                 }
             }))
-            .child(render_right_toolbar_strip(&ctx, compact))
+            .child(render_right_toolbar_strip(&ctx, compact_search, compact))
     }
 
     #[test]
@@ -1356,10 +1501,10 @@ mod tests {
 
         let snapshot = |core: &Core<ApproxTextEngine>, items: &[MountItem], conn_label: &str| {
             (
-                find_text_pos(core, items, "J-Link"),
-                find_text_pos(core, items, "EtherCAT"),
-                find_text_pos(core, items, "CAN-FD"),
-                find_text_pos(core, items, "Serial"),
+                find_text_pos(core, items, "调试器"),
+                find_text_pos(core, items, "以太网"),
+                find_text_pos(core, items, "CAN"),
+                find_text_pos(core, items, "串口"),
                 find_button_box(core, items, conn_label),
                 find_text_pos(core, items, "连接设置"),
             )
@@ -1419,7 +1564,7 @@ mod tests {
             &mut items,
             Box::new(|ctx| {
                 ctx.link_fast
-                    .set(Rc::new(json!({"transport": "jlink", "connected": true})));
+                    .set(Rc::new(json!({"transport": "debugger", "connected": true})));
                 ctx.connection_pending.set(false);
             }),
         );
@@ -1497,5 +1642,248 @@ mod tests {
             "danger"
         );
         assert_eq!(notification_badge_tone(&[mk(1, "error")]), "danger");
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct ConnectPopoverToolbarProps {}
+
+    #[component]
+    fn ConnectPopoverToolbarFixture(
+        _props: ConnectPopoverToolbarProps,
+        _cx: Scope<NoEvent>,
+    ) -> impl IntoElement {
+        let doc = crate::ui::workbench::load_repo_workbench();
+        let ctx = StudioCtx::new_headless(doc, true);
+        ctx.link_fast.set(Rc::new(
+            json!({"transport": "debugger", "connected": false}),
+        ));
+        ctx.link_full.set(Rc::new(json!({
+            "transport": "debugger",
+            "connected": false,
+            "connection": {
+                "debuggerProbe": "609021416",
+                "probes": [
+                    {"value": "609021416", "label": "J-Link Pro · 609021416", "note": "USB"}
+                ],
+                "debuggerDevice": "STM32H745II",
+                "debuggerInterface": "swd",
+                "debuggerMode": "hss",
+                "debuggerSpeedKhz": 4000,
+                "sampleHz": 1000
+            }
+        })));
+        let compact_search = signal(false);
+        let compact = signal(TopbarCompact::default());
+        let c_driver = ctx.clone();
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_end()
+            .w_full()
+            .h(px(46.0))
+            .px_3()
+            .child(view().test_id("connect-pop-driver").on_press(move || {
+                if let Some(f) = TOOLBAR_STEP.with(|slot| slot.borrow_mut().take()) {
+                    f(&c_driver);
+                }
+            }))
+            .child(render_right_toolbar_strip(&ctx, compact_search, compact))
+    }
+
+    #[test]
+    fn connect_button_toggles_anchored_popover_and_excludes_connection_settings() {
+        crate::install();
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1400.0), px(720.0)));
+        core.mount_root(&Root::new::<ConnectPopoverToolbarFixture>(
+            ConnectPopoverToolbarProps::default,
+        ));
+        let mut all_items = core.commit().expect("initial toolbar mount").items;
+
+        let driver = all_items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("connect-pop-driver") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .expect("driver");
+
+        let find_pressable =
+            |core: &Core<ApproxTextEngine>, items: &[MountItem], needle: &str| -> NodeId {
+                let text_id = items
+                    .iter()
+                    .find_map(|item| match item {
+                        MountItem::Text { id, text, .. }
+                            if text.text.as_str() == needle && core.measure(*id).is_some() =>
+                        {
+                            Some(*id)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("missing text {needle:?}"));
+                let mut cur = text_id;
+                loop {
+                    if core.listens(cur, EventKind::Press) {
+                        return cur;
+                    }
+                    cur = items
+                        .iter()
+                        .rev()
+                        .find_map(|item| match item {
+                            MountItem::Insert {
+                                parent: p, child, ..
+                            } if *child == cur => Some(*p),
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| panic!("missing pressable ancestor for {needle:?}"));
+                }
+            };
+
+        let run_step =
+            |core: &mut Core<ApproxTextEngine>, items: &mut Vec<MountItem>, f: ToolbarStepFn| {
+                TOOLBAR_STEP.with(|slot| *slot.borrow_mut() = Some(f));
+                assert!(core.component_event(
+                    driver,
+                    EventKind::Press,
+                    &EventPayload::Press(PressEvent::default()),
+                ));
+                if let Some(batch) = core.commit() {
+                    items.extend(batch.items);
+                }
+            };
+
+        let connect_btn = find_pressable(&core, &all_items, "连接设备");
+        let settings_btn = find_pressable(&core, &all_items, "连接设置");
+
+        assert!(core.component_event(
+            connect_btn,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        let opened_batch = core.commit().expect("connect popover opened");
+        all_items.extend(opened_batch.items.iter().cloned());
+
+        let prompt_open = Rc::new(std::cell::Cell::new(false));
+        let chk = Rc::clone(&prompt_open);
+        run_step(
+            &mut core,
+            &mut all_items,
+            Box::new(move |ctx| chk.set(ctx.connection_prompt.get_untracked().is_some())),
+        );
+        assert!(
+            prompt_open.get(),
+            "clicking connect button should open popover"
+        );
+        assert!(
+            opened_batch.items.iter().any(
+                |item| matches!(item, MountItem::Text { text, .. } if text.text.as_str() == "编号标记 (选填)")
+            ),
+            "connect popover form should be mounted"
+        );
+
+        assert!(core.component_event(
+            connect_btn,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        if let Some(batch) = core.commit() {
+            all_items.extend(batch.items);
+        }
+        let prompt_closed = Rc::new(std::cell::Cell::new(false));
+        let chk = Rc::clone(&prompt_closed);
+        run_step(
+            &mut core,
+            &mut all_items,
+            Box::new(move |ctx| chk.set(ctx.connection_prompt.get_untracked().is_none())),
+        );
+        assert!(
+            prompt_closed.get(),
+            "clicking connect button again should toggle popover closed"
+        );
+
+        assert!(core.component_event(
+            connect_btn,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        if let Some(batch) = core.commit() {
+            all_items.extend(batch.items);
+        }
+        assert!(core.component_event(
+            settings_btn,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        if let Some(batch) = core.commit() {
+            all_items.extend(batch.items);
+        }
+        let state_pair = Rc::new(std::cell::Cell::new((true, false)));
+        let chk = Rc::clone(&state_pair);
+        run_step(
+            &mut core,
+            &mut all_items,
+            Box::new(move |ctx| {
+                chk.set((
+                    ctx.connection_prompt.get_untracked().is_some(),
+                    ctx.show_connection_settings.get_untracked(),
+                ));
+            }),
+        );
+        assert_eq!(
+            state_pair.get(),
+            (false, true),
+            "opening connection settings should close connect device popover"
+        );
+
+        assert!(core.component_event(
+            connect_btn,
+            EventKind::Press,
+            &EventPayload::Press(PressEvent::default()),
+        ));
+        if let Some(batch) = core.commit() {
+            all_items.extend(batch.items);
+        }
+        let state_pair2 = Rc::new(std::cell::Cell::new((false, true)));
+        let chk = Rc::clone(&state_pair2);
+        run_step(
+            &mut core,
+            &mut all_items,
+            Box::new(move |ctx| {
+                chk.set((
+                    ctx.connection_prompt.get_untracked().is_some(),
+                    ctx.show_connection_settings.get_untracked(),
+                ));
+            }),
+        );
+        assert_eq!(
+            state_pair2.get(),
+            (true, false),
+            "opening connect device popover should close connection settings"
+        );
+
+        let stepped = Rc::new(std::cell::Cell::new((false, true)));
+        let chk = Rc::clone(&stepped);
+        run_step(
+            &mut core,
+            &mut all_items,
+            Box::new(move |ctx| {
+                ctx.connection_prompt.set(Some(json!({
+                    "recordsDb": "demo.sqlite3",
+                    "records": { "sessions": [], "calibrations": [] }
+                })));
+                let first = ctx.step_back_connection_records();
+                let second = ctx.step_back_connection_records();
+                chk.set((first, second));
+            }),
+        );
+        assert_eq!(
+            stepped.get(),
+            (true, false),
+            "step_back_connection_records should unwind records view once"
+        );
     }
 }

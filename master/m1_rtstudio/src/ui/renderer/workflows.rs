@@ -202,7 +202,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
 
             let chart = match wf_id.as_str() {
                 "friction_id" => Some("op::friction_result"),
-                "torque_ripple" => Some("op::ripple_result"),
+                "harmonic_reducer_torque_ripple" => Some("op::harmonic_reducer_torque_ripple_result"),
                 "load_torque_zero" => Some("op::zero_result"),
                 _ => None,
             };
@@ -230,6 +230,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                 .child(actions);
             stack = stack.child(
                 view()
+                    .app_class(crate::ui::theme::SUBCARD_HOVER_CLASS)
                     .flex()
                     .flex_col()
                     .w_full()
@@ -239,6 +240,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
                     .bg(pal::card_bg())
                     .border_1()
                     .border_color(pal::BORDER)
+                    .hover(|h| h.border_color(pal::brand_border()).bg(pal::CARD_HOVER_BG))
                     .child(
                         view()
                             .flex()

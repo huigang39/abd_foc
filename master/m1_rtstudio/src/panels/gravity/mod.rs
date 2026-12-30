@@ -349,17 +349,22 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         },
                     ))
                     .into_element(),
-                _ => action_btn_flex(
-                    if has_model { "重新辨识" } else { "辨识" },
-                    None,
-                    BtnTone::Outline,
-                    !is_conn || is_comp,
-                    true,
-                    false,
-                    move || {
-                        c_id1.call_rtlink("gravity.start_id", json!({}), None);
-                    },
-                ),
+                _ => view()
+                    .flex()
+                    .flex_row()
+                    .w_full()
+                    .child(action_btn_flex(
+                        if has_model { "重新辨识" } else { "辨识" },
+                        None,
+                        BtnTone::Outline,
+                        !is_conn || is_comp,
+                        true,
+                        false,
+                        move || {
+                            c_id1.call_rtlink("gravity.start_id", json!({}), None);
+                        },
+                    ))
+                    .into_element(),
             }
         });
 
@@ -548,7 +553,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         )
                         .child(lim_slider),
                 )
-                .child(action_btn_flex(
+                .child(view().flex().flex_row().w_full().child(action_btn_flex(
                     if is_comp { "关闭" } else { "开启" },
                     Some(if is_comp { "stop" } else { "play" }),
                     if is_comp {
@@ -566,7 +571,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     move || {
                         c_comp.call_rtlink("gravity.toggle_comp", json!({}), None);
                     },
-                ))
+                )))
                 .into_element()
         })
         .into_element();

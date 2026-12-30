@@ -1,5 +1,7 @@
 use rt_shared::{
-    cloud_sync, device_sn,
+    cloud_sync::{self, CollabPublishRequest, normalize_collab_short_code},
+    device_sn,
+    shm::ShmCommandClient,
     terminal::options::{find_option, required_option},
 };
 use rtcloud::{
@@ -11,7 +13,7 @@ use rtcloud::{
     store::{MetadataBackend, ObjectBackend},
 };
 use serde_json::{Value, json};
-use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
 fn env_opt(name: &str) -> Option<String> {
     std::env::var(name)
@@ -45,6 +47,13 @@ fn print_help() {
   rtcloud pull [--db <PATH>]                           仅拉取云端增量\n\
   rtcloud fetch-blocks --session <ID|UUID> [--db <PATH>] 按需拉取远端会话波形包\n\
   rtcloud fetch-doc --sha256 <SHA256> [--db <PATH>]    按需拉取远端型号资料\n\
+  rtcloud collab list [--db <PATH>]                    列出团队当前在线的远程联调房间\n\
+  rtcloud collab resolve <6位短码> [--db <PATH>]       解析云端 6 位联调短码获取连接票据\n\
+  rtcloud collab host [--readonly] [--no-watchdog] [--no-cloud] [--shm <PATH>] [--db <PATH>]\n\
+  rtcloud collab join <连接码或6位短码> [--shm <PATH>] [--db <PATH>]\n\
+  rtcloud collab status [--shm <PATH>]                 查看本机远程联调状态与延迟\n\
+  rtcloud collab takeover [--shm <PATH>]               本机一键夺权并安全失能停机\n\
+  rtcloud collab stop [--shm <PATH>] [--db <PATH>]     关闭远程共享或退出远端联调\n\
 \n\
 默认本地数据库路径: {}/{}",
         device_sn::DATA_DIR,
@@ -160,8 +169,180 @@ fn run_client_command(command: &str, args: &[String]) -> Result<Value, String> {
             let downloaded = cloud_sync::fetch_doc_blob(&db_path, &cfg, &sha256)?;
             Ok(json!({ "ok": true, "sha256": sha256, "downloaded": downloaded }))
         }
+        "collab" => run_collab_command(&db_path, &args[1..]),
         other => Err(format!(
             "未知命令 {other}, 运行 rtcloud --help 查看全部子命令"
+        )),
+    }
+}
+
+fn default_rtlink_shm_path(args: &[String]) -> PathBuf {
+    if let Some(p) = find_option(args, "--shm") {
+        return PathBuf::from(p);
+    }
+    std::env::temp_dir()
+        .join("rtlink")
+        .join("sessions")
+        .join("rtlink-daemon.shm")
+}
+
+fn call_local_rtlink(args: &[String], action: &str, params: Value) -> Result<Value, String> {
+    let shm_path = default_rtlink_shm_path(args);
+    let client = ShmCommandClient::open(&shm_path).map_err(|e| {
+        format!(
+            "无法连接本机运行中的上位机或 rtlink 服务 ({}): {e}",
+            shm_path.display()
+        )
+    })?;
+    client.call_action(action, &params, Duration::from_secs(20))
+}
+
+fn positional_arg<'a>(args: &'a [String], start_idx: usize) -> Option<&'a str> {
+    let mut skip_next = false;
+    for item in args.iter().skip(start_idx) {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if matches!(
+            item.as_str(),
+            "--db"
+                | "--shm"
+                | "--code"
+                | "--ticket"
+                | "--host-label"
+                | "--device"
+                | "--permission"
+                | "--short-code"
+                | "--label"
+        ) {
+            skip_next = true;
+            continue;
+        }
+        if !item.starts_with('-') {
+            return Some(item.as_str());
+        }
+    }
+    None
+}
+
+fn run_collab_command(db_path: &PathBuf, sub_args: &[String]) -> Result<Value, String> {
+    let sub = sub_args.first().map(String::as_str).unwrap_or("status");
+    let has_flag = |flag: &str| sub_args.iter().any(|a| a == flag);
+    match sub {
+        "list" => {
+            let cfg = cloud_sync::load_config(db_path)?;
+            let sessions = cloud_sync::list_collab_sessions(&cfg)?;
+            Ok(json!({
+                "ok": true,
+                "serverUrl": cfg.normalized_url(),
+                "sessions": sessions,
+            }))
+        }
+        "resolve" => {
+            let cfg = cloud_sync::load_config(db_path)?;
+            let raw_code = find_option(sub_args, "--code")
+                .or_else(|| positional_arg(sub_args, 1).map(str::to_owned))
+                .ok_or_else(|| {
+                    "请指定 6 位联调短码 (例如 rtcloud collab resolve 628-419)".to_owned()
+                })?;
+            let entry = cloud_sync::resolve_collab_session(&cfg, &raw_code)?;
+            serde_json::to_value(entry).map_err(|e| e.to_string())
+        }
+        "publish" => {
+            let cfg = cloud_sync::load_config(db_path)?;
+            let ticket = required_option(sub_args, "--ticket")?;
+            let conn = cloud_sync::open_rw(db_path)?;
+            let mid = cloud_sync::machine_id(&conn)?;
+            drop(conn);
+            let host_label = find_option(sub_args, "--host-label")
+                .or_else(|| {
+                    std::env::var("COMPUTERNAME")
+                        .or_else(|_| std::env::var("HOSTNAME"))
+                        .ok()
+                })
+                .unwrap_or_else(|| "ABD-FOC".into());
+            let device_summary = find_option(sub_args, "--device").unwrap_or_default();
+            let permission =
+                find_option(sub_args, "--permission").unwrap_or_else(|| "control".into());
+            let short_code = find_option(sub_args, "--short-code");
+            let entry = cloud_sync::publish_collab_session(
+                &cfg,
+                &CollabPublishRequest {
+                    short_code,
+                    ticket,
+                    host_label,
+                    device_summary,
+                    permission,
+                    peer_count: 0,
+                    machine_id: mid,
+                },
+            )?;
+            serde_json::to_value(entry).map_err(|e| e.to_string())
+        }
+        "unpublish" => {
+            let cfg = cloud_sync::load_config(db_path)?;
+            let code = find_option(sub_args, "--code")
+                .or_else(|| positional_arg(sub_args, 1).map(str::to_owned))
+                .ok_or_else(|| "请通过 --code 指定要下线的 6 位联调短码".to_owned())?;
+            let removed = cloud_sync::unpublish_collab_session(&cfg, &code)?;
+            Ok(json!({ "ok": true, "removed": removed }))
+        }
+        "host" => {
+            let permission = if has_flag("--readonly") {
+                "readonly"
+            } else {
+                "control"
+            };
+            let watchdog = !has_flag("--no-watchdog");
+            let publish_cloud = !has_flag("--no-cloud");
+            let local_only = has_flag("--local-only");
+            call_local_rtlink(
+                sub_args,
+                "remote.host_start",
+                json!({
+                    "permission": permission,
+                    "watchdogEnabled": watchdog,
+                    "publishCloud": publish_cloud,
+                    "localOnly": local_only,
+                    "dbPath": db_path.display().to_string(),
+                }),
+            )
+        }
+        "join" => {
+            let raw = find_option(sub_args, "--ticket")
+                .or_else(|| find_option(sub_args, "--code"))
+                .or_else(|| positional_arg(sub_args, 1).map(str::to_owned))
+                .ok_or_else(|| "请传入 rtlink1: 连接码或 6 位云端联调短码".to_owned())?;
+            let resolved_ticket = if !raw.contains("rtlink1:")
+                && let Some(code) = normalize_collab_short_code(&raw)
+            {
+                let cfg = cloud_sync::load_config(db_path)?;
+                let entry = cloud_sync::resolve_collab_session(&cfg, &code)?;
+                entry
+                    .ticket
+                    .ok_or_else(|| "云端联调房间未返回有效连接票据".to_owned())?
+            } else {
+                raw
+            };
+            let label = find_option(sub_args, "--label");
+            let local_only = has_flag("--local-only");
+            call_local_rtlink(
+                sub_args,
+                "remote.join",
+                json!({
+                    "ticket": resolved_ticket,
+                    "clientLabel": label,
+                    "localOnly": local_only,
+                    "dbPath": db_path.display().to_string(),
+                }),
+            )
+        }
+        "status" => call_local_rtlink(sub_args, "remote.status", json!({})),
+        "takeover" => call_local_rtlink(sub_args, "remote.takeover_stop", json!({})),
+        "stop" | "leave" => call_local_rtlink(sub_args, "remote.stop", json!({})),
+        other => Err(format!(
+            "未知的 collab 子命令 {other}, 支持: list, resolve, publish, unpublish, host, join, status, takeover, stop"
         )),
     }
 }

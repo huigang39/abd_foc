@@ -237,7 +237,7 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
         yita_state = session.until(
             lambda s: not s["booting"] and s.get("projectName") == yita_project.name.removesuffix(".rtcode.json"),
             timeout=25.0,
-            desc="hot switch to YITA_100P",
+            desc="hot switch to YITA_100P_C",
         )
         yita_total = int(yita_state["hardwareTest"]["total"])
         assert yita_total != neo_total, (neo_total, yita_total)
@@ -295,7 +295,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="SIL 仿真层: RTStudio 桌面 UI + 虚拟执行器极限压力 E2E 测试")
     parser.add_argument("--bin-dir", type=Path, default=ROOT / "target" / "debug")
     parser.add_argument("--project", type=Path, default=ROOT / "projects" / "NEO_75H_LD" / "NEO_75H_LD.rtcode.json")
-    parser.add_argument("--alt-project", type=Path, default=ROOT / "projects" / "YITA_100P" / "YITA_100P.rtcode.json")
+    parser.add_argument("--alt-project", type=Path, default=ROOT / "projects" / "YITA_100P_C" / "YITA_100P_C.rtcode.json")
     args = parser.parse_args(argv)
     (ROOT / "target").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "target", prefix="ui-stress-e2e-", ignore_cleanup_errors=True) as folder:

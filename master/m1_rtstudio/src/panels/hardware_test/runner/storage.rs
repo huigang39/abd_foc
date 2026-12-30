@@ -201,7 +201,7 @@ pub(super) fn run_sdo_flash_reboot(
     let result = (|| {
         stage.write_save(orch, session, &full, stage.target_val, cancel)?;
         check_cancelled(cancel)?;
-        rpc_ok(
+        call_ok(
             orch,
             "rtlink",
             "device.reboot",
@@ -250,7 +250,7 @@ pub fn stage_power_cycle_sdo(
         .write_save(orch, session, &full, stage.target_val, cancel)
         .and_then(|_| {
             check_cancelled(cancel)?;
-            rpc_ok(
+            call_ok(
                 orch,
                 "rtlink",
                 "device.disconnect",
@@ -273,12 +273,12 @@ pub fn verify_power_cycle_sdo(
     cancel: &AtomicBool,
 ) -> Result<String, String> {
     check_cancelled(cancel)?;
-    let mut fast = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+    let mut fast = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
     if fast["transport"] != stage.transport {
         return Err("通信方式已改变, 请重新连接原设备".into());
     }
     if fast["connected"] != true {
-        rpc_ok(
+        call_ok(
             orch,
             "rtlink",
             "device.connect",
@@ -417,7 +417,7 @@ pub(super) fn run_partitions_crc(
         }
     }
 
-    if matches!(transport.as_str(), "jlink" | "virtual") {
+    if matches!(transport.as_str(), "debugger" | "virtual") {
         let region_labels = [(0u64, "参数区"), (1u64, "校准区"), (2u64, "故障日志区")];
         let mut checked_regions = Vec::new();
         let mut total_slots = 0u64;

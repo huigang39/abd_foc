@@ -3,7 +3,6 @@
 #include "fault.h"
 #include "position_reference.h"
 #include <math.h>
-#define TAU 6.283185307179586f
 
 uint32_t control_clock_step(ControlClock *clock, uint32_t divider, uint32_t elapsed_us) {
     if (!divider)

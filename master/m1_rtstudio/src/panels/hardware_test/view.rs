@@ -1,21 +1,24 @@
-use super::characteristic_view::{render_characteristic_sidebar, render_characteristic_workspace};
+use super::characteristic_view::{
+    render_characteristic_sidebar_body, render_characteristic_workspace,
+};
 use super::runner::{
     COMM_TRANSPORTS, CaseRecord, CaseStatus, NoteAttachment, NoteAttachmentKind, transport_label,
 };
 use super::spec::{ConfigGap, SuiteDefaults, TestCaseSpec, TestSuiteKind};
 use super::{
     ENCODER_VARIANTS, FRICTION_VARIANTS, HardwareTestState, TEST_DETAIL_PANEL, TEST_WORKSPACE_ID,
-    default_test_dock_layout, is_calibration_case, is_comm_case, *,
+    ZHIFANG_BENCH_DOCK_ID, default_test_dock_layout, is_calibration_case, is_comm_case, *,
 };
 use crate::ui::{
     renderer::render_dock_panel_body,
     shell::{capture, detach_panel},
     theme::{icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, action_btn_fixed, choice_bar_reactive, compact_btn_with_icon,
-        compact_icon_btn, editable_input, empty_state, estimate_action_btn_width, page_header_bar,
-        page_header_title, sidebar_rail_divider, sidebar_rail_tooltip, sidebar_toggle_btn,
-        status_badge, underline_tabs_bar_reactive, value_slider_box_opts,
+        BtnTone, action_btn, action_btn_fixed, choice_bar_reactive, collapsible_sidebar_shell,
+        compact_btn_with_icon, compact_icon_btn, editable_input, empty_state, empty_state_compact,
+        estimate_action_btn_width, page_header_bar, page_header_title, sidebar_rail_divider,
+        sidebar_rail_tooltip, sidebar_toggle_btn, status_badge, underline_tabs_bar_reactive,
+        value_slider_box_opts,
     },
 };
 use nsh_base::{
@@ -49,32 +52,17 @@ pub(super) fn render(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
         .border_color(pal::BORDER)
         .overflow_hidden()
         .child(render_header(ctx, state))
-        .child(dynamic(move || {
-            let is_char = state.suite_kind.get() == TestSuiteKind::Characteristic;
-            if is_char {
-                view()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .w_full()
-                    .min_h(px(0.0))
-                    .overflow_hidden()
-                    .child(render_characteristic_sidebar(&c_body, state))
-                    .child(render_characteristic_workspace(&c_body, state))
-                    .into_element()
-            } else {
-                view()
-                    .flex()
-                    .flex_row()
-                    .flex_1()
-                    .w_full()
-                    .min_h(px(0.0))
-                    .overflow_hidden()
-                    .child(render_master_list(&c_body, state))
-                    .child(render_test_dock_area(&c_body, state))
-                    .into_element()
-            }
-        }))
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .flex_1()
+                .w_full()
+                .min_h(px(0.0))
+                .overflow_hidden()
+                .child(render_master_list(ctx, state))
+                .child(render_test_dock_area(&c_body, state)),
+        )
         .into_element()
 }
 
@@ -110,6 +98,7 @@ fn render_header(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
     let c_db = ctx.clone();
     let c_exp = ctx.clone();
     let c_batch = ctx.clone();
+    let c_bench = ctx.clone();
 
     page_header_bar()
         .child(
@@ -119,18 +108,7 @@ fn render_header(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
                 .items_center()
                 .gap_2()
                 .child(sidebar_toggle_btn(ctx, "test", "测试项栏"))
-                .child(page_header_title("clipboard-check", "测试"))
-                .child(choice_bar_reactive(
-                    move || state.suite_kind.get().as_str().to_owned(),
-                    &[
-                        ("release", "发版测试"),
-                        ("characteristic", "特性测试"),
-                        ("factory", "出厂测试"),
-                    ],
-                    true,
-                    false,
-                    move |v| state.set_suite_kind(TestSuiteKind::parse(&v)),
-                )),
+                .child(page_header_title("clipboard-check", "测试")),
         )
         .child(
             view()
@@ -143,20 +121,123 @@ fn render_header(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
                     let kind = state.suite_kind.get();
                     let c_run = c_batch.clone();
                     if busy {
-                        action_btn("停止", Some("stop"), BtnTone::Danger, false, move || {
-                            state.stop_active(&c_run)
-                        })
-                    } else {
-                        let lbl = if kind == TestSuiteKind::Characteristic {
-                            "一键全项扫点"
-                        } else {
-                            "一键自动测试"
-                        };
-                        action_btn(lbl, Some("play"), BtnTone::Primary, false, move || {
-                            state.run_all_auto(&c_run)
-                        })
+                        return action_btn(
+                            "停止",
+                            Some("stop"),
+                            BtnTone::Danger,
+                            false,
+                            move || state.stop_active(&c_run),
+                        );
                     }
+                    if kind == TestSuiteKind::Characteristic {
+                        let sel_id = state.selected_char_id.get();
+                        let suite = state.suite.get();
+                        let sel_stage = suite
+                            .characteristic_cases
+                            .iter()
+                            .find(|c| c.id == sel_id)
+                            .map(|c| c.stage.as_str())
+                            .unwrap_or("no_load");
+                        let (btn_lbl, st_arg) = match sel_stage {
+                            "bench" => ("一键台架测试", "bench"),
+                            "pendulum" => ("一键单摆测试", "pendulum"),
+                            _ => ("一键空载测试", "no_load"),
+                        };
+                        return action_btn(
+                            btn_lbl,
+                            Some("play"),
+                            BtnTone::Primary,
+                            false,
+                            move || state.run_characteristics_stage(&c_run, Some(st_arg)),
+                        );
+                    }
+                    action_btn(
+                        "一键自动测试",
+                        Some("play"),
+                        BtnTone::Primary,
+                        false,
+                        move || state.run_all_auto(&c_run),
+                    )
                 }))
+                .child({
+                    let c_open_chk = c_bench.clone();
+                    let dock_open_memo = computed(move || {
+                        c_open_chk.is_panel_floating(ZHIFANG_BENCH_DOCK_ID)
+                            || c_open_chk
+                                .dock_layouts
+                                .get()
+                                .get(TEST_WORKSPACE_ID)
+                                .is_some_and(|l| {
+                                    crate::ui::state::layout_has_panel(l, ZHIFANG_BENCH_DOCK_ID)
+                                })
+                    });
+                    button()
+                        .selected(move || dock_open_memo.get())
+                        .app_class(
+                            "group shadow-2xs transition-all duration-180 ease-out active:scale-[0.96]",
+                        )
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .h(px(28.0))
+                        .px_3()
+                        .gap_1p5()
+                        .rounded(px(7.0))
+                        .cursor(Cursor::Pointer)
+                        .bg(move || {
+                            if dock_open_memo.get() {
+                                pal::brand_soft()
+                            } else {
+                                pal::RAISED_BG
+                            }
+                        })
+                        .border_1()
+                        .border_color(move || {
+                            if dock_open_memo.get() {
+                                pal::brand_border()
+                            } else {
+                                pal::control_border()
+                            }
+                        })
+                        .hover(move |h| {
+                            h.bg(move || {
+                                if dock_open_memo.get() {
+                                    pal::brand_soft()
+                                } else {
+                                    pal::HOVER_SURFACE
+                                }
+                            })
+                            .border_color(pal::brand_border())
+                        })
+                        .on_press(move || state.toggle_dock(&c_bench, ZHIFANG_BENCH_DOCK_ID))
+                        .child(
+                            icon_svg("gauge", 13.5)
+                                .app_class("transition-colors duration-150 ease-out")
+                                .text_color(move || {
+                                    if dock_open_memo.get() {
+                                        pal::brand_ink()
+                                    } else {
+                                        pal::TEXT_PRIMARY
+                                    }
+                                }),
+                        )
+                        .child(
+                            text("志方台架")
+                                .app_class("transition-colors duration-150 ease-out")
+                                .text_xs()
+                                .whitespace_nowrap()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || {
+                                    if dock_open_memo.get() {
+                                        pal::brand_ink()
+                                    } else {
+                                        pal::TEXT_PRIMARY
+                                    }
+                                }),
+                        )
+                })
                 .child(action_btn(
                     "存入数据库",
                     Some("database"),
@@ -449,11 +530,29 @@ fn render_test_dock_area(ctx: &StudioCtx, state: HardwareTestState) -> AnyElemen
                 .border_2()
                 .border_color(pal::DROP_ZONE_BORDER)
         })
-        .render_empty(move |_: &DockPlacement| render_detail_pane(&c_empty, state))
+        .render_empty(move |_: &DockPlacement| {
+            let c_in = c_empty.clone();
+            dynamic(move || {
+                if state.suite_kind.get() == TestSuiteKind::Characteristic {
+                    render_characteristic_workspace(&c_in, state)
+                } else {
+                    render_detail_pane(&c_in, state)
+                }
+            })
+            .into_element()
+        })
         .render_panel(move |panel: &DockPanel| {
             let pid = panel.id.as_str();
             if pid == TEST_DETAIL_PANEL {
-                return render_detail_pane(&c_panel, state);
+                let c_in = c_panel.clone();
+                return dynamic(move || {
+                    if state.suite_kind.get() == TestSuiteKind::Characteristic {
+                        render_characteristic_workspace(&c_in, state)
+                    } else {
+                        render_detail_pane(&c_in, state)
+                    }
+                })
+                .into_element();
             }
             let pid_owned = pid.to_owned();
             let c = c_panel.clone();
@@ -588,9 +687,6 @@ fn render_master_rail_row(
 }
 
 fn render_master_list(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
-    let c_sw = ctx.clone();
-    let c_top = ctx.clone();
-    let c_mode = ctx.clone();
     let c_row = ctx.clone();
     let c_list = ctx.clone();
     let c_sel = ctx.clone();
@@ -659,121 +755,122 @@ fn render_master_list(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
         resolve_selected_id(&visible, state.expanded_id.get())
     });
 
-    view()
-        .flex()
-        .flex_col()
-        .w(move || {
-            if c_sw.is_sidebar_collapsed("test") {
-                px(crate::ui::state::SIDEBAR_RAIL_WIDTH)
-            } else {
-                px(c_sw.responsive().sidebar_width)
-            }
-        })
-        .h_full()
-        .flex_shrink_0()
-        .bg(pal::sidebar_bg())
-        .border_r_1()
-        .border_color(pal::sidebar_border())
-        .child(dynamic(move || {
-            if c_top.is_sidebar_collapsed("test") {
-                return view().into_element();
-            }
+    let c_char = ctx.clone();
+    collapsible_sidebar_shell(
+        ctx,
+        "test",
+        |c| c.responsive().sidebar_width,
+        move |visually_collapsed| {
             view()
                 .flex()
                 .flex_col()
-                .w_full()
-                .px_2()
-                .pt_1()
-                .bg(pal::card_bg())
-                .child(underline_tabs_bar_reactive(
-                    move || state.filter.get(),
-                    &[
-                        ("all", "全部"),
-                        ("auto", "自动"),
-                        ("manual", "人工"),
-                        ("failed", "失败"),
-                    ],
-                    true,
-                    move |v| state.filter.set(v),
-                ))
-                .into_element()
-        }))
-        .child(
-            view()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .w_full()
-                .min_h(px(0.0))
-                .bg(pal::sidebar_bg())
-                .overflow_hidden()
                 .child(dynamic(move || {
-                    let collapsed = c_mode.is_sidebar_collapsed("test");
-                    let groups = sections.get();
-                    if groups.is_empty() {
-                        if collapsed {
-                            return view()
-                                .flex()
-                                .flex_1()
-                                .size_full()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    icon_svg("clipboard-check", 16.0).text_color(pal::TEXT_FAINT),
-                                )
-                                .into_element();
-                        }
-                        return empty_state("clipboard-check", "当前筛选条件下没有测试项");
+                    if visually_collapsed.get() {
+                        return view().into_element();
                     }
+                    view()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .px_2()
+                        .pt_1()
+                        .bg(pal::card_bg())
+                        .child(underline_tabs_bar_reactive(
+                            move || state.suite_kind.get().as_str().to_owned(),
+                            &[
+                                ("release", "发版测试"),
+                                ("characteristic", "特性测试"),
+                                ("factory", "出厂测试"),
+                            ],
+                            true,
+                            move |v| state.set_suite_kind(TestSuiteKind::parse(&v)),
+                        ))
+                        .into_element()
+                }))
+                .child(
+                    view()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .w_full()
+                        .min_h(px(0.0))
+                        .bg(pal::sidebar_bg())
+                        .overflow_hidden()
+                        .child(dynamic(move || {
+                            let collapsed = visually_collapsed.get();
+                            if state.suite_kind.get() == TestSuiteKind::Characteristic {
+                                return render_characteristic_sidebar_body(
+                                    &c_char, state, collapsed,
+                                );
+                            }
+                            let groups = sections.get();
+                            if groups.is_empty() {
+                                if collapsed {
+                                    return view()
+                                        .flex()
+                                        .flex_1()
+                                        .size_full()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            icon_svg("clipboard-check", 16.0)
+                                                .text_color(pal::TEXT_FAINT),
+                                        )
+                                        .into_element();
+                                }
+                                return empty_state("clipboard-check", "当前筛选条件下没有测试项");
+                            }
 
-                    if collapsed {
-                        let mut rail_list = view().flex().flex_col().w_full().gap_1();
-                        for (idx, group) in groups.into_iter().enumerate() {
-                            if idx > 0 {
-                                rail_list = rail_list.child(sidebar_rail_divider());
-                            }
-                            for case in group.visible_cases {
-                                rail_list = rail_list.child(render_master_rail_row(
-                                    state,
-                                    &group.title,
-                                    &case,
-                                    selected_id,
-                                ));
-                            }
-                        }
-                        return scroll()
-                            .flex_1()
-                            .w_full()
-                            .min_h(px(0.0))
-                            .bg(pal::sidebar_bg())
-                            .child(
-                                tabs()
-                                    .orientation(Some(Axis::Vertical))
-                                    .relative()
-                                    .flex()
-                                    .flex_col()
+                            if collapsed {
+                                let mut rail_list = view().flex().flex_col().w_full().gap_1();
+                                for (idx, group) in groups.into_iter().enumerate() {
+                                    if idx > 0 {
+                                        rail_list = rail_list.child(sidebar_rail_divider());
+                                    }
+                                    for case in group.visible_cases {
+                                        rail_list = rail_list.child(render_master_rail_row(
+                                            state,
+                                            &group.title,
+                                            &case,
+                                            selected_id,
+                                        ));
+                                    }
+                                }
+                                return scroll()
+                                    .flex_1()
                                     .w_full()
-                                    .p_1p5()
-                                    .gap_1()
-                                    .indicator_class("inset-x-[6px] rounded-[8px] shadow-xs transition-all ease-spring-[540,36]")
-                                    .indicator_style(|s| {
-                                        s.bg(pal::brand_soft())
-                                            .border_1()
-                                            .border_color(pal::brand_border())
-                                    })
-                                    .child(rail_list),
-                            )
-                            .into_element();
-                    }
+                                    .min_h(px(0.0))
+                                    .bg(pal::sidebar_bg())
+                                    .child(
+                                        tabs()
+                                            .orientation(Some(Axis::Vertical))
+                                            .relative()
+                                            .flex()
+                                            .flex_col()
+                                            .w_full()
+                                            .p_1p5()
+                                            .gap_1()
+                                            .indicator_class(
+                                                crate::ui::theme::SIDEBAR_RAIL_INDICATOR_CLASS,
+                                            )
+                                            .indicator_style(|s| {
+                                                s.bg(pal::brand_soft())
+                                                    .border_1()
+                                                    .border_color(pal::brand_border())
+                                            })
+                                            .child(rail_list),
+                                    )
+                                    .into_element();
+                            }
 
-                    let mut list = view().flex().flex_col().w_full().gap_1();
-                    for (idx, group) in groups.into_iter().enumerate() {
-                        let is_collapsed = group.collapsed;
-                        let gid = group.id.clone();
-                        let app_ids = Rc::new(group.applicable_ids);
-                        let c_gf = c_row.clone();
+                            let mut list = view().flex().flex_col().w_full().gap_1();
+                            for (idx, group) in groups.into_iter().enumerate() {
+                                let is_collapsed = group.collapsed;
+                                let gid = group.id.clone();
+                                let app_ids = Rc::new(group.applicable_ids);
+                                let c_gf = c_row.clone();
 
-                        list = list.child(
+                                list = list.child(
                             button()
                                 .flex()
                                 .flex_row()
@@ -852,43 +949,46 @@ fn render_master_list(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
                                 })),
                         );
 
-                        if !is_collapsed {
-                            for case in group.visible_cases {
-                                list = list.child(render_master_row(
-                                    &c_row,
-                                    state,
-                                    &case,
-                                    selected_id,
-                                ));
+                                if !is_collapsed {
+                                    for case in group.visible_cases {
+                                        list = list.child(render_master_row(
+                                            &c_row,
+                                            state,
+                                            &case,
+                                            selected_id,
+                                        ));
+                                    }
+                                }
                             }
-                        }
-                    }
-                    scroll()
-                        .flex_1()
-                        .w_full()
-                        .min_h(px(0.0))
-                        .bg(pal::sidebar_bg())
-                        .child(
-                            tabs()
-                                .orientation(Some(Axis::Vertical))
-                                .relative()
-                                .flex()
-                                .flex_col()
+                            scroll()
+                                .flex_1()
                                 .w_full()
-                                .p_2p5()
-                                .gap_1()
-                                .indicator_class("inset-x-[10px] rounded-[7px] shadow-xs transition-all ease-spring-[540,36]")
-                                .indicator_style(|s| {
-                                    s.bg(pal::brand_soft())
-                                        .border_1()
-                                        .border_color(pal::brand_border())
-                                })
-                                .child(list),
-                        )
-                        .into_element()
-                })),
-        )
-        .into_element()
+                                .min_h(px(0.0))
+                                .bg(pal::sidebar_bg())
+                                .child(
+                                    tabs()
+                                        .orientation(Some(Axis::Vertical))
+                                        .relative()
+                                        .flex()
+                                        .flex_col()
+                                        .w_full()
+                                        .p_2p5()
+                                        .gap_1()
+                                        .indicator_class(
+                                            crate::ui::theme::SIDEBAR_NAV_INDICATOR_CLASS,
+                                        )
+                                        .indicator_style(|s| {
+                                            s.bg(pal::brand_soft())
+                                                .border_1()
+                                                .border_color(pal::brand_border())
+                                        })
+                                        .child(list),
+                                )
+                                .into_element()
+                        })),
+                )
+        },
+    )
 }
 
 fn optional_tag() -> AnyElement {
@@ -1392,7 +1492,7 @@ fn render_case_detail(
 
     main_col = main_col.child(render_note_card(ctx, state, case, stacked));
 
-    let side_card = render_criteria_card(state, case, base_defaults, code);
+    let side_card = render_criteria_card(state, case, base_defaults);
     let c_recs = ctx.clone();
     let case_recs = case.clone();
     let records_card = dynamic(move || {
@@ -1412,7 +1512,7 @@ fn render_case_detail(
                 .w(move || px((pane_w.get() * 0.30).clamp(284.0, 408.0).round()))
         })
         .when(stacked, |v| v.w_full())
-        .child(side_card)
+        .when_some(side_card, |v, card| v.child(card))
         .child(records_card);
 
     view()
@@ -1433,31 +1533,17 @@ fn render_case_detail(
         .into_element()
 }
 
-fn default_manual_criteria(case: &TestCaseSpec, code: &Value) -> String {
-    let reducer = &code["project"]["actuator"]["reducer"];
-    match case.id.as_str() {
-        "act_reducer_direction" => {
-            if let Some(r) = reducer["ratio"].as_f64().filter(|v| *v > 0.0) {
-                format!("工程配置传动比 {r:.2}. {}", case.summary)
-            } else {
-                case.summary.clone()
-            }
-        }
-        _ => case.summary.clone(),
-    }
-}
-
 fn threshold_field(label: &str, editor: AnyElement) -> AnyElement {
     view()
         .flex()
         .flex_col()
         .w_full()
-        .gap_1()
+        .gap_1p5()
         .child(
             text(label.to_owned())
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(pal::TEXT_MUTED),
+                .text_color(pal::TEXT_SECONDARY),
         )
         .child(editor)
         .into_element()
@@ -1595,8 +1681,7 @@ fn render_criteria_card(
     state: HardwareTestState,
     case: &TestCaseSpec,
     base: &SuiteDefaults,
-    code: &Value,
-) -> AnyElement {
+) -> Option<AnyElement> {
     let is_factory = state.suite_kind.get_untracked() == TestSuiteKind::Factory;
     let mut fields: Vec<AnyElement> = Vec::new();
 
@@ -2070,80 +2155,51 @@ fn render_criteria_card(
         }
     }
 
-    let fixed_note = default_manual_criteria(case, code);
+    if fields.is_empty() {
+        return None;
+    }
+
     let cid_mod = case.id.clone();
     let dur_mod = case.duration_s;
     let base_mod = base.clone();
 
-    let mut body = view().flex().flex_col().w_full().p_4().gap_3();
+    let mut body = view().flex().flex_col().w_full().p_3p5().gap_3();
     for f in fields {
         body = body.child(f);
     }
-    body = body.child(
+
+    Some(
         view()
             .flex()
             .flex_col()
+            .flex_shrink_0()
             .w_full()
-            .gap_1p5()
-            .child(
-                text("判定准则")
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(pal::TEXT_MUTED),
-            )
+            .rounded(px(12.0))
+            .bg(pal::card_bg())
+            .border_1()
+            .border_color(pal::control_border())
+            .app_class("shadow-2xs")
+            .overflow_hidden()
             .child(
                 view()
+                    .flex()
+                    .flex_row()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_between()
                     .w_full()
-                    .px_3()
-                    .py_2p5()
-                    .rounded(px(8.0))
-                    .bg(pal::card_subtle())
-                    .border_1()
+                    .min_h(px(44.0))
+                    .px_3p5()
+                    .py_2()
+                    .border_b_1()
                     .border_color(pal::BORDER)
                     .child(
-                        text(fixed_note)
-                            .w_full()
-                            .text_xs()
-                            .line_height(px(19.0))
-                            .text_color(pal::TEXT_SECONDARY),
-                    ),
-            ),
-    );
-
-    view()
-        .flex()
-        .flex_col()
-        .flex_shrink_0()
-        .w_full()
-        .rounded(px(12.0))
-        .bg(pal::card_bg())
-        .border_1()
-        .border_color(pal::control_border())
-        .app_class("shadow-2xs")
-        .overflow_hidden()
-        .child(
-            view()
-                .flex()
-                .flex_row()
-                .flex_shrink_0()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .min_h(px(44.0))
-                .px_3p5()
-                .py_2()
-                .border_b_1()
-                .border_color(pal::BORDER)
-                .child(
-                    text("通过标准")
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::TEXT_PRIMARY),
-                )
-                .child(if is_factory {
-                    status_badge("标准红线锁定", "neutral")
-                } else {
-                    dynamic(move || {
+                        text("通过标准")
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal::TEXT_PRIMARY),
+                    )
+                    .child(dynamic(move || {
                         let cur = state.thresholds.get();
                         if !thresholds_modified_for_case(&cid_mod, dur_mod, &cur, &base_mod) {
                             return view().into_element();
@@ -2155,11 +2211,11 @@ fn render_criteria_card(
                             false,
                             move || state.reset_thresholds(),
                         )
-                    })
-                }),
-        )
-        .child(scroll().w_full().max_h(px(360.0)).child(body))
-        .into_element()
+                    })),
+            )
+            .child(scroll().w_full().max_h(px(360.0)).child(body))
+            .into_element(),
+    )
 }
 
 fn render_execution_card(
@@ -2517,7 +2573,7 @@ fn effective_selected_transport(
             return k.to_owned();
         }
     }
-    "jlink".into()
+    "debugger".into()
 }
 
 fn transport_card_summary(case_id: &str, tr: Option<&super::runner::TransportResult>) -> String {
@@ -2781,13 +2837,13 @@ fn calibration_workflow_meta(case_id: &str) -> Option<CalibrationWorkflowMeta> {
             default_requires_confirm: true,
             result_panel: Some("op::friction_result"),
         }),
-        "cal_torque_ripple" => Some(CalibrationWorkflowMeta {
-            wf_id: "torque_ripple",
-            single_title: "倍频辨识",
+        "cal_harmonic_reducer_torque_ripple" => Some(CalibrationWorkflowMeta {
+            wf_id: "harmonic_reducer_torque_ripple",
+            single_title: "谐波减速机力矩倍频辨识",
             done_label: "已辨识",
             running_verb: "辨识中",
             default_requires_confirm: true,
-            result_panel: Some("op::ripple_result"),
+            result_panel: Some("op::harmonic_reducer_torque_ripple_result"),
         }),
         "cal_torque_zero" => Some(CalibrationWorkflowMeta {
             wf_id: "load_torque_zero",
@@ -2918,7 +2974,7 @@ fn render_calibration_strip(
                     .as_u64()
                     .filter(|&n| n > 0)
                     .map(|n| format!("散点 {n}")),
-                "torque_ripple" => fast["txpdoValues"]["load_torque_nm"]
+                "harmonic_reducer_torque_ripple" => fast["txpdoValues"]["load_torque_nm"]
                     .as_f64()
                     .filter(|v| v.is_finite())
                     .map(|v| format!("力矩 {v:.3} N·m")),
@@ -3344,24 +3400,7 @@ fn render_records_card(
     let mut body = view().flex().flex_col().w_full().p_3p5().gap_3();
 
     if !has_any {
-        body = body.child(
-            view()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .w_full()
-                .py_6()
-                .px_2()
-                .gap_1p5()
-                .child(icon_svg("clipboard-check", 22.0).text_color(pal::TEXT_FAINT))
-                .child(
-                    text("暂无测试记录")
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(pal::TEXT_SECONDARY),
-                ),
-        );
+        body = body.child(empty_state_compact("clipboard-check", "暂无测试记录"));
     } else {
         if !tiles.is_empty() {
             let mut grid = view().flex().flex_row().flex_wrap().w_full().gap_2();
@@ -4624,10 +4663,10 @@ fn render_note_card(
                             );
                         }
                         if !atts.is_empty() {
-                            let mut gallery = view().flex().flex_row().flex_wrap().w_full().gap_2p5();
+                            let mut gallery =
+                                view().flex().flex_row().flex_wrap().w_full().gap_2p5();
                             for att in &atts {
-                                gallery =
-                                    gallery.child(render_note_attachment_preview(state, att));
+                                gallery = gallery.child(render_note_attachment_preview(state, att));
                             }
                             preview_col = preview_col.child(gallery);
                         }
@@ -4663,7 +4702,7 @@ fn render_note_card(
                                 .line_height(px(22.0))
                                 .text_color(pal::TEXT_PRIMARY)
                                 .bg(AdaptiveColor::TRANSPARENT)
-                                .placeholder("记录备注 (支持 Markdown, 拖拽或 Ctrl+V 粘贴图片 / 视频 / 文件)")
+                                .placeholder("输入备注, 支持粘贴或拖拽附件")
                                 .on_paste(move |ev: &PasteEvent| {
                                     state.paste_note_attachments(&c_p, id_p.clone(), ev);
                                 })

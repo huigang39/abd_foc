@@ -1,5 +1,6 @@
 #include "host.h"
 #include "actuator.h"
+#include "float16.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -18,8 +19,8 @@ static uint32_t host_capabilities(const DriveConfig *config) {
         capabilities |= HOST_CAPABILITY_GW_CALIBRATION;
     if (config->torque.zero_enabled)
         capabilities |= HOST_CAPABILITY_TORQUE_ZERO;
-    if (config->torque_ripple_identification_enabled)
-        capabilities |= HOST_CAPABILITY_TORQUE_RIPPLE;
+    if (config->harmonic_reducer_torque_ripple_identification_enabled)
+        capabilities |= HOST_CAPABILITY_HARMONIC_REDUCER_TORQUE_RIPPLE;
     if (config->friction_identification_enabled)
         capabilities |= HOST_CAPABILITY_FRICTION;
     if (config->output_zero_enabled)
@@ -177,19 +178,23 @@ void host_feedback(HostState *host_state,
     mailbox->accepted_commit = host_state->last_commit;
     mailbox->accepted_session = host_state->accepted_session;
     mailbox->feedback = feedback;
+    const float reported_input_power_w =
+        out->gate_enabled && !out->short_circuit ? finite_or_zero(out->input_power_w) : 0.0f;
+    const uint32_t packed_input_power = (uint32_t)float16_encode(reported_input_power_w) << 16;
     mailbox->command_echo = (HostCommandEcho){
         .magic = 0x31444d43u,
         .commit = host_state->command_commit,
         .session = host_state->command_session,
         .flags =
             (host_state->command_commit ? 1u : 0u) |
-            (host_state->owner && !host_state->timed_out && !host_state->command_bad ? 2u : 0u),
+            (host_state->owner && !host_state->timed_out && !host_state->command_bad ? 2u : 0u) |
+            packed_input_power,
         .velocity_rad_s = host_state->velocity_rad_s,
         .iq_a = host_state->iq_a,
         .controlword = host_state->command_controlword,
         .mode = host_state->mode,
         .features =
-            HOST_FEATURE_UNIFIED_ERRORS |
+            HOST_FEATURE_UNIFIED_ERRORS | HOST_FEATURE_INPUT_POWER |
             (drive_config->friction_identification_enabled ? HOST_FEATURE_FRICTION_TEMPERATURE
                                                            : 0u) |
             (out->torque_limited ? HOST_FEATURE_TORQUE_LIMITED : 0u),

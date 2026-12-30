@@ -1,0 +1,13 @@
+{
+  "id": "op::bench",
+  "title": "志方台架",
+  "icon": "gauge",
+  "closable": true,
+  "placement": "right",
+  "layout": "scroll",
+  "blocks": [
+    {
+      "kind": "zhifang_bench_panel"
+    }
+  ]
+}

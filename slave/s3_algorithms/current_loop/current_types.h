@@ -49,7 +49,7 @@ typedef struct DriveFrame {
 } DriveFrame;
 
 typedef struct DriveOutput {
-    float duty[3], id_a, iq_a, velocity_rad_s;
+    float duty[3], id_a, iq_a, velocity_rad_s, input_power_w;
 
     float motor_direction, output_direction;
     uint32_t faults, warnings, calibration_progress;
@@ -173,6 +173,8 @@ typedef struct CurrentLoopState {
     bool idle_clean;
     float prev_id_a, prev_iq_a;
     bool prev_dq_ready;
+    float input_power_w, prev_power_v_alpha_v, prev_power_v_beta_v;
+    bool power_prev_ready, input_power_valid;
     float cached_phase_trip_limit_a;
     CurrentAngleFeedback encoder_feedback;
 } CurrentLoopState;

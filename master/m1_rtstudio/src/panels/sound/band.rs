@@ -207,7 +207,7 @@ impl BandViewMeta {
                     id: m["id"].as_u64()? as u8,
                     label: m["label"].as_str().unwrap_or("电机").to_owned(),
                     badge: m["badge"].as_str().unwrap_or("").to_owned(),
-                    transport: m["transport"].as_str().unwrap_or("ethercat").to_owned(),
+                    transport: m["transport"].as_str().unwrap_or("ethernet").to_owned(),
                     track_mask: m["trackMask"].as_u64().unwrap_or(0x1F) as u8,
                     amplitude_a: m["amplitudeA"].as_f64().unwrap_or(0.45),
                     latency_offset_ms: m["latencyOffsetMs"].as_f64().unwrap_or(0.0),
@@ -1454,12 +1454,22 @@ pub(super) fn render_workspace(
             ("funk", "放克"),
             ("rnb", "R&B"),
             ("electronic", "电子"),
-            ("clear", "清空"),
         ] {
             let cp = ctx.clone();
             pattern_row = pattern_row.child(compact_btn(lbl, false, move || {
                 cp.call_rtlink("band.apply_drum_pattern", json!({"pattern": id}), None);
             }));
+        }
+        {
+            let cp = ctx.clone();
+            pattern_row = pattern_row.child(compact_icon_btn(
+                "trash",
+                "清空节奏型",
+                false,
+                move || {
+                    cp.call_rtlink("band.apply_drum_pattern", json!({"pattern": "clear"}), None);
+                },
+            ));
         }
         groove_bar = groove_bar.child(pattern_row);
 
@@ -1834,11 +1844,16 @@ pub(super) fn render_workspace(
                     },
                 )
             }))
-            .child(compact_btn("清空当前轨", false, move || {
-                band_selected_note.set(None);
-                edit_band_notes.set(None);
-                commit_band_notes(&c_clear, active_role, &[]);
-            })),
+            .child(compact_icon_btn(
+                "trash",
+                "清空当前轨",
+                false,
+                move || {
+                    band_selected_note.set(None);
+                    edit_band_notes.set(None);
+                    commit_band_notes(&c_clear, active_role, &[]);
+                },
+            )),
     );
 
     let meta_paint = meta.clone();
@@ -2818,13 +2833,13 @@ pub(super) fn render_sidebar_cards(
     let next_ecat_pos = (meta
         .ensemble_members
         .iter()
-        .filter(|m| m.transport == "ethercat")
+        .filter(|m| m.transport == "ethernet")
         .count()
         + 1) as u64;
     let next_canfd_id = (meta
         .ensemble_members
         .iter()
-        .filter(|m| m.transport == "canfd")
+        .filter(|m| m.transport == "can")
         .count()
         + 1) as u64;
     let c_add_ecat = ctx.clone();
@@ -2836,34 +2851,34 @@ pub(super) fn render_sidebar_cards(
         .flex_row()
         .w_full()
         .gap_1p5()
-        .child(compact_btn_fill("+ ECAT", false, move || {
+        .child(compact_btn_fill("+ 以太网", false, move || {
             c_add_ecat.call_rtlink(
                 "band.ensemble_add",
                 json!({
-                    "transport": "ethercat",
+                    "transport": "ethernet",
                     "slavePos": next_ecat_pos,
                     "label": format!("EtherCAT 电机 #{next_ecat_pos}")
                 }),
                 None,
             );
         }))
-        .child(compact_btn_fill("+ CAN-FD", false, move || {
+        .child(compact_btn_fill("+ CAN", false, move || {
             c_add_canfd.call_rtlink(
                 "band.ensemble_add",
                 json!({
-                    "transport": "canfd",
+                    "transport": "can",
                     "nodeId": next_canfd_id,
-                    "label": format!("YITA CAN-FD #{next_canfd_id}")
+                    "label": format!("YITA CAN #{next_canfd_id}")
                 }),
                 None,
             );
         }))
-        .child(compact_btn_fill("+ J-Link", false, move || {
+        .child(compact_btn_fill("+ 调试器", false, move || {
             c_add_jl.call_rtlink(
                 "band.ensemble_add",
                 json!({
-                    "transport": "jlink",
-                    "label": "J-Link 电机"
+                    "transport": "debugger",
+                    "label": "调试器电机"
                 }),
                 None,
             );

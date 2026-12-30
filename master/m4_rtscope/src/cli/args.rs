@@ -3,7 +3,7 @@ pub(super) use rt_shared::terminal::options::{
 };
 
 pub(super) fn parse_f64(raw: &str, label: &str) -> Result<f64, String> {
-    raw.trim()
+    rt_shared::strip_number_separators(raw)
         .parse::<f64>()
         .ok()
         .filter(|value| value.is_finite())
@@ -16,12 +16,14 @@ pub(super) fn parse_f64(raw: &str, label: &str) -> Result<f64, String> {
 }
 
 pub(super) fn parse_u32(raw: &str, label: &str) -> Result<u32, String> {
-    raw.trim().parse::<u32>().map_err(|_| {
-        crate::tr_format!(
-            "{label} \"{raw}\" is not a valid positive integer",
-            "{label} \"{raw}\" 不是有效的正整数"
-        )
-    })
+    rt_shared::strip_number_separators(raw)
+        .parse::<u32>()
+        .map_err(|_| {
+            crate::tr_format!(
+                "{label} \"{raw}\" is not a valid positive integer",
+                "{label} \"{raw}\" 不是有效的正整数"
+            )
+        })
 }
 
 pub(super) fn optional_number(args: &[String], name: &str) -> Result<Option<f64>, String> {
@@ -44,12 +46,14 @@ pub(super) fn positive(args: &[String], name: &str) -> Result<Option<f64>, Strin
 pub(super) fn port(args: &[String], name: &str) -> Result<Option<u16>, String> {
     find_option(args, name)
         .map(|v| {
-            v.trim().parse::<u16>().map_err(|_| {
-                crate::tr_format!(
-                    "{name} \"{v}\" is out of valid port range (0~65535)",
-                    "{name} \"{v}\" 超出有效端口范围 (0~65535)"
-                )
-            })
+            rt_shared::strip_number_separators(&v)
+                .parse::<u16>()
+                .map_err(|_| {
+                    crate::tr_format!(
+                        "{name} \"{v}\" is out of valid port range (0~65535)",
+                        "{name} \"{v}\" 超出有效端口范围 (0~65535)"
+                    )
+                })
         })
         .transpose()
 }

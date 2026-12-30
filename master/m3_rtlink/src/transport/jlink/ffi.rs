@@ -140,33 +140,73 @@ pub fn library_available() -> bool {
     find_library_file().is_some()
 }
 
-pub fn list_probes() -> Vec<u32> {
-    static CACHED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-    let Ok(_lease) = Lease::acquire() else {
-        return CACHED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+pub fn list_debugger_probes() -> Vec<super::usb_probes::DebuggerProbeInfo> {
+    use super::usb_probes::{DebuggerProbeInfo, list_os_usb_debuggers};
+    static CACHED: Mutex<Vec<DebuggerProbeInfo>> = Mutex::new(Vec::new());
+    let mut list = Vec::new();
+    let jlink_queried = if let Ok(_lease) = Lease::acquire() {
+        if let Ok(sdk) = sdk() {
+            let library = &sdk.library;
+            let mut buffer = vec![0u8; PROBE_INFO_SIZE * MAX_PROBES];
+            let count = unsafe {
+                library
+                    .get::<GetListFn>(b"JLINKARM_EMU_GetList\0")
+                    .ok()
+                    .map_or(0, |get_list| {
+                        get_list(HOST_IF_USB, buffer.as_mut_ptr(), MAX_PROBES as i32)
+                    })
+            };
+            for index in 0..count.clamp(0, MAX_PROBES as i32) as usize {
+                let start = index * PROBE_INFO_SIZE;
+                let serial =
+                    u32::from_le_bytes(buffer[start..start + 4].try_into().unwrap_or([0; 4]));
+                if serial == 0 {
+                    continue;
+                }
+                let prod_slice = &buffer[start + 50..start + 82];
+                let prod_end = prod_slice
+                    .iter()
+                    .position(|&b| b == 0)
+                    .unwrap_or(prod_slice.len());
+                let raw_prod = String::from_utf8_lossy(&prod_slice[..prod_end]);
+                let info = DebuggerProbeInfo::jlink(serial, &raw_prod);
+                if !list.iter().any(|p: &DebuggerProbeInfo| p.id == info.id) {
+                    list.push(info);
+                }
+            }
+            true
+        } else {
+            false
+        }
+    } else {
+        let cached = CACHED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if !cached.is_empty() {
+            return cached;
+        }
+        false
     };
-    let Ok(sdk) = sdk() else {
-        return Vec::new();
-    };
-    let library = &sdk.library;
-    let mut buffer = vec![0u8; PROBE_INFO_SIZE * MAX_PROBES];
-    let count = unsafe {
-        let Ok(get_list) = library.get::<GetListFn>(b"JLINKARM_EMU_GetList\0") else {
-            return Vec::new();
-        };
-        get_list(HOST_IF_USB, buffer.as_mut_ptr(), MAX_PROBES as i32)
-    };
-    let probes = (0..count.clamp(0, MAX_PROBES as i32) as usize)
-        .map(|index| {
-            let start = index * PROBE_INFO_SIZE;
-            u32::from_le_bytes(buffer[start..start + 4].try_into().unwrap_or([0; 4]))
-        })
-        .collect();
+
+    for usb in list_os_usb_debuggers() {
+        if usb.kind == "jlink" && jlink_queried {
+            continue;
+        }
+        if !list.iter().any(|p| p.id == usb.id) {
+            list.push(usb);
+        }
+    }
+
     CACHED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .clone_from(&probes);
-    probes
+        .clone_from(&list);
+    list
+}
+
+pub fn list_probes() -> Vec<u32> {
+    list_debugger_probes()
+        .into_iter()
+        .filter_map(|p| p.serial)
+        .collect()
 }
 
 pub struct Jlink {

@@ -11,7 +11,7 @@
 #include "calibration.h"
 #include "friction_identification.h"
 #include "friction_temperature.h"
-#include "torque_ripple_identification.h"
+#include "harmonic_reducer_torque_ripple_identification.h"
 #include "cogging_identification.h"
 #include "temperature.h"
 #include "current_feedback.h"
@@ -45,8 +45,9 @@ typedef struct DriveConfig {
     FrictionIdentificationConfig friction_identification;
     float friction_heat_limit_a, friction_heat_rate;
     bool friction_identification_enabled, friction_configured;
-    TorqueRippleIdentificationConfig torque_ripple_identification;
-    bool torque_ripple_identification_enabled, harmonic_configured;
+    HarmonicReducerTorqueRippleIdentificationConfig harmonic_reducer_torque_ripple_identification;
+    bool harmonic_reducer_torque_ripple_identification_enabled,
+        harmonic_reducer_torque_harmonic_configured;
     CoggingIdentificationConfig cogging_identification;
     bool cogging_configured;
     TemperatureProtection motor_temperature, inverter_temperature;
@@ -164,7 +165,7 @@ typedef struct DriveState {
     FrictionIdentificationState friction_identification;
     FrictionTable friction_table;
     FrictionThermal thermal;
-    TorqueRippleIdentificationState torque_ripple_identification;
+    HarmonicReducerTorqueRippleIdentificationState harmonic_reducer_torque_ripple_identification;
     CoggingIdentificationState cogging_identification;
     double friction_sensorless_anchor_rad;
     uint32_t friction_sensorless_settle_us;

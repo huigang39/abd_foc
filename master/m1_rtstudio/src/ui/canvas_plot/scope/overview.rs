@@ -75,18 +75,12 @@ pub(super) fn draw(
                     my + mh - 3.0 - (((ty - ylo) / ysp).clamp(0.0, 1.0) as f32) * (mh - 6.0),
                 )
             }));
-            p = p
-                .stroke_style(rgba_c(c.rgb[0], c.rgb[1], c.rgb[2], 0.85))
-                .line_width(1.0)
-                .begin_path();
-            for (i, (px_x, px_y)) in projection.simplified(0.35).enumerate() {
-                if i == 0 {
-                    p = p.move_to(px_x, px_y);
-                } else {
-                    p = p.line_to(px_x, px_y);
-                }
-            }
-            p = p.stroke();
+            p = projection.draw_overview_curve(
+                p,
+                [mx, my + 1.0, mx + mw, my + mh - 1.0],
+                c.rgb,
+                0.85,
+            );
         }
 
         let vl = (mx + (((x_min - ox.0) / ox_span).clamp(0.0, 1.0) as f32) * mw).clamp(mx, mx + mw);

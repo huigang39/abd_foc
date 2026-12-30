@@ -448,19 +448,6 @@ fn paint_acoustic_frf_canvas(
         lx -= 8.0;
     }
 
-    if points.is_empty() && !running {
-        p = p
-            .font("500 13px sans-serif")
-            .fill_style(rgba_c(axis_txt[0], axis_txt[1], axis_txt[2], 0.85))
-            .text_align(CanvasTextAlign::Center)
-            .text_baseline(CanvasTextBaseline::Middle)
-            .fill_text(
-                "连接电机并点击\"开始辨识\"采集声学频响曲线",
-                pad_l + plot_w * 0.5,
-                pad_t + plot_h * 0.5,
-            );
-    }
-
     p
 }
 
@@ -484,7 +471,7 @@ pub(super) fn render_workspace(
     let transport = computed(move || {
         fast.get()["transport"]
             .as_str()
-            .unwrap_or("jlink")
+            .unwrap_or("debugger")
             .to_owned()
     });
     let can_sweep = computed(move || {
@@ -745,7 +732,17 @@ pub(super) fn render_workspace(
         )
     });
 
+    let plot_empty_memo = computed(move || {
+        let (running, _, _) = plot_fast_memo.get();
+        if running {
+            return false;
+        }
+        let lf = full.get();
+        extract_plot_data(&lf["sound"]["acoustic"]).0.is_empty()
+    });
+
     let plot_box = view()
+        .relative()
         .flex_1()
         .w_full()
         .min_h(px(200.0))
@@ -784,7 +781,16 @@ pub(super) fn render_workspace(
                 )
             })
             .size_full(),
-        );
+        )
+        .child(dynamic(move || {
+            if !plot_empty_memo.get() {
+                return view().into_element();
+            }
+            crate::ui::widgets::empty_state_overlay(
+                "speaker",
+                "连接电机并点击 开始辨识 采集声学频响曲线",
+            )
+        }));
 
     let kpi_strip = view()
         .flex()
@@ -1453,7 +1459,7 @@ mod tests {
             let ctx = StudioCtx::new_headless(json!({}), true);
             ctx.link_full.set(Rc::new(json!({
                 "connected": true,
-                "transport": "jlink",
+                "transport": "debugger",
                 "sound": {
                     "audio": {"supported": true, "transportSupported": true},
                     "acoustic": {
@@ -1470,7 +1476,7 @@ mod tests {
             })));
             ctx.link_fast.set(Rc::new(json!({
                 "connected": true,
-                "transport": "jlink",
+                "transport": "debugger",
                 "revision": 1,
                 "txpdoValues": {"motor_position_rad": 0.1},
                 "sound": {
@@ -1557,7 +1563,7 @@ mod tests {
         run_step(&mut core, driver, &mut items, |ctx| {
             ctx.link_fast.set(Rc::new(json!({
                 "connected": true,
-                "transport": "jlink",
+                "transport": "debugger",
                 "revision": 2,
                 "txpdoValues": {"motor_position_rad": 0.25},
                 "sound": {
@@ -1590,7 +1596,7 @@ mod tests {
         run_step(&mut core, driver, &mut items, |ctx| {
             ctx.link_fast.set(Rc::new(json!({
                 "connected": true,
-                "transport": "jlink",
+                "transport": "debugger",
                 "revision": 3,
                 "txpdoValues": {"motor_position_rad": 0.26},
                 "sound": {
@@ -1613,7 +1619,7 @@ mod tests {
         run_step(&mut core, driver, &mut items, |ctx| {
             ctx.link_fast.set(Rc::new(json!({
                 "connected": true,
-                "transport": "jlink",
+                "transport": "debugger",
                 "revision": 4,
                 "txpdoValues": {"motor_position_rad": 0.28},
                 "sound": {

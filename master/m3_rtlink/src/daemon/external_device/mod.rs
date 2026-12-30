@@ -224,6 +224,49 @@ pub(in crate::daemon) fn preview_for(settings: &ExternalDeviceSettings) -> Exter
     }
 }
 
+pub(in crate::daemon) fn probe_serial_device_auto(
+    settings: &ExternalDeviceSettings,
+) -> Option<&'static DeviceDescriptor> {
+    let port_name = settings.port.trim();
+    if port_name.is_empty() {
+        return None;
+    }
+    let timeout = Duration::from_millis(80);
+    let mut candidates: Vec<(&'static DeviceDescriptor, SerialConfig, u8)> = Vec::new();
+    if let Some(cur) = descriptor(&settings.device_id) {
+        candidates.push((cur, settings.serial_config(), settings.address));
+    }
+    for desc in CATALOG {
+        let default_cfg = SerialConfig {
+            baud_rate: desc.default_baud_rate,
+            data_bits: desc.default_data_bits,
+            parity: desc.default_parity,
+            stop_bits: desc.default_stop_bits,
+        };
+        if !candidates
+            .iter()
+            .any(|(d, cfg, _)| d.id == desc.id && *cfg == default_cfg)
+        {
+            candidates.push((desc, default_cfg, desc.default_address));
+        }
+    }
+    for (desc, cfg, addr) in candidates {
+        let Ok(mut port) = SerialPort::open(port_name, cfg) else {
+            continue;
+        };
+        let matched = match desc.id {
+            "ld_torque" => ld_torque::LdTorqueDevice::probe_stream(addr, &mut port, timeout),
+            "smh_torque" => smh_torque::SmhTorqueDevice::probe_stream(&mut port, timeout),
+            _ => false,
+        };
+        drop(port);
+        if matched {
+            return Some(desc);
+        }
+    }
+    None
+}
+
 pub(in crate::daemon) fn open_serial_device(
     settings: &ExternalDeviceSettings,
 ) -> Result<Box<dyn ExternalDevice>, String> {

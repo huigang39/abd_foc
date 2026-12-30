@@ -580,21 +580,21 @@
             "motor_encoder_nonlinear",
             "electrical_zero",
             "friction",
-            "torque_ripple"
+            "harmonic_reducer_torque_ripple"
           ],
           "enabledProcedures": [
             "motor_encoder_nonlinear",
             "electrical_zero",
             "friction",
-            "torque_ripple"
+            "harmonic_reducer_torque_ripple"
           ],
           "electricalZeroCurrentA": 1.0,
           "nonlinearSource": "observer:flux:flux.angle",
           "nonlinearCurrentA": 1.5,
           "nonlinearVelocityRadS": 0.3,
           "frictionVelocityRadS": 5.0,
-          "rippleCurrentA": 2.0,
-          "rippleVelocityRadS": 0.1,
+          "harmonicReducerTorqueRippleCurrentA": 2.0,
+          "harmonicReducerTorqueRippleVelocityRadS": 0.1,
           "electricalZeroVelocityRadS": 0.02,
           "frictionHeatRate": 0.2,
           "frictionHeatLimitA": 0.0
@@ -692,25 +692,6 @@
               }
             },
             {
-              "id": "load_torque_motor_velocity_notch",
-              "type": "load_torque_motor_velocity_notch",
-              "name": "负载力矩动态陷波器",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "multiplier1": 2,
-                "multiplier2": 4,
-                "multiplier3": 6,
-                "multiplier4": 8,
-                "multiplier5": 10,
-                "multiplier6": null,
-                "multiplier7": null,
-                "multiplier8": null,
-                "q": 2
-              }
-            },
-            {
               "id": "temperature_low_pass",
               "type": "temperature_low_pass",
               "name": "温度低通滤波器",
@@ -730,9 +711,9 @@
         "parameters": {
           "children": [
             {
-              "id": "torque_harmonic",
-              "type": "torque_harmonic",
-              "name": "负载力矩倍频",
+              "id": "harmonic_reducer_torque_harmonic",
+              "type": "harmonic_reducer_torque_harmonic",
+              "name": "谐波减速机力矩倍频补偿",
               "compiled": true,
               "enabled": true,
               "routing": {},

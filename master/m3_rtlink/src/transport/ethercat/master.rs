@@ -7,32 +7,79 @@ mod cycle {
         pub recovered: u64,
     }
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum AttemptMode {
+        Send = 0,
+        Retransmit = 1,
+        WaitInFlight = 2,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) struct TimeoutPlan {
+        pub send_us: i32,
+        pub inflight_us: i32,
+        pub retry1_us: i32,
+        pub retry2_us: i32,
+    }
+
+    fn fatal_transfer_error(actual: i32) -> Option<String> {
+        (actual < -1).then(|| match actual {
+            -2 => "EtherCAT PDO 映射尚未建立".into(),
+            -4 => "网卡收包失败, 已断开连接".into(),
+            -7 => "检测到其他 EtherCAT 通信, 已停止收发".into(),
+            _ => "EtherCAT 发包失败, 已断开连接".into(),
+        })
+    }
+
     pub(super) fn exchange(
         expected: i32,
+        plan: TimeoutPlan,
         stats: &mut ExchangeStats,
-        mut transfer: impl FnMut(bool) -> i32,
-    ) -> Result<(), String> {
-        let mut actual = -1;
-        for attempt in 0..3 {
-            actual = transfer(attempt > 0);
+        mut transfer: impl FnMut(AttemptMode, i32) -> i32,
+    ) -> Result<(), (String, bool)> {
+        let mut actual = transfer(AttemptMode::Send, plan.send_us);
+        stats.frames += 1;
+        if actual == expected && expected > 0 {
+            return Ok(());
+        }
+        if let Some(err) = fatal_transfer_error(actual) {
+            stats.incomplete += 1;
+            return Err((err, true));
+        }
+
+        if actual == -1 && plan.inflight_us > 0 {
+            actual = transfer(AttemptMode::WaitInFlight, plan.inflight_us);
+            if actual == expected && expected > 0 {
+                stats.recovered += 1;
+                return Ok(());
+            }
+            if let Some(err) = fatal_transfer_error(actual) {
+                stats.incomplete += 1;
+                return Err((err, true));
+            }
+        }
+
+        stats.incomplete += 1;
+
+        for retry_us in [plan.retry1_us, plan.retry2_us] {
+            actual = transfer(AttemptMode::Retransmit, retry_us);
             stats.frames += 1;
             if actual == expected && expected > 0 {
-                stats.recovered += u64::from(attempt > 0);
+                stats.recovered += 1;
                 return Ok(());
             }
             stats.incomplete += 1;
-            if actual < -1 {
-                return Err(match actual {
-                    -2 => "EtherCAT PDO 映射尚未建立".into(),
-                    -4 => "网卡收包失败, 已断开连接".into(),
-                    -7 => "检测到其他 EtherCAT 通信, 已停止收发".into(),
-                    _ => "EtherCAT 发包失败, 已断开连接".into(),
-                });
+            if let Some(err) = fatal_transfer_error(actual) {
+                return Err((err, true));
             }
         }
-        Err(format!(
-            "EtherCAT 连续收包失败, 已断开连接\n\n详情:\n连续 3 次未收到完整 PDO; WKC {actual}/{expected}; 累计未完成收发 {}",
-            stats.incomplete
+
+        Err((
+            format!(
+                "EtherCAT 连续收包失败, 已断开连接\n\n详情:\n连续 3 次未收到完整 PDO; WKC {actual}/{expected}; 累计未完成收发 {}",
+                stats.incomplete
+            ),
+            false,
         ))
     }
 }
@@ -132,6 +179,8 @@ pub struct Master {
     mapped: bool,
     running: bool,
     exchange_stats: ExchangeStats,
+    transient_op_miss_streak: u8,
+    last_error_healthy_op: bool,
     _not_sync: PhantomData<Cell<()>>,
 }
 impl Master {
@@ -156,6 +205,8 @@ impl Master {
             mapped: false,
             running: false,
             exchange_stats: ExchangeStats::default(),
+            transient_op_miss_streak: 0,
+            last_error_healthy_op: false,
             _not_sync: PhantomData,
         };
         Ok((master, interface))
@@ -376,10 +427,12 @@ impl Master {
             return Err("请先停止周期通信".into());
         }
         if self.mapped {
-            if unsafe { native::ethercat_unmap() } == 0 {
+            let ok = unsafe { native::ethercat_unmap() } != 0;
+            self.mapped = false;
+            self.expected_wkc = 0;
+            if !ok {
                 return Err(detail("无法重建 PDO 映射, 请重新扫描"));
             }
-            self.mapped = false;
         }
         Ok(())
     }
@@ -404,6 +457,8 @@ impl Master {
         }
         self.running = true;
         self.exchange_stats = ExchangeStats::default();
+        self.transient_op_miss_streak = 0;
+        self.last_error_healthy_op = false;
         Ok(())
     }
     pub fn safe_op(&mut self) -> Result<(), String> {
@@ -428,9 +483,19 @@ impl Master {
         }
         Ok(())
     }
+    pub fn enter_preop(&mut self) -> Result<(), String> {
+        if self.mapped && self.running {
+            let _ = unsafe { native::ethercat_exchange(2_000, 0) };
+        }
+        self.running = false;
+        if unsafe { native::ethercat_state(0, 2) } == 0 {
+            return Err(detail("从站未退回 PRE-OP, 请检查设备状态"));
+        }
+        Ok(())
+    }
     pub fn stop(&mut self) -> Result<(), String> {
         let mut exchange_error = None;
-        if self.mapped {
+        if self.mapped && self.running {
             let sizes: Vec<_> = self
                 .slaves
                 .iter()
@@ -451,32 +516,74 @@ impl Master {
         self.exchange_with_timeout(if cfg!(target_os = "windows") {
             10_000
         } else {
-            2000
+            2_500
         })
     }
     pub fn exchange_cycle(&mut self, cycle_us: u32) -> Result<(), String> {
-        self.exchange_with_timeout(cycle_us.clamp(100, 2000) as i32)
+        let send_us = if cfg!(target_os = "windows") {
+            cycle_us.clamp(4_000, 10_000) as i32
+        } else {
+            cycle_us.clamp(2_000, 5_000) as i32
+        };
+        self.exchange_with_timeout(send_us)
     }
-    fn exchange_with_timeout(&mut self, mut timeout_us: i32) -> Result<(), String> {
-        cycle::exchange(self.expected_wkc, &mut self.exchange_stats, |retry| {
-            if retry {
-                timeout_us = (timeout_us * 10).min(10_000);
+    pub fn exchange_periodic(&mut self, cycle_us: u32) -> Result<bool, String> {
+        match self.exchange_cycle(cycle_us) {
+            Ok(()) => Ok(true),
+            Err(err) => {
+                if self.running && self.last_error_healthy_op && self.transient_op_miss_streak < 2 {
+                    self.transient_op_miss_streak += 1;
+                    Ok(false)
+                } else {
+                    self.transient_op_miss_streak = 0;
+                    Err(err)
+                }
             }
-            unsafe { native::ethercat_exchange(timeout_us, i32::from(retry)) }
-        })
-        .map_err(|error| {
-            let error = self.check_health().err().unwrap_or(error);
-            let mut data = [0 as c_char; 512];
-            unsafe { native::ethercat_transport_details(data.as_mut_ptr(), data.len() as i32) };
-            let details = unsafe { CStr::from_ptr(data.as_ptr()) }.to_string_lossy();
-            if details.is_empty() {
-                error
-            } else if error.contains("详情:") || error.contains("详情\u{ff1a}") {
-                format!("{error}\n{details}")
-            } else {
-                format!("{error}\n\n详情:\n{details}")
+        }
+    }
+    fn exchange_with_timeout(&mut self, timeout_us: i32) -> Result<(), String> {
+        let plan = if cfg!(target_os = "windows") {
+            cycle::TimeoutPlan {
+                send_us: timeout_us.max(1_000),
+                inflight_us: 16_000,
+                retry1_us: 20_000,
+                retry2_us: 25_000,
             }
-        })
+        } else {
+            cycle::TimeoutPlan {
+                send_us: timeout_us.max(500),
+                inflight_us: 6_000,
+                retry1_us: 10_000,
+                retry2_us: 15_000,
+            }
+        };
+        match cycle::exchange(
+            self.expected_wkc,
+            plan,
+            &mut self.exchange_stats,
+            |mode, wait_us| unsafe { native::ethercat_exchange(wait_us, mode as i32) },
+        ) {
+            Ok(()) => {
+                self.transient_op_miss_streak = 0;
+                self.last_error_healthy_op = false;
+                Ok(())
+            }
+            Err((error, fatal_transport)) => {
+                let health_err = self.check_health().err();
+                self.last_error_healthy_op = !fatal_transport && health_err.is_none();
+                let error = health_err.unwrap_or(error);
+                let mut data = [0 as c_char; 512];
+                unsafe { native::ethercat_transport_details(data.as_mut_ptr(), data.len() as i32) };
+                let details = unsafe { CStr::from_ptr(data.as_ptr()) }.to_string_lossy();
+                Err(if details.is_empty() {
+                    error
+                } else if error.contains("详情:") || error.contains("详情\u{ff1a}") {
+                    format!("{error}\n{details}")
+                } else {
+                    format!("{error}\n\n详情:\n{details}")
+                })
+            }
+        }
     }
     pub fn exchange_stats(&self) -> ExchangeStats {
         self.exchange_stats
@@ -620,5 +727,137 @@ impl foe::Transport for FoeMailbox {
             number: u32::from_le_bytes(data[2..6].try_into().unwrap()),
             data: data[6..n as usize].to_vec(),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cycle::{AttemptMode, ExchangeStats, TimeoutPlan, exchange};
+
+    const PLAN: TimeoutPlan = TimeoutPlan {
+        send_us: 4_000,
+        inflight_us: 16_000,
+        retry1_us: 20_000,
+        retry2_us: 25_000,
+    };
+
+    #[test]
+    fn inflight_wait_recovers_delayed_frame_without_duplicate_send() {
+        let mut stats = ExchangeStats::default();
+        let mut calls = Vec::new();
+        let res = exchange(3, PLAN, &mut stats, |mode, wait_us| {
+            calls.push((mode, wait_us));
+            match calls.len() {
+                1 => -1,
+                _ => 3,
+            }
+        });
+        assert_eq!(res, Ok(()));
+        assert_eq!(
+            calls,
+            vec![
+                (AttemptMode::Send, 4_000),
+                (AttemptMode::WaitInFlight, 16_000)
+            ]
+        );
+        assert_eq!(
+            stats,
+            ExchangeStats {
+                frames: 1,
+                incomplete: 0,
+                recovered: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn wire_loss_retransmits_after_inflight_drain_expires() {
+        let mut stats = ExchangeStats::default();
+        let mut calls = Vec::new();
+        let res = exchange(3, PLAN, &mut stats, |mode, wait_us| {
+            calls.push((mode, wait_us));
+            match calls.len() {
+                1 | 2 => -1,
+                _ => 3,
+            }
+        });
+        assert_eq!(res, Ok(()));
+        assert_eq!(
+            calls,
+            vec![
+                (AttemptMode::Send, 4_000),
+                (AttemptMode::WaitInFlight, 16_000),
+                (AttemptMode::Retransmit, 20_000),
+            ]
+        );
+        assert_eq!(
+            stats,
+            ExchangeStats {
+                frames: 2,
+                incomplete: 1,
+                recovered: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn partial_wkc_retransmits_immediately_without_inflight_wait() {
+        let mut stats = ExchangeStats::default();
+        let mut calls = Vec::new();
+        let res = exchange(3, PLAN, &mut stats, |mode, wait_us| {
+            calls.push((mode, wait_us));
+            match calls.len() {
+                1 => 1,
+                _ => 3,
+            }
+        });
+        assert_eq!(res, Ok(()));
+        assert_eq!(
+            calls,
+            vec![
+                (AttemptMode::Send, 4_000),
+                (AttemptMode::Retransmit, 20_000),
+            ]
+        );
+        assert_eq!(
+            stats,
+            ExchangeStats {
+                frames: 2,
+                incomplete: 1,
+                recovered: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn fatal_transport_error_aborts_without_retries() {
+        let mut stats = ExchangeStats::default();
+        let mut calls = Vec::new();
+        let res = exchange(3, PLAN, &mut stats, |mode, wait_us| {
+            calls.push((mode, wait_us));
+            -7
+        });
+        assert_eq!(
+            res,
+            Err(("检测到其他 EtherCAT 通信, 已停止收发".to_owned(), true))
+        );
+        assert_eq!(calls, vec![(AttemptMode::Send, 4_000)]);
+        assert_eq!(stats.incomplete, 1);
+    }
+
+    #[test]
+    fn three_failed_transmissions_report_non_fatal_wkc_timeout() {
+        let mut stats = ExchangeStats::default();
+        let mut calls = Vec::new();
+        let res = exchange(3, PLAN, &mut stats, |mode, wait_us| {
+            calls.push((mode, wait_us));
+            -1
+        });
+        let (msg, fatal) = res.expect_err("must fail after 3 transmissions");
+        assert!(!fatal);
+        assert!(msg.contains("连续 3 次未收到完整 PDO; WKC -1/3; 累计未完成收发 3"));
+        assert_eq!(calls.len(), 4);
+        assert_eq!(stats.frames, 3);
+        assert_eq!(stats.incomplete, 3);
     }
 }

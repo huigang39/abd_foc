@@ -713,11 +713,10 @@ pub fn paint_audio_waveform_canvas(
             let mut pk = 0u8;
             let mut rms_sum = 0u32;
             for idx in lo..hi {
-                if peaks[idx] > pk {
-                    pk = peaks[idx];
-                }
                 if has_rms {
                     rms_sum += u32::from(rms[idx]);
+                } else if peaks[idx] > pk {
+                    pk = peaks[idx];
                 }
             }
             let amp = if has_rms {
@@ -737,24 +736,6 @@ pub fn paint_audio_waveform_canvas(
             let x1 = (cx + bar_w * 0.5).min(track_x + track_w);
             if x1 <= x0 {
                 continue;
-            }
-            if has_rms {
-                let pk_half = ((f32::from(pk) / 255.0) * max_half).max(half);
-                if pk_half > half + 0.8 {
-                    p = p
-                        .fill_style(rgba_c(
-                            col[0],
-                            col[1],
-                            col[2],
-                            if played { 0.28 } else { 0.20 },
-                        ))
-                        .begin_path()
-                        .round_rect(
-                            rect_bounds(x0, mid_y - pk_half, x1 - x0, pk_half * 2.0),
-                            radius,
-                        )
-                        .fill();
-                }
             }
             p = p
                 .fill_style(rgba_c(col[0], col[1], col[2], alpha))

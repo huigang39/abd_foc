@@ -38,6 +38,10 @@ fn definition(live: &ScopeSampleBuffer, id: &str, custom_label: Option<&str>) ->
     }
     let (label, unit) = match id {
         "bus_voltage_v" => ("Tx 母线电压", "V"),
+        "input_power_w" => ("Tx 输入功率", "W"),
+        "output_power_w" => ("Tx 输出功率", "W"),
+        "loss_power_w" => ("Tx 损耗功率", "W"),
+        "phase_current_rms_a" => ("Tx 相电流有效值", "A"),
         "iq_a" => ("Tx q 轴电流", "A"),
         "id_a" => ("Tx d 轴电流", "A"),
         "iq_ref_a" => ("Rx q 轴电流", "A"),

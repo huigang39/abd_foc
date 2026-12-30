@@ -748,7 +748,7 @@ def verify_virtual_bench_characteristics(ctx: SimContext) -> None:
 
 def verify_workflows_and_scope(ctx: SimContext) -> None:
     ctx.ensure_disabled()
-    for wf_id, bit in (("friction_id", 16), ("torque_ripple", 32), ("load_torque_zero", 8)):
+    for wf_id, bit in (("friction_id", 16), ("harmonic_reducer_torque_ripple", 32), ("load_torque_zero", 8)):
         ctx.link.call("test.virtual_config", {"calibrationTicks": 5})
         ctx.link.call("workflow.start", {"id": wf_id})
         wait_until(

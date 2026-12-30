@@ -16,6 +16,7 @@ impl RtlinkDaemonState {
             && !self.feedback_calibrating()
             && self.running_calibration().is_none()
             && !self.waveform_running
+            && !self.trajectory.running
             && self.excitation_shape == "none"
             && self.pending_ctrl_pulses.is_empty()
             && self.pending_flag_pulses.is_empty()
@@ -35,7 +36,8 @@ impl RtlinkDaemonState {
         {
             return Err("设备, 模式或反馈状态不符, 未下发运动指令".into());
         }
-        let (unit, span) = self.active_motion_catalog().target(mode);
+        let (unit, raw_span) = self.active_motion_catalog().target(mode);
+        let span = raw_span * self.target_shaft_scale(mode);
         match method {
             "pdo.enable_neutral" => {
                 if self.disable_available()

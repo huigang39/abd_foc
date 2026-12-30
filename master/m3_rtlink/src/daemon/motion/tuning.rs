@@ -120,6 +120,9 @@ impl RtlinkDaemonState {
         if let Some(tchl) = &self.tchl_active {
             return self.ethercat_pdo_active && tchl.mit_mapped && self.motion_mode() == -6;
         }
+        if self.fsa_active.is_some() {
+            return true;
+        }
         if self.has_seqlock_mailbox() || self.has_canfd_pdo() {
             return true;
         }
@@ -251,15 +254,34 @@ impl RtlinkDaemonState {
         }
     }
 
-    pub(in crate::daemon) fn apply_pdo_tuning_rpc(&mut self, params: &Value) -> Result<(), String> {
+    pub(in crate::daemon) fn apply_pdo_tuning(&mut self, params: &Value) -> Result<(), String> {
         if !self.connected {
             return Err("尚未连接设备, 无法动态修改调参 PDO".into());
         }
         if self.tchl_active.is_some() {
-            return self.apply_tchl_pdo_tuning_rpc(params);
+            return self.apply_tchl_pdo_tuning(params);
+        }
+        if self.fsa_active.is_some() {
+            let values = params["values"]
+                .as_object()
+                .filter(|m| !m.is_empty())
+                .ok_or("缺少调参参数 values")?;
+            let summary = self
+                .fsa_active
+                .as_mut()
+                .unwrap()
+                .apply_live_tuning(values)?;
+            self.revision += 1;
+            self.push_log(
+                "info",
+                LogSource::Control,
+                format!("FSA 以太网在线调参: {summary}"),
+            );
+            return Ok(());
         }
         if !self.pdo_tuning_supported() {
-            if self.transport == "ethercat"
+            if self.transport == "ethernet"
+                && self.ethernet_protocol == "ethercat"
                 && self.ethercat_pdo_active
                 && !self.ethercat_has_rx_tuning
             {
@@ -323,7 +345,7 @@ impl RtlinkDaemonState {
         Ok(())
     }
 
-    fn apply_tchl_pdo_tuning_rpc(&mut self, params: &Value) -> Result<(), String> {
+    fn apply_tchl_pdo_tuning(&mut self, params: &Value) -> Result<(), String> {
         if !self.pdo_tuning_supported() {
             return Err("请先切换至 MIT (-6) 模式后再实时调节 Kp / Kd".into());
         }
@@ -430,10 +452,11 @@ mod tests {
     }
 
     #[test]
-    fn rpc_tuning_updates_pending_mask_rxpdo_and_sdo_entries() {
+    fn live_tuning_updates_pending_mask_rxpdo_and_sdo_entries() {
         let mut s = RtlinkDaemonState::initialize(None, None);
         s.connected = true;
-        s.transport = "ethercat".into();
+        s.transport = "ethernet".into();
+        s.ethernet_protocol = "ethercat".into();
         s.ethercat_nic = "eth0".into();
         s.ethercat_pdo_active = true;
         s.ethercat_has_rx_tuning = true;
@@ -451,7 +474,7 @@ mod tests {
         })]);
 
         assert!(
-            s.apply_pdo_tuning_rpc(&json!({"values": {"sdo.4404": 9.25, "torque_ks": 0.015}}))
+            s.apply_pdo_tuning(&json!({"values": {"sdo.4404": 9.25, "torque_ks": 0.015}}))
                 .is_ok()
         );
         assert_eq!(s.pending_tuning_mask, (1 << 2) | (1 << 6));
@@ -466,13 +489,13 @@ mod tests {
 
         s.ethercat_has_rx_tuning = false;
         assert!(
-            s.apply_pdo_tuning_rpc(&json!({"values": {"velocity_kp": 6.0}}))
+            s.apply_pdo_tuning(&json!({"values": {"velocity_kp": 6.0}}))
                 .is_err()
         );
 
         s.ethercat_has_rx_tuning = true;
         assert!(
-            s.apply_pdo_tuning_rpc(&json!({"values": {"torque_ks": 120.0}}))
+            s.apply_pdo_tuning(&json!({"values": {"torque_ks": 120.0}}))
                 .is_err()
         );
     }

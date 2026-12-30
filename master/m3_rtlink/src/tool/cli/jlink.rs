@@ -497,8 +497,8 @@ pub(crate) fn run_disconnect(args: &[String]) -> Result<Value, String> {
     let active_list: Vec<ActiveSessionInfo> = crate::tool::session_share::list_active_sessions()
         .into_iter()
         .filter(|s| match explicit_tr.as_deref() {
-            Some("jlink" | "j-link") => s.identity.transport == "jlink",
-            Some("ethercat") => s.identity.transport == "ethercat",
+            Some("debugger") => s.identity.transport == "debugger",
+            Some("ethernet") => s.identity.transport == "ethernet",
             _ => true,
         })
         .filter(|s| {
@@ -522,8 +522,8 @@ pub(crate) fn run_disconnect(args: &[String]) -> Result<Value, String> {
         && !disconnect_all
     {
         return Err(crate::tool::tr(
-            "Multiple active sessions found; pass --probe <serial>, --interface <nic>, --transport <jlink|ethercat>, or --all",
-            "存在多个已连接的会话, 请传入 --probe <序列号>, --interface <网卡名>, --transport <jlink|ethercat> 或 --all",
+            "Multiple active sessions found; pass --probe <serial>, --interface <nic>, --transport <debugger|ethernet>, or --all",
+            "存在多个已连接的会话, 请传入 --probe <序列号>, --interface <网卡名>, --transport <debugger|ethernet> 或 --all",
         )
         .into());
     }

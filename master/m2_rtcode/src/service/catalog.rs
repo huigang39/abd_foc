@@ -138,7 +138,7 @@ impl ProjectService {
                         "motor_encoder_nonlinear",
                         "output_encoder_nonlinear",
                         "friction",
-                        "torque_ripple"
+                        "harmonic_reducer_torque_ripple"
                     ]),
                 );
             }

@@ -24,6 +24,7 @@ typedef struct {
 typedef struct {
     float stator_alpha_wb, stator_beta_wb, previous_alpha_a, previous_beta_a;
     float previous_angle_rad, angle_rad, velocity_rad_s, emf_v;
+    float bias_alpha_v, bias_beta_v, magnitude_mean_wb;
     uint32_t valid_elapsed_us, invalid_elapsed_us;
     bool initialized, have_angle, configuration_valid;
     float drift_step, drift_weight, velocity_weight, inverse_dt, inductance_step;

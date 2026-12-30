@@ -10,7 +10,8 @@ pub mod schema;
 #[cfg(feature = "cloud-sync")]
 pub use client::{
     check_health, fetch_doc_blob, fetch_me, fetch_session_blocks, fetch_session_blocks_by_uuid,
-    fetch_users, login_account, logout_account, pull, push, register_account, sync_now,
+    fetch_users, list_collab_sessions, login_account, logout_account, publish_collab_session, pull,
+    push, register_account, resolve_collab_session, sync_now, unpublish_collab_session,
 };
 #[cfg(feature = "cloud-schema")]
 pub use config::{

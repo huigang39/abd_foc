@@ -84,18 +84,30 @@ pub fn format_uid_badge(uid: &str, max_len: usize) -> String {
     }
 }
 
+pub fn distinct_label<'a>(label: Option<&'a str>, mcu_uid: Option<&str>) -> Option<&'a str> {
+    let lbl = label.map(str::trim).filter(|s| !s.is_empty())?;
+    if let Some(uid) = mcu_uid.map(str::trim).filter(|s| !s.is_empty())
+        && (lbl.eq_ignore_ascii_case(uid)
+            || clean_uid_display(lbl).eq_ignore_ascii_case(&clean_uid_display(uid)))
+    {
+        return None;
+    }
+    Some(lbl)
+}
+
 pub fn format_sample_title(unit_sn: &str, label: Option<&str>, mcu_uid: Option<&str>) -> String {
     if unit_sn == UNASSIGNED {
         return "未知 SN (_unassigned)".to_owned();
     }
-    if let Some(lbl) = label.map(str::trim).filter(|s| !s.is_empty()) {
+    let eff_uid = mcu_uid
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| is_uid_key(unit_sn).then_some(unit_sn.trim()));
+    if let Some(lbl) = distinct_label(label, eff_uid) {
         return format!("编号 {lbl}");
     }
-    if let Some(uid) = mcu_uid.map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(uid) = eff_uid {
         return format_uid_badge(uid, 18);
-    }
-    if is_uid_key(unit_sn) {
-        return format_uid_badge(unit_sn, 18);
     }
     format!("编号 {unit_sn}")
 }
@@ -158,6 +170,21 @@ mod tests {
         assert_eq!(
             format_sample_title("TCHL-TCHL26F02277\u{FFFD}", None, None),
             "TCHL-26F02277"
+        );
+        assert_eq!(
+            distinct_label(
+                Some("200037001651333532333638"),
+                Some("200037001651333532333638")
+            ),
+            None
+        );
+        assert_eq!(
+            format_sample_title(
+                "200037001651333532333638",
+                Some("200037001651333532333638"),
+                Some("200037001651333532333638")
+            ),
+            "UID 20003700..32333638"
         );
     }
 }

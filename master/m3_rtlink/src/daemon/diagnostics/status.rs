@@ -7,7 +7,12 @@ use serde_json::{Value, json};
 
 impl RtlinkDaemonState {
     pub(in crate::daemon) fn is_aligning_calibration(&self) -> bool {
-        if self.tchl_active.is_some() || self.huayan_active.is_some() || self.yt_active.is_some() {
+        if self.tchl_active.is_some()
+            || self.huayan_active.is_some()
+            || self.yt_active.is_some()
+            || self.fsa_active.is_some()
+            || self.canopen_active.is_some()
+        {
             return false;
         }
         self.feedback_calibrating()
@@ -35,6 +40,8 @@ impl RtlinkDaemonState {
         if self.tchl_active.is_none()
             && self.huayan_active.is_none()
             && self.yt_active.is_none()
+            && self.fsa_active.is_none()
+            && self.canopen_active.is_none()
             && sw & 0x0080 != 0
         {
             if sw & 0x4000 != 0 {

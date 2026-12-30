@@ -325,7 +325,7 @@ pub fn compact_project(raw_internal: &Value) -> Value {
             let same = default_tasks
                 .iter()
                 .find(|dt| dt["id"].as_str() == Some(tid))
-                .is_some_and(|dt| dt == t);
+                .is_some_and(|dt| json_num_eq(dt, t));
             if !same {
                 custom_tasks.push(t.clone());
             }
@@ -357,7 +357,7 @@ pub fn compact_project(raw_internal: &Value) -> Value {
                     df["id"].as_str() == Some(fid)
                         || (!fkind.is_empty() && df["detection"]["kind"].as_str() == Some(fkind))
                 })
-                .is_some_and(|df| df == f);
+                .is_some_and(|df| json_num_eq(df, f));
             if !same_as_default {
                 custom_faults.push(f.clone());
             }
@@ -383,8 +383,10 @@ pub fn compact_project(raw_internal: &Value) -> Value {
     if !non_boot_assignments.is_empty() {
         exec_compact.insert("assignments".into(), Value::Object(non_boot_assignments));
     }
-    if internal["execution"]["ipc"] != default_tpl["execution"]["ipc"]
-        && internal["execution"]["ipc"].is_object()
+    if !json_num_eq(
+        &internal["execution"]["ipc"],
+        &default_tpl["execution"]["ipc"],
+    ) && internal["execution"]["ipc"].is_object()
     {
         exec_compact.insert("ipc".into(), internal["execution"]["ipc"].clone());
     }

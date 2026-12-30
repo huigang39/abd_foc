@@ -1,23 +1,36 @@
 use super::runner::{CaseStatus, CharacteristicRecord};
-use super::spec::{
-    CharacteristicCaseSpec, CompanionDriveTransport, LoadRigMode, PowerSourceKind,
-    TorqueSourceKind, project_actuator_nominal,
-};
-use super::{HardwareTestState, *};
+use super::spec::{BenchPreset, CharacteristicCaseSpec};
+use super::{HardwareTestState, ZHIFANG_BENCH_DOCK_ID, *};
 use crate::ui::{
     canvas_plot::{CurvePattern, ScopeCurve, ScopePlot, characteristic_view},
     theme::{icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, action_btn_fixed, choice_bar_reactive, editable_input, empty_state,
-        estimate_action_btn_width, num_input_box, status_badge, underline_tabs_bar_reactive,
+        BtnTone, action_btn, action_btn_fixed, empty_state, estimate_action_btn_width,
+        num_input_box, sidebar_rail_divider, sidebar_rail_tooltip, status_badge,
+        underline_tabs_bar_reactive,
     },
 };
 use nsh_base::{button, tab, tabs};
-use nsh_core::{
-    element::{element_ref, scroll},
-    geometry::Axis,
-};
+use nsh_core::{element::scroll, geometry::Axis};
 use std::rc::Rc;
+
+#[derive(Clone, PartialEq)]
+struct CharGroupBlock {
+    key: String,
+    title: String,
+    collapsed: bool,
+    cases: Vec<CharacteristicCaseSpec>,
+}
+
+#[derive(Clone, PartialEq)]
+struct CharStageBlock {
+    id: String,
+    key: String,
+    title: String,
+    collapsed: bool,
+    case_ids: Vec<String>,
+    groups: Vec<CharGroupBlock>,
+}
 
 fn status_dot(status: CaseStatus) -> AnyElement {
     let spin = !nsh_core::element::reduce_motion();
@@ -56,250 +69,446 @@ fn status_dot(status: CaseStatus) -> AnyElement {
     }
 }
 
-pub(super) fn render_characteristic_sidebar(
+pub(super) fn render_characteristic_sidebar_body(
     ctx: &StudioCtx,
     state: HardwareTestState,
+    collapsed: bool,
 ) -> AnyElement {
-    let c_sw = ctx.clone();
-    let c_nom = ctx.clone();
     let c_rows = ctx.clone();
 
-    view()
-        .flex()
-        .flex_col()
-        .w(move || {
-            if c_sw.is_sidebar_collapsed("test") {
-                px(crate::ui::state::SIDEBAR_RAIL_WIDTH)
+    let stages_memo = computed(move || {
+        let suite = state.suite.get();
+        let collapsed_groups = state.collapsed_groups.get();
+        let mut stages: Vec<CharStageBlock> = Vec::new();
+
+        for case in &suite.characteristic_cases {
+            let st_id = if case.stage.is_empty() {
+                "bench"
             } else {
-                px(c_sw.responsive().sidebar_width)
-            }
-        })
-        .h_full()
-        .flex_shrink_0()
-        .bg(pal::sidebar_bg())
-        .border_r_1()
-        .border_color(pal::sidebar_border())
-        .child(dynamic(move || {
-            let collapsed = c_rows.is_sidebar_collapsed("test");
-            let suite = state.suite.get();
-            let cases = suite.characteristic_cases.clone();
-            let sel = state.selected_char_id.get();
-
-            if collapsed {
-                let mut rail = view().flex().flex_col().w_full().p_1p5().gap_1();
-                for c in cases {
-                    let cid = c.id.clone();
-                    let cid_rec = c.id.clone();
-                    let is_sel = sel == c.id;
-                    rail = rail.child(
-                        button()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .w_full()
-                            .h(px(34.0))
-                            .rounded(px(8.0))
-                            .cursor(Cursor::Pointer)
-                            .bg(if is_sel {
-                                pal::brand_soft()
-                            } else {
-                                pal::HOVER_CLEAR
-                            })
-                            .hover(|h| h.bg(pal::HOVER_WHISPER))
-                            .on_press(move || state.selected_char_id.set(cid.clone()))
-                            .child(dynamic(move || {
-                                let st = state
-                                    .char_records
-                                    .get()
-                                    .get(&cid_rec)
-                                    .map(|r| r.status)
-                                    .unwrap_or(CaseStatus::Pending);
-                                status_dot(st)
-                            })),
-                    );
+                case.stage.as_str()
+            };
+            let st_title = if case.stage_title.is_empty() {
+                match st_id {
+                    "no_load" => "空载测试",
+                    "pendulum" => "单摆测试",
+                    _ => "台架测试",
                 }
-                return scroll().flex_1().w_full().child(rail).into_element();
-            }
+            } else {
+                case.stage_title.as_str()
+            };
+            let st_key = format!("char_stage::{st_id}");
+            let grp_id = if case.group.is_empty() {
+                "general"
+            } else {
+                case.group.as_str()
+            };
+            let grp_title = if case.group_title.is_empty() {
+                "默认分组"
+            } else {
+                case.group_title.as_str()
+            };
+            let grp_key = format!("char::{st_id}::{grp_id}");
 
-            let mut list = view().flex().flex_col().w_full().gap_1();
-            for c in cases {
-                let cid_press = c.id.clone();
-                let cid_sel = c.id.clone();
-                let cid_rec = c.id.clone();
-                let cid_dur = c.id.clone();
-                let c_font = c_rows.clone();
-                let c_h = c_rows.clone();
-                list = list.child(
-                    tab()
-                        .selected(move || state.selected_char_id.get() == cid_sel)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .w_full()
-                        .h(move || px(c_h.responsive().nav_row_height + 2.0))
-                        .px_3()
-                        .rounded(px(7.0))
-                        .cursor(Cursor::Pointer)
-                        .hover(|h| h.bg(pal::HOVER_WHISPER))
-                        .on_press(move || state.selected_char_id.set(cid_press.clone()))
-                        .child(
-                            view()
+            let st_idx = match stages.iter().position(|s| s.id == st_id) {
+                Some(i) => i,
+                None => {
+                    stages.push(CharStageBlock {
+                        id: st_id.to_owned(),
+                        key: st_key.clone(),
+                        title: st_title.to_owned(),
+                        collapsed: collapsed_groups.contains(&st_key),
+                        case_ids: Vec::new(),
+                        groups: Vec::new(),
+                    });
+                    stages.len() - 1
+                }
+            };
+            stages[st_idx].case_ids.push(case.id.clone());
+
+            let grp_idx = match stages[st_idx].groups.iter().position(|g| g.key == grp_key) {
+                Some(i) => i,
+                None => {
+                    stages[st_idx].groups.push(CharGroupBlock {
+                        key: grp_key.clone(),
+                        title: grp_title.to_owned(),
+                        collapsed: collapsed_groups.contains(&grp_key),
+                        cases: Vec::new(),
+                    });
+                    stages[st_idx].groups.len() - 1
+                }
+            };
+            stages[st_idx].groups[grp_idx].cases.push(case.clone());
+        }
+        stages
+    });
+
+    dynamic(move || {
+        let stages = stages_memo.get();
+        if stages.is_empty() {
+            if collapsed {
+                return view()
+                    .flex()
+                    .flex_1()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .child(icon_svg("activity", 16.0).text_color(pal::TEXT_FAINT))
+                    .into_element();
+            }
+            return empty_state("activity", "暂无特性测试项");
+        }
+
+        if collapsed {
+            let mut rail = view().flex().flex_col().w_full().gap_1();
+            let mut first_group = true;
+            for st in stages {
+                for grp in st.groups {
+                    if !first_group {
+                        rail = rail.child(sidebar_rail_divider());
+                    }
+                    first_group = false;
+                    for c in grp.cases {
+                        let cid_press = c.id.clone();
+                        let cid_sel = c.id.clone();
+                        let cid_hov = c.id.clone();
+                        let cid_rec = c.id.clone();
+                        let sub = format!("{} · {}", st.title, grp.title);
+                        rail = rail.child(
+                            tab()
+                                .selected(move || state.selected_char_id.get() == cid_sel)
+                                .app_class(
+                                    "transition-transform duration-150 ease-out active:scale-[0.92]",
+                                )
                                 .flex()
-                                .flex_row()
                                 .items_center()
-                                .gap_2()
-                                .min_w(px(0.0))
-                                .flex_1()
+                                .justify_center()
+                                .w_full()
+                                .h(px(34.0))
+                                .rounded(px(8.0))
+                                .cursor(Cursor::Pointer)
+                                .hover(|h| {
+                                    h.bg(move || {
+                                        if state.selected_char_id.get() == cid_hov {
+                                            pal::HOVER_CLEAR
+                                        } else {
+                                            pal::HOVER_WHISPER
+                                        }
+                                    })
+                                })
+                                .tooltip(sidebar_rail_tooltip(c.title.clone(), Some(sub)))
+                                .on_press(move || state.selected_char_id.set(cid_press.clone()))
                                 .child(dynamic(move || {
-                                    let st = state
+                                    let rec_st = state
                                         .char_records
                                         .get()
                                         .get(&cid_rec)
                                         .map(|r| r.status)
                                         .unwrap_or(CaseStatus::Pending);
-                                    status_dot(st)
-                                }))
-                                .child(
-                                    text(c.title.clone())
-                                        .truncate()
-                                        .text_size(move || px(c_font.responsive().nav_font_size))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(pal::TEXT_PRIMARY),
-                                ),
-                        )
-                        .child(dynamic(move || {
-                            let recs = state.char_records.get();
-                            let Some(r) = recs.get(&cid_dur) else {
-                                return view().into_element();
-                            };
-                            let lbl = match r.status {
-                                CaseStatus::Running => "扫点中".to_owned(),
-                                CaseStatus::Fail => "失败".to_owned(),
-                                CaseStatus::Pass if r.seconds > 0.0 => {
-                                    format!("{:.1} s", r.seconds)
-                                }
-                                _ => return view().into_element(),
-                            };
-                            text(lbl)
-                                .app_class("tabular-nums")
-                                .text_xs()
-                                .font_family(pal::FONT_MONO)
-                                .text_color(if r.status == CaseStatus::Fail {
-                                    pal::DANGER
-                                } else {
-                                    pal::TEXT_FAINT
-                                })
-                                .into_element()
-                        })),
-                );
+                                    status_dot(rec_st)
+                                })),
+                        );
+                    }
+                }
             }
-
-            let nom_card = dynamic(move || {
-                let code = c_nom.code_state.get();
-                let nom = project_actuator_nominal(&code);
-                view()
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .mt_3()
-                    .p_3()
-                    .gap_2()
-                    .rounded(px(9.0))
-                    .bg(pal::card_bg())
-                    .border_1()
-                    .border_color(pal::BORDER)
-                    .child(
-                        text("当前工程标称指标")
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(pal::TEXT_SECONDARY),
-                    )
-                    .child(nominal_kv_row(
-                        "额定 / 峰值力矩",
-                        format!(
-                            "{:.1} / {:.1} N·m",
-                            nom.rated_output_torque_nm, nom.max_output_torque_nm
-                        ),
-                    ))
-                    .child(nominal_kv_row(
-                        "额定 / 峰值转速",
-                        format!(
-                            "{:.1} / {:.1} rpm",
-                            nom.rated_output_rpm, nom.max_output_rpm
-                        ),
-                    ))
-                    .child(nominal_kv_row(
-                        "额定 / 峰值电流",
-                        format!("{:.2} / {:.2} A", nom.rated_current_a, nom.max_current_a),
-                    ))
-                    .child(nominal_kv_row(
-                        "减速比 / 极对数",
-                        format!("{:.1} : 1 · {} 对极", nom.reducer_ratio, nom.pole_pairs),
-                    ))
-                    .into_element()
-            });
-
-            scroll()
+            return scroll()
                 .flex_1()
                 .w_full()
                 .min_h(px(0.0))
+                .bg(pal::sidebar_bg())
                 .child(
-                    view()
+                    tabs()
+                        .orientation(Some(Axis::Vertical))
+                        .relative()
                         .flex()
                         .flex_col()
                         .w_full()
-                        .p_2p5()
-                        .gap_1p5()
-                        .child(
-                            text("自动特性扫点项目")
-                                .px_2()
-                                .py_1()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(pal::TEXT_MUTED),
-                        )
-                        .child(
-                            tabs()
-                                .orientation(Some(Axis::Vertical))
-                                .relative()
-                                .flex()
-                                .flex_col()
-                                .w_full()
-                                .gap_1()
-                                .indicator_class("inset-x-[2px] rounded-[7px] shadow-xs transition-all ease-spring-[540,36]")
-                                .indicator_style(|s| {
-                                    s.bg(pal::brand_soft())
-                                        .border_1()
-                                        .border_color(pal::brand_border())
-                                })
-                                .child(list),
-                        )
-                        .child(nom_card),
+                        .p_1p5()
+                        .gap_1()
+                        .indicator_class(crate::ui::theme::SIDEBAR_RAIL_INDICATOR_CLASS)
+                        .indicator_style(|s| {
+                            s.bg(pal::brand_soft())
+                                .border_1()
+                                .border_color(pal::brand_border())
+                        })
+                        .child(rail),
                 )
-                .into_element()
-        }))
-        .into_element()
-}
+                .into_element();
+        }
 
-fn nominal_kv_row(k: &str, v: String) -> AnyElement {
-    view()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .w_full()
-        .gap_2()
-        .child(text(k.to_owned()).text_xs().text_color(pal::TEXT_MUTED))
-        .child(
-            text(v)
-                .app_class("tabular-nums")
-                .text_xs()
-                .font_family(pal::FONT_MONO)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(pal::TEXT_PRIMARY),
-        )
-        .into_element()
+        let mut list = view().flex().flex_col().w_full().gap_1();
+        for (st_idx, st) in stages.into_iter().enumerate() {
+            let st_collapsed = st.collapsed;
+            let st_key = st.key.clone();
+            let st_ids = Rc::new(st.case_ids);
+            let c_sf = c_rows.clone();
+
+            list = list.child(
+                view()
+                    .w_full()
+                    .when(st_idx > 0, |v| {
+                        v.mt_3()
+                            .pt_2p5()
+                            .border_t_1()
+                            .border_color(pal::BORDER)
+                    })
+                    .child(
+                        button()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
+                            .h(px(32.0))
+                            .px_2()
+                            .rounded(px(6.0))
+                            .cursor(Cursor::Pointer)
+                            .bg(pal::HOVER_CLEAR)
+                            .hover(|h| h.bg(pal::HOVER_WHISPER))
+                            .on_press(move || state.toggle_group(&st_key))
+                            .child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        view()
+                                            .app_class(
+                                                "transition-transform ease-spring-[520,34]",
+                                            )
+                                            .rotate(if st_collapsed {
+                                                deg(-90.0)
+                                            } else {
+                                                deg(0.0)
+                                            })
+                                            .flex_shrink_0()
+                                            .child(
+                                                icon_svg("chevron-down", 14.0)
+                                                    .text_color(pal::TEXT_MUTED),
+                                            ),
+                                    )
+                                    .child(
+                                        text(st.title)
+                                            .text_size(move || {
+                                                px(c_sf.responsive().nav_font_size + 2.0)
+                                            })
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(pal::TEXT_PRIMARY),
+                                    ),
+                            )
+                            .child(dynamic(move || {
+                                let recs = state.char_records.get();
+                                let total = st_ids.len();
+                                let pass = st_ids
+                                    .iter()
+                                    .filter(|id| {
+                                        recs.get(id.as_str())
+                                            .is_some_and(|r| r.status == CaseStatus::Pass)
+                                    })
+                                    .count();
+                                let fail = st_ids
+                                    .iter()
+                                    .filter(|id| {
+                                        recs.get(id.as_str())
+                                            .is_some_and(|r| r.status == CaseStatus::Fail)
+                                    })
+                                    .count();
+                                let color = if fail > 0 {
+                                    pal::DANGER
+                                } else if pass == total && total > 0 {
+                                    pal::brand_ink()
+                                } else {
+                                    pal::TEXT_FAINT
+                                };
+                                text(format!("{pass}/{total}"))
+                                    .app_class("tabular-nums")
+                                    .text_xs()
+                                    .font_family(pal::FONT_MONO)
+                                    .text_color(color)
+                                    .into_element()
+                            })),
+                    ),
+            );
+
+            if !st_collapsed {
+                for (grp_idx, grp) in st.groups.into_iter().enumerate() {
+                    let is_collapsed = grp.collapsed;
+                    let gkey = grp.key.clone();
+                    let c_gf = c_rows.clone();
+                    list = list.child(
+                        button()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
+                            .h(px(28.0))
+                            .when(grp_idx > 0, |b| b.mt_1())
+                            .pl_3()
+                            .pr_2()
+                            .rounded(px(6.0))
+                            .cursor(Cursor::Pointer)
+                            .bg(pal::HOVER_CLEAR)
+                            .hover(|h| h.bg(pal::HOVER_WHISPER))
+                            .on_press(move || state.toggle_group(&gkey))
+                            .child(
+                                view()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        view()
+                                            .app_class(
+                                                "transition-transform ease-spring-[520,34]",
+                                            )
+                                            .rotate(if is_collapsed {
+                                                deg(-90.0)
+                                            } else {
+                                                deg(0.0)
+                                            })
+                                            .flex_shrink_0()
+                                            .child(
+                                                icon_svg("chevron-down", 13.0)
+                                                    .text_color(pal::TEXT_MUTED),
+                                            ),
+                                    )
+                                    .child(
+                                        text(grp.title)
+                                            .text_size(move || {
+                                                px(c_gf.responsive().nav_font_size + 0.5)
+                                            })
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(pal::TEXT_SECONDARY),
+                                    ),
+                            ),
+                    );
+
+                    if !is_collapsed {
+                        for c in grp.cases {
+                            let cid_press = c.id.clone();
+                            let cid_sel = c.id.clone();
+                            let cid_hov = c.id.clone();
+                            let cid_txt = c.id.clone();
+                            let cid_rec = c.id.clone();
+                            let cid_dur = c.id.clone();
+                            let c_font = c_rows.clone();
+                            let c_h = c_rows.clone();
+                            list = list.child(
+                                tab()
+                                    .selected(move || state.selected_char_id.get() == cid_sel)
+                                    .app_class(
+                                        "transition-transform duration-150 ease-out active:scale-[0.98]",
+                                    )
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .w_full()
+                                    .h(move || px(c_h.responsive().nav_row_height))
+                                    .pl_5()
+                                    .pr_2p5()
+                                    .rounded(px(7.0))
+                                    .cursor(Cursor::Pointer)
+                                    .hover(|h| {
+                                        h.bg(move || {
+                                            if state.selected_char_id.get() == cid_hov {
+                                                pal::HOVER_CLEAR
+                                            } else {
+                                                pal::HOVER_WHISPER
+                                            }
+                                        })
+                                    })
+                                    .on_press(move || state.selected_char_id.set(cid_press.clone()))
+                                    .child(
+                                        view()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_2()
+                                            .min_w(px(0.0))
+                                            .flex_1()
+                                            .child(dynamic(move || {
+                                                let rec_st = state
+                                                    .char_records
+                                                    .get()
+                                                    .get(&cid_rec)
+                                                    .map(|r| r.status)
+                                                    .unwrap_or(CaseStatus::Pending);
+                                                status_dot(rec_st)
+                                            }))
+                                            .child(
+                                                text(c.title.clone())
+                                                    .truncate()
+                                                    .text_size(move || {
+                                                        px(c_font.responsive().nav_font_size)
+                                                    })
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(move || {
+                                                        if state.selected_char_id.get() == cid_txt {
+                                                            pal::brand_ink()
+                                                        } else {
+                                                            pal::TEXT_PRIMARY
+                                                        }
+                                                    }),
+                                            ),
+                                    )
+                                    .child(dynamic(move || {
+                                        let recs = state.char_records.get();
+                                        let Some(r) = recs.get(&cid_dur) else {
+                                            return view().into_element();
+                                        };
+                                        let lbl = match r.status {
+                                            CaseStatus::Running => "测试中".to_owned(),
+                                            CaseStatus::Fail => "失败".to_owned(),
+                                            CaseStatus::Pass if r.seconds > 0.0 => {
+                                                format!("{:.1} s", r.seconds)
+                                            }
+                                            _ => return view().into_element(),
+                                        };
+                                        text(lbl)
+                                            .app_class("tabular-nums")
+                                            .text_xs()
+                                            .font_family(pal::FONT_MONO)
+                                            .text_color(if r.status == CaseStatus::Fail {
+                                                pal::DANGER
+                                            } else {
+                                                pal::TEXT_FAINT
+                                            })
+                                            .into_element()
+                                    })),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        scroll()
+            .flex_1()
+            .w_full()
+            .min_h(px(0.0))
+            .bg(pal::sidebar_bg())
+            .child(
+                tabs()
+                    .orientation(Some(Axis::Vertical))
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .p_2p5()
+                    .gap_1()
+                    .indicator_class(crate::ui::theme::SIDEBAR_NAV_INDICATOR_CLASS)
+                    .indicator_style(|s| {
+                        s.bg(pal::brand_soft())
+                            .border_1()
+                            .border_color(pal::brand_border())
+                    })
+                    .child(list),
+            )
+            .into_element()
+    })
+    .into_element()
 }
 
 fn build_characteristic_plot(
@@ -347,7 +556,11 @@ fn build_characteristic_plot(
                 CurvePattern::Solid
             },
             line_width: if c.dashed { 1.6 } else { 2.2 },
-            point_size: if c.dashed { 0.0 } else { 5.0 },
+            point_size: if c.dashed || c.points.len() > 36 {
+                0.0
+            } else {
+                4.5
+            },
             normalization: None,
             latest: c.points.last().map(|p| format!("{:.3}", p[1])),
             overview: Vec::new(),
@@ -356,13 +569,19 @@ fn build_characteristic_plot(
     if curves.is_empty() {
         return None;
     }
+    let x_title = if case.x_unit.is_empty() {
+        case.x_label.clone()
+    } else {
+        format!("{} ({})", case.x_label, case.x_unit)
+    };
     Some(ScopePlot {
         axes: json!({
             "compact": false,
+            "hoverOverlay": true,
             "xMin": pad_min,
             "xMax": pad_max,
             "xUnit": case.x_unit,
-            "xLabel": case.x_label,
+            "xLabel": x_title,
         }),
         curves,
     })
@@ -440,7 +659,7 @@ fn render_char_left_pane(
         let c_run_btn = c_act.clone();
         let c_wb_btn = c_wb.clone();
 
-        let btn_w = estimate_action_btn_width(&["开始扫点", "停止", "重新扫点"], true, false);
+        let btn_w = estimate_action_btn_width(&["开始测试", "停止", "重新测试"], true, false);
         let run_btn = if any_running {
             action_btn_fixed(
                 btn_w,
@@ -452,9 +671,9 @@ fn render_char_left_pane(
             )
         } else {
             let (lbl, ico, tone) = if matches!(rec.status, CaseStatus::Pass | CaseStatus::Fail) {
-                ("重新扫点", "refresh", BtnTone::Outline)
+                ("重新测试", "refresh", BtnTone::Outline)
             } else {
-                ("开始扫点", "play", BtnTone::Primary)
+                ("开始测试", "play", BtnTone::Primary)
             };
             action_btn_fixed(btn_w, lbl, Some(ico), tone, false, move || {
                 state.start_characteristic(&c_run_btn, &cid_run);
@@ -468,14 +687,18 @@ fn render_char_left_pane(
         let wb_label = case
             .writeback_label
             .clone()
-            .unwrap_or_else(|| "回填工程参数".into());
+            .unwrap_or_else(|| "回填参数".into());
+
+        let show_live_detail =
+            !rec.detail.is_empty() && matches!(rec.status, CaseStatus::Running | CaseStatus::Fail);
 
         let header_card = view()
             .flex()
             .flex_col()
             .w_full()
-            .p_4()
-            .gap_2p5()
+            .px_4()
+            .py_3p5()
+            .gap_2()
             .rounded(px(12.0))
             .bg(pal::card_bg())
             .border_1()
@@ -495,7 +718,7 @@ fn render_char_left_pane(
                             .flex()
                             .flex_row()
                             .items_center()
-                            .gap_2()
+                            .gap_2p5()
                             .min_w(px(0.0))
                             .child(
                                 text(case.title.clone())
@@ -534,20 +757,15 @@ fn render_char_left_pane(
                             .child(run_btn),
                     ),
             )
-            .child(
-                text(if rec.detail.is_empty() {
-                    case.summary.clone()
-                } else {
-                    rec.detail.clone()
-                })
-                .text_xs()
-                .line_height(px(19.0))
-                .text_color(if rec.status == CaseStatus::Fail {
-                    pal::DANGER
-                } else {
-                    pal::TEXT_SECONDARY
-                }),
-            );
+            .when(show_live_detail, |card| {
+                card.child(text(rec.detail.clone()).text_sm().text_color(
+                    if rec.status == CaseStatus::Fail {
+                        pal::DANGER
+                    } else {
+                        pal::TEXT_SECONDARY
+                    },
+                ))
+            });
 
         let mut col = view()
             .flex()
@@ -572,8 +790,9 @@ fn render_char_left_pane(
                         .flex_col()
                         .flex_1()
                         .min_w(px(156.0))
-                        .p_3()
-                        .gap_1()
+                        .px_3p5()
+                        .py_3()
+                        .gap_1p5()
                         .rounded(px(10.0))
                         .bg(pal::card_bg())
                         .border_1()
@@ -582,7 +801,7 @@ fn render_char_left_pane(
                             text(kpi.label.clone())
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(pal::TEXT_MUTED),
+                                .text_color(pal::TEXT_SECONDARY),
                         )
                         .child(
                             view()
@@ -594,26 +813,18 @@ fn render_char_left_pane(
                                     text(kpi.value.clone())
                                         .app_class("tabular-nums")
                                         .font_family(pal::FONT_MONO)
-                                        .text_lg()
+                                        .text_xl()
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(val_color),
                                 )
                                 .when(!kpi.unit.is_empty(), |r| {
                                     r.child(
                                         text(kpi.unit.clone())
-                                            .text_xs()
+                                            .text_sm()
                                             .text_color(pal::TEXT_MUTED),
                                     )
                                 }),
-                        )
-                        .when(!kpi.nominal.is_empty(), |c| {
-                            c.child(
-                                text(kpi.nominal.clone())
-                                    .app_class("tabular-nums")
-                                    .text_size(px(11.0))
-                                    .text_color(pal::TEXT_FAINT),
-                            )
-                        }),
+                        ),
                 );
             }
             col = col.child(kpi_row);
@@ -622,7 +833,6 @@ fn render_char_left_pane(
         let case_plot = case.clone();
         let rec_plot = Rc::new(rec.clone());
         let pts = Rc::new(rec.points.clone());
-        let instr = case.instructions.clone();
 
         let chart_card = view()
             .flex()
@@ -642,22 +852,27 @@ fn render_char_left_pane(
                     .justify_between()
                     .w_full()
                     .px_3p5()
+                    .gap_3()
                     .bg(pal::card_bg())
                     .border_b_1()
                     .border_color(pal::BORDER)
                     .child(underline_tabs_bar_reactive(
                         move || view_tab.get(),
-                        &[("chart", "实时特性曲线"), ("table", "采样点数据表")],
+                        &[("chart", "特性曲线"), ("table", "采样数据")],
                         false,
                         move |v| view_tab.set(v),
                     ))
-                    .child(
-                        text(format!("已采集 {} 点", pts.len()))
-                            .app_class("tabular-nums")
-                            .text_xs()
-                            .font_family(pal::FONT_MONO)
-                            .text_color(pal::TEXT_MUTED),
-                    ),
+                    .when(!pts.is_empty(), |hdr| {
+                        hdr.child(
+                            text(format!("{} 点", pts.len()))
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
+                                .app_class("tabular-nums")
+                                .text_xs()
+                                .font_family(pal::FONT_MONO)
+                                .text_color(pal::TEXT_MUTED),
+                        )
+                    }),
             )
             .child({
                 let pts_tbl = Rc::clone(&pts);
@@ -668,33 +883,19 @@ fn render_char_left_pane(
                     }
                     if let Some(plot) = build_characteristic_plot(&case_plot, &rec_p) {
                         view()
+                            .flex()
+                            .flex_col()
                             .w_full()
-                            .h(px(380.0))
+                            .h(px(400.0))
                             .p_2()
                             .child(characteristic_view(plot, "characteristic-bench-plot"))
                             .into_element()
                     } else {
-                        let mut guide = view()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
+                        view()
                             .w_full()
-                            .h(px(340.0))
-                            .p_6()
-                            .gap_2()
-                            .child(icon_svg("activity", 28.0).text_color(pal::TEXT_FAINT))
-                            .child(
-                                text("点击右上角\"开始扫点\"自动采集并实时绘制特性曲线")
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(pal::TEXT_SECONDARY),
-                            );
-                        for line in &instr {
-                            guide = guide
-                                .child(text(line.clone()).text_xs().text_color(pal::TEXT_MUTED));
-                        }
-                        guide.into_element()
+                            .h(px(360.0))
+                            .child(empty_state("activity", "点击\"开始测试\"采集数据"))
+                            .into_element()
                     }
                 })
             });
@@ -708,54 +909,57 @@ fn render_points_table(points: &[super::runner::CharacteristicPoint]) -> AnyElem
     if points.is_empty() {
         return view()
             .w_full()
-            .h(px(280.0))
-            .child(empty_state("table", "尚未采集数据点"))
+            .h(px(320.0))
+            .child(empty_state("table", "暂无采样数据"))
             .into_element();
     }
     let cols = [
-        ("#", 38.0),
-        ("电流 A", 76.0),
-        ("力矩 N·m", 84.0),
-        ("转速 rpm", 82.0),
-        ("母线 V", 72.0),
-        ("输入 W", 78.0),
-        ("机械 W", 78.0),
-        ("效率 %", 70.0),
-        ("电机 °C", 74.0),
+        ("#", false),
+        ("电流 A", true),
+        ("力矩 N·m", true),
+        ("转速 rpm", true),
+        ("母线 V", true),
+        ("输入 W", true),
+        ("机械 W", true),
+        ("效率 %", true),
+        ("电机 °C", true),
     ];
     let mut hdr = view()
         .flex()
         .flex_row()
         .items_center()
         .w_full()
+        .min_w(px(580.0))
         .px_3()
         .py_2()
+        .gap_1p5()
         .bg(pal::card_subtle())
         .border_b_1()
         .border_color(pal::BORDER);
-    for (lbl, w) in cols {
+    for (lbl, flex_col) in cols {
         hdr = hdr.child(
             text(lbl)
-                .w(px(w))
-                .flex_shrink_0()
+                .when(!flex_col, |t| t.w(px(36.0)).flex_shrink_0())
+                .when(flex_col, |t| t.flex_1().min_w(px(56.0)))
+                .truncate()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal::TEXT_MUTED),
         );
     }
 
-    let mut rows = view().flex().flex_col().w_full();
+    let mut rows = view().flex().flex_col().w_full().min_w(px(580.0));
     for (i, p) in points.iter().enumerate() {
         let cells = [
-            (format!("{}", p.index), 38.0),
-            (format!("{:.3}", p.current_a), 76.0),
-            (format!("{:.3}", p.torque_nm), 84.0),
-            (format!("{:.1}", p.velocity_rpm), 82.0),
-            (format!("{:.2}", p.bus_voltage_v), 72.0),
-            (format!("{:.1}", p.input_power_w), 78.0),
-            (format!("{:.1}", p.mech_power_w), 78.0),
-            (format!("{:.1}", p.efficiency_pct), 70.0),
-            (format!("{:.1}", p.motor_temp_c), 74.0),
+            (format!("{}", p.index), false),
+            (format!("{:.3}", p.current_a), true),
+            (format!("{:.3}", p.torque_nm), true),
+            (format!("{:.1}", p.velocity_rpm), true),
+            (format!("{:.2}", p.bus_voltage_v), true),
+            (format!("{:.1}", p.input_power_w), true),
+            (format!("{:.1}", p.mech_power_w), true),
+            (format!("{:.1}", p.efficiency_pct), true),
+            (format!("{:.1}", p.motor_temp_c), true),
         ];
         let mut r = view()
             .flex()
@@ -764,13 +968,15 @@ fn render_points_table(points: &[super::runner::CharacteristicPoint]) -> AnyElem
             .w_full()
             .px_3()
             .py_1p5()
+            .gap_1p5()
             .when(i > 0, |v| v.border_t_1().border_color(pal::BORDER));
-        for (val, w) in cells {
+        for (val, flex_col) in cells {
             r = r.child(
                 text(val)
                     .app_class("tabular-nums")
-                    .w(px(w))
-                    .flex_shrink_0()
+                    .when(!flex_col, |t| t.w(px(36.0)).flex_shrink_0())
+                    .when(flex_col, |t| t.flex_1().min_w(px(56.0)))
+                    .truncate()
                     .text_xs()
                     .font_family(pal::FONT_MONO)
                     .text_color(pal::TEXT_PRIMARY),
@@ -779,12 +985,17 @@ fn render_points_table(points: &[super::runner::CharacteristicPoint]) -> AnyElem
         rows = rows.child(r);
     }
 
-    view()
-        .flex()
-        .flex_col()
+    scroll()
+        .horizontal()
         .w_full()
-        .child(hdr)
-        .child(scroll().w_full().max_h(px(340.0)).child(rows))
+        .child(
+            view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .child(hdr)
+                .child(scroll().w_full().max_h(px(360.0)).child(rows)),
+        )
         .into_element()
 }
 
@@ -793,202 +1004,175 @@ fn config_row(label: &str, control: AnyElement) -> AnyElement {
         .flex()
         .flex_col()
         .w_full()
-        .gap_1()
+        .gap_1p5()
         .child(
             text(label.to_owned())
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(pal::TEXT_MUTED),
+                .text_color(pal::TEXT_SECONDARY),
         )
         .child(control)
         .into_element()
 }
 
-fn text_field_input(
-    initial: String,
-    placeholder: &'static str,
-    on_commit: impl Fn(String) + 'static,
-) -> AnyElement {
-    let sig = signal(initial);
-    editable_input(sig, element_ref())
-        .w_full()
-        .h(px(30.0))
-        .px_2p5()
-        .rounded(px(6.0))
-        .bg(pal::field_bg())
-        .border_1()
-        .border_color(pal::control_border())
-        .text_xs()
-        .font_family(pal::FONT_MONO)
-        .text_color(pal::TEXT_PRIMARY)
-        .placeholder(placeholder)
-        .on_blur(move || on_commit(sig.get_untracked().trim().to_owned()))
-        .into_element()
-}
-
-fn render_char_right_config(_ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
+fn render_char_right_config(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
     view()
         .flex()
         .flex_col()
-        .w(px(344.0))
+        .w(px(328.0))
         .flex_shrink_0()
         .gap_3()
-        .child(render_bench_rig_card(state))
+        .child(render_bench_rig_card(ctx, state))
         .child(render_sweep_params_card(state))
         .into_element()
 }
 
-fn render_bench_rig_card(state: HardwareTestState) -> AnyElement {
-    dynamic(move || {
-        let rig = state.bench_rig.get();
+fn render_bench_rig_card(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
+    let c_open = ctx.clone();
+    let is_bench_memo = computed(move || {
+        let suite = state.suite.get();
         let sel_id = state.selected_char_id.get();
-        let is_no_load = sel_id == "char_no_load";
+        suite
+            .characteristic_cases
+            .iter()
+            .find(|c| c.id == sel_id)
+            .is_some_and(|c| c.stage == "bench")
+    });
+    let active_preset = computed(move || state.bench_rig.get().preset);
 
-        let mut body = view().flex().flex_col().w_full().p_3p5().gap_3();
+    dynamic(move || {
+        if !is_bench_memo.get() {
+            return view().into_element();
+        }
 
-        if is_no_load {
-            body = body.child(
-                view()
-                    .w_full()
-                    .px_3()
-                    .py_2()
-                    .rounded(px(7.0))
-                    .bg(pal::card_subtle())
+        let presets = [
+            BenchPreset::Dyn200Powder,
+            BenchPreset::AndDualMotor,
+            BenchPreset::ZhifangDualMotor,
+        ];
+
+        let mut preset_tabs = tabs()
+            .orientation(Some(Axis::Vertical))
+            .relative()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_1p5()
+            .indicator_class("inset-x-0 rounded-[8px] shadow-2xs transition-all ease-spring-[540,38]")
+            .indicator_style(|s| {
+                s.bg(pal::brand_soft())
                     .border_1()
-                    .border_color(pal::BORDER)
+                    .border_color(pal::brand_border())
+            });
+
+        for preset in presets {
+            preset_tabs = preset_tabs.child(
+                tab()
+                    .relative()
+                    .selected(move || active_preset.get() == preset)
+                    .app_class("transition-all duration-150 ease-out active:scale-[0.985]")
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .h(px(34.0))
+                    .px_3()
+                    .gap_2p5()
+                    .rounded(px(8.0))
+                    .cursor(Cursor::Pointer)
+                    .border_1()
+                    .border_color(move || {
+                        if active_preset.get() == preset {
+                            pal::HOVER_CLEAR
+                        } else {
+                            pal::control_border()
+                        }
+                    })
+                    .hover(move |h| {
+                        h.bg(move || {
+                            if active_preset.get() == preset {
+                                pal::HOVER_CLEAR
+                            } else {
+                                pal::HOVER_WHISPER
+                            }
+                        })
+                    })
+                    .on_press(move || {
+                        state.update_bench_rig(|r| r.apply_preset(preset));
+                    })
                     .child(
-                        text("空载特性测试使用空载自由轴模式, 自动断开陪测负载.")
+                        view()
+                            .app_class("transition-colors duration-150 ease-out")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(14.0))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(move || {
+                                if active_preset.get() == preset {
+                                    pal::brand_ink()
+                                } else {
+                                    pal::BORDER_STRONG
+                                }
+                            })
+                            .child(
+                                view()
+                                    .app_class("transition-all ease-spring-[540,36]")
+                                    .size(px(7.0))
+                                    .rounded_full()
+                                    .bg(pal::brand_ink())
+                                    .opacity(move || {
+                                        if active_preset.get() == preset {
+                                            1.0_f32
+                                        } else {
+                                            0.0_f32
+                                        }
+                                    }),
+                            ),
+                    )
+                    .child(
+                        text(preset.label())
+                            .app_class(crate::ui::theme::TAB_LABEL_CLASS)
                             .text_xs()
-                            .text_color(pal::TEXT_SECONDARY),
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(move || {
+                                if active_preset.get() == preset {
+                                    pal::brand_ink()
+                                } else {
+                                    pal::TEXT_PRIMARY
+                                }
+                            }),
                     ),
             );
-        } else {
-            body = body.child(config_row(
-                "台架加载方式",
-                choice_bar_reactive(
-                    move || state.bench_rig.get().load_mode.as_str().to_owned(),
-                    &[
-                        ("dual_motor", "对拖"),
-                        ("locked_rotor", "堵转"),
-                        ("modbus_dyno", "测功机"),
-                        ("external_manual", "外控"),
-                    ],
-                    true,
-                    false,
-                    move |v| {
-                        state.update_bench_rig(|r| r.load_mode = LoadRigMode::parse(&v));
-                    },
-                ),
-            ));
+        }
 
-            match rig.load_mode {
-                LoadRigMode::DualMotor => {
-                    body = body.child(config_row(
-                        "陪测电机连接",
-                        choice_bar_reactive(
-                            move || {
-                                state
-                                    .bench_rig
-                                    .get()
-                                    .companion_transport
-                                    .as_str()
-                                    .to_owned()
-                            },
-                            &[
-                                ("virtual", "虚拟对拖负载"),
-                                ("daemon_rpc", "陪测 RTLink 节点"),
-                            ],
-                            true,
-                            false,
-                            move |v| {
-                                state.update_bench_rig(|r| {
-                                    r.companion_transport = CompanionDriveTransport::parse(&v)
-                                });
-                            },
-                        ),
-                    ));
-                    if rig.companion_transport == CompanionDriveTransport::DaemonRpc {
-                        body = body.child(config_row(
-                            "陪测 RTLink 地址 (IP:Port)",
-                            text_field_input(
-                                rig.companion_endpoint.clone(),
-                                "127.0.0.1:19812",
-                                move |v| state.update_bench_rig(|r| r.companion_endpoint = v),
-                            ),
-                        ));
-                    }
+        let c_zf_open = c_open.clone();
+        let body = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .p_3p5()
+            .gap_2p5()
+            .child(preset_tabs)
+            .child(dynamic(move || {
+                if active_preset.get() != BenchPreset::ZhifangDualMotor {
+                    return view().into_element();
                 }
-                LoadRigMode::ModbusDyno => {
-                    body = body
-                        .child(config_row(
-                            "测功机串口 (RS-485)",
-                            text_field_input(rig.dyno_port.clone(), "如 COM5", move |v| {
-                                state.update_bench_rig(|r| r.dyno_port = v)
-                            }),
-                        ))
-                        .child(config_row(
-                            "加载换算系数 (寄存器值 / N·m)",
-                            num_input_box(
-                                Some(rig.dyno_scale_per_nm),
-                                "1/N·m",
-                                Some(0.1),
-                                false,
-                                Some(10000.0),
-                                false,
-                                move |v| state.update_bench_rig(|r| r.dyno_scale_per_nm = v),
-                            ),
-                        ));
-                }
-                _ => {}
-            }
-        }
-
-        body = body.child(config_row(
-            "力矩与转速采集源",
-            choice_bar_reactive(
-                move || state.bench_rig.get().torque_source.as_str().to_owned(),
-                &[
-                    ("builtin", "内置"),
-                    ("dyn200_modbus", "DYN-200"),
-                    ("external_sensor", "蓝点/三木禾"),
-                ],
-                true,
-                false,
-                move |v| state.update_bench_rig(|r| r.torque_source = TorqueSourceKind::parse(&v)),
-            ),
-        ));
-
-        if rig.torque_source != TorqueSourceKind::Builtin {
-            body = body.child(config_row(
-                "外置扭矩传感器串口",
-                text_field_input(rig.torque_port.clone(), "如 COM6", move |v| {
-                    state.update_bench_rig(|r| r.torque_port = v)
-                }),
-            ));
-        }
-
-        body = body.child(config_row(
-            "输入电功率采集源",
-            choice_bar_reactive(
-                move || state.bench_rig.get().power_source.as_str().to_owned(),
-                &[
-                    ("board_estimate", "母线遥测估算"),
-                    ("modbus_meter", "外置功率计"),
-                ],
-                true,
-                false,
-                move |v| state.update_bench_rig(|r| r.power_source = PowerSourceKind::parse(&v)),
-            ),
-        ));
-
-        if rig.power_source == PowerSourceKind::ModbusMeter {
-            body = body.child(config_row(
-                "功率计/程控电源串口",
-                text_field_input(rig.power_port.clone(), "如 COM7", move |v| {
-                    state.update_bench_rig(|r| r.power_port = v)
-                }),
-            ));
-        }
+                let c_btn = c_zf_open.clone();
+                view()
+                    .app_class(
+                        "transition-all ease-spring-[520,36] starting:opacity-0 starting:-translate-y-1 starting:scale-[0.98]",
+                    )
+                    .child(action_btn(
+                        "打开志方台架面板",
+                        Some("gauge"),
+                        BtnTone::Outline,
+                        false,
+                        move || state.open_dock(&c_btn, ZHIFANG_BENCH_DOCK_ID),
+                    ))
+                    .into_element()
+            }));
 
         view()
             .flex()
@@ -1012,7 +1196,7 @@ fn render_bench_rig_card(state: HardwareTestState) -> AnyElement {
                     .border_b_1()
                     .border_color(pal::BORDER)
                     .child(
-                        text("测功台架配置")
+                        text("台架配置")
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal::TEXT_PRIMARY),
@@ -1031,28 +1215,146 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
         let mut body = view().flex().flex_col().w_full().p_3p5().gap_2p5();
 
         match sel_id.as_str() {
-            "char_no_load" => {
+            "char_peak_speed" | "char_no_load_torque_noise" => {
+                body = body
+                    .child(config_row(
+                        "转速档数",
+                        num_input_box(
+                            Some(cfg.no_load_speed_steps as f64),
+                            "档",
+                            Some(3.0),
+                            false,
+                            Some(20.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| {
+                                    c.no_load_speed_steps = (v.round() as usize).clamp(3, 20)
+                                })
+                            },
+                        ),
+                    ))
+                    .child(config_row(
+                        "单档稳态时长",
+                        num_input_box(
+                            Some(cfg.speed_step_dwell_ms as f64),
+                            "ms",
+                            Some(200.0),
+                            false,
+                            Some(10000.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| {
+                                    c.speed_step_dwell_ms = v.round() as u64
+                                })
+                            },
+                        ),
+                    ));
+            }
+            "char_speed_ripple"
+            | "char_torque_ripple"
+            | "char_rated_torque_noise"
+            | "char_reversal_peak_torque" => {
                 body = body.child(config_row(
-                    "空载扫速阶梯点数",
+                    "连续采样时长",
                     num_input_box(
-                        Some(cfg.no_load_speed_steps as f64),
-                        "点",
-                        Some(3.0),
+                        Some(cfg.ripple_window_s),
+                        "s",
+                        Some(1.0),
                         false,
-                        Some(16.0),
+                        Some(120.0),
+                        false,
+                        move |v| state.update_char_config(|c| c.ripple_window_s = v),
+                    ),
+                ));
+            }
+            "char_no_load_startup_current"
+            | "char_no_load_breakaway_torque"
+            | "char_backdrive_start_torque" => {
+                body = body
+                    .child(config_row(
+                        "周向测试点位数",
+                        num_input_box(
+                            Some(cfg.breakaway_trials as f64),
+                            "点",
+                            Some(3.0),
+                            false,
+                            Some(16.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| {
+                                    c.breakaway_trials = (v.round() as usize).clamp(3, 16)
+                                })
+                            },
+                        ),
+                    ))
+                    .child(config_row(
+                        "单点位斜坡时长",
+                        num_input_box(
+                            Some(cfg.speed_step_dwell_ms as f64),
+                            "ms",
+                            Some(200.0),
+                            false,
+                            Some(10000.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| {
+                                    c.speed_step_dwell_ms = v.round() as u64
+                                })
+                            },
+                        ),
+                    ));
+            }
+            "char_torque_response" | "char_startup_inrush_current" => {
+                body = body.child(config_row(
+                    "单次采样窗口",
+                    num_input_box(
+                        Some(cfg.transient_window_ms as f64),
+                        "ms",
+                        Some(200.0),
+                        false,
+                        Some(5000.0),
                         false,
                         move |v| {
-                            state.update_char_config(|c| {
-                                c.no_load_speed_steps = (v.round() as usize).clamp(3, 16)
-                            })
+                            state.update_char_config(|c| c.transient_window_ms = v.round() as u64)
                         },
                     ),
                 ));
             }
-            "char_kt_linearity" => {
+            "char_collision_latency" | "char_eccentric_impact" => {
                 body = body
                     .child(config_row(
-                        "Kt 扫描电流点数",
+                        "触发阈值",
+                        num_input_box(
+                            Some(cfg.collision_threshold_pct),
+                            "%",
+                            Some(2.0),
+                            false,
+                            Some(80.0),
+                            false,
+                            move |v| state.update_char_config(|c| c.collision_threshold_pct = v),
+                        ),
+                    ))
+                    .child(config_row(
+                        "单次采样窗口",
+                        num_input_box(
+                            Some(cfg.transient_window_ms as f64),
+                            "ms",
+                            Some(200.0),
+                            false,
+                            Some(5000.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| {
+                                    c.transient_window_ms = v.round() as u64
+                                })
+                            },
+                        ),
+                    ));
+            }
+            "char_kt" => {
+                body = body
+                    .child(config_row(
+                        "电流点数",
                         num_input_box(
                             Some(cfg.kt_point_count as f64),
                             "点",
@@ -1068,7 +1370,7 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
                         ),
                     ))
                     .child(config_row(
-                        "最大扫描电流倍数 (相对额定)",
+                        "最大电流倍数",
                         num_input_box(
                             Some(cfg.kt_max_current_ratio),
                             "x",
@@ -1080,22 +1382,113 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
                         ),
                     ))
                     .child(config_row(
-                        "单点稳态采样窗口",
+                        "单点稳态时长",
                         num_input_box(
                             Some(cfg.kt_dwell_ms as f64),
                             "ms",
-                            Some(100.0),
+                            Some(200.0),
                             false,
-                            Some(3000.0),
+                            Some(10000.0),
+                            false,
+                            move |v| state.update_char_config(|c| c.kt_dwell_ms = v.round() as u64),
+                        ),
+                    ))
+                    .child(config_row(
+                        "高流冷却间隔",
+                        num_input_box(
+                            Some(cfg.kt_cooldown_ms as f64),
+                            "ms",
+                            Some(0.0),
+                            false,
+                            Some(15000.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| c.kt_cooldown_ms = v.round() as u64)
+                            },
+                        ),
+                    ));
+            }
+            "char_min_detectable_torque" | "char_torque_loop_accuracy" => {
+                body = body
+                    .child(config_row(
+                        "测试阶梯数",
+                        num_input_box(
+                            Some(cfg.kt_point_count as f64),
+                            "档",
+                            Some(4.0),
+                            false,
+                            Some(24.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| {
+                                    c.kt_point_count = (v.round() as usize).clamp(4, 24)
+                                })
+                            },
+                        ),
+                    ))
+                    .child(config_row(
+                        "单档稳态时长",
+                        num_input_box(
+                            Some(cfg.kt_dwell_ms as f64),
+                            "ms",
+                            Some(200.0),
+                            false,
+                            Some(10000.0),
                             false,
                             move |v| state.update_char_config(|c| c.kt_dwell_ms = v.round() as u64),
                         ),
                     ));
             }
-            "char_tn_efficiency" => {
+            "char_torque_loop_bandwidth" => {
                 body = body
                     .child(config_row(
-                        "转速阶梯数",
+                        "最高频率",
+                        num_input_box(
+                            Some(cfg.bandwidth_max_hz),
+                            "Hz",
+                            Some(10.0),
+                            false,
+                            Some(500.0),
+                            false,
+                            move |v| state.update_char_config(|c| c.bandwidth_max_hz = v),
+                        ),
+                    ))
+                    .child(config_row(
+                        "频点数量",
+                        num_input_box(
+                            Some(cfg.bandwidth_points as f64),
+                            "点",
+                            Some(4.0),
+                            false,
+                            Some(24.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| {
+                                    c.bandwidth_points = (v.round() as usize).clamp(4, 24)
+                                })
+                            },
+                        ),
+                    ))
+                    .child(config_row(
+                        "单频点驻留时长",
+                        num_input_box(
+                            Some(cfg.bandwidth_dwell_ms as f64),
+                            "ms",
+                            Some(200.0),
+                            false,
+                            Some(5000.0),
+                            false,
+                            move |v| {
+                                state
+                                    .update_char_config(|c| c.bandwidth_dwell_ms = v.round() as u64)
+                            },
+                        ),
+                    ));
+            }
+            "char_tn" => {
+                body = body
+                    .child(config_row(
+                        "转速档数",
                         num_input_box(
                             Some(cfg.tn_speed_steps as f64),
                             "档",
@@ -1111,7 +1504,7 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
                         ),
                     ))
                     .child(config_row(
-                        "每转速负载阶梯数",
+                        "负载档数",
                         num_input_box(
                             Some(cfg.tn_load_steps as f64),
                             "档",
@@ -1125,24 +1518,38 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
                                 })
                             },
                         ),
+                    ))
+                    .child(config_row(
+                        "单点稳态时长",
+                        num_input_box(
+                            Some(cfg.tn_point_dwell_ms as f64),
+                            "ms",
+                            Some(200.0),
+                            false,
+                            Some(10000.0),
+                            false,
+                            move |v| {
+                                state.update_char_config(|c| c.tn_point_dwell_ms = v.round() as u64)
+                            },
+                        ),
                     ));
             }
             "char_rated_thermal" => {
                 body = body
                     .child(config_row(
-                        "额定连续考核时长",
+                        "连续测试时长",
                         num_input_box(
                             Some(cfg.rated_duration_s),
                             "s",
-                            Some(1.0),
+                            Some(30.0),
                             false,
-                            Some(7200.0),
+                            Some(14400.0),
                             false,
                             move |v| state.update_char_config(|c| c.rated_duration_s = v),
                         ),
                     ))
                     .child(config_row(
-                        "热平衡判定温升斜率",
+                        "热平衡斜率",
                         num_input_box(
                             Some(cfg.rated_equilibrium_slope_c_per_min),
                             "°C/min",
@@ -1157,16 +1564,30 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
                         ),
                     ));
             }
-            "char_peak_overload" => {
+            "char_sensor_temp_drift" => {
+                body = body.child(config_row(
+                    "温漂考核时长",
+                    num_input_box(
+                        Some(cfg.sensor_drift_duration_s),
+                        "s",
+                        Some(30.0),
+                        false,
+                        Some(7200.0),
+                        false,
+                        move |v| state.update_char_config(|c| c.sensor_drift_duration_s = v),
+                    ),
+                ));
+            }
+            "char_peak_torque" | "char_overload" => {
                 body = body
                     .child(config_row(
-                        "单次峰值脉冲宽度",
+                        "脉冲保持时长",
                         num_input_box(
                             Some(cfg.peak_pulse_ms as f64),
                             "ms",
-                            Some(120.0),
+                            Some(200.0),
                             false,
-                            Some(3000.0),
+                            Some(5000.0),
                             false,
                             move |v| {
                                 state.update_char_config(|c| c.peak_pulse_ms = v.round() as u64)
@@ -1174,13 +1595,13 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
                         ),
                     ))
                     .child(config_row(
-                        "脉冲间冷却间隔",
+                        "过载冷却间隔",
                         num_input_box(
                             Some(cfg.peak_cooldown_ms as f64),
                             "ms",
-                            Some(100.0),
+                            Some(200.0),
                             false,
-                            Some(5000.0),
+                            Some(15000.0),
                             false,
                             move |v| {
                                 state.update_char_config(|c| c.peak_cooldown_ms = v.round() as u64)
@@ -1191,9 +1612,62 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
             _ => {}
         }
 
+        if matches!(
+            sel_id.as_str(),
+            "char_speed_ripple"
+                | "char_peak_speed"
+                | "char_startup_inrush_current"
+                | "char_no_load_torque_noise"
+                | "char_rated_thermal"
+                | "char_tn"
+                | "char_collision_latency"
+        ) {
+            body = body.child(config_row(
+                "加减速斜坡时长",
+                num_input_box(
+                    Some(cfg.vel_ramp_ms as f64),
+                    "ms",
+                    Some(100.0),
+                    false,
+                    Some(15000.0),
+                    false,
+                    move |v| {
+                        state.update_char_config(|c| {
+                            c.vel_ramp_ms = (v.round() as u64).clamp(20, 15000)
+                        })
+                    },
+                ),
+            ));
+        }
+
+        let is_pendulum = state
+            .suite
+            .get()
+            .characteristic_cases
+            .iter()
+            .find(|c| c.id == sel_id)
+            .is_some_and(|c| c.stage == "pendulum");
+        if is_pendulum {
+            body = body.child(config_row(
+                "最大摆角限制",
+                num_input_box(
+                    Some(cfg.pendulum_max_angle_deg),
+                    "°",
+                    Some(10.0),
+                    false,
+                    Some(150.0),
+                    false,
+                    move |v| {
+                        state
+                            .update_char_config(|c| c.pendulum_max_angle_deg = v.clamp(10.0, 150.0))
+                    },
+                ),
+            ));
+        }
+
         body = body
             .child(config_row(
-                "电机绕组过温保护停机红线",
+                "绕组温度上限",
                 num_input_box(
                     Some(cfg.max_motor_temp_c),
                     "°C",
@@ -1205,7 +1679,7 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
                 ),
             ))
             .child(config_row(
-                "驱动板过温保护停机红线",
+                "驱动板温度上限",
                 num_input_box(
                     Some(cfg.max_inverter_temp_c),
                     "°C",
@@ -1239,7 +1713,7 @@ fn render_sweep_params_card(state: HardwareTestState) -> AnyElement {
                     .border_b_1()
                     .border_color(pal::BORDER)
                     .child(
-                        text("扫点与安全保护参数")
+                        text("测试参数")
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal::TEXT_PRIMARY),

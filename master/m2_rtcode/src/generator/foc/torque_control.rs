@@ -23,31 +23,43 @@ fn child<'a>(project: &'a Value, module: &str, kind: &str) -> Option<&'a Value> 
         .map(|c| &c["parameters"])
 }
 
-pub fn configure_ripple(project: &Value, config: &mut Value) -> Result<(), String> {
+pub fn configure_harmonic_reducer_torque_ripple(
+    project: &Value,
+    config: &mut Value,
+) -> Result<(), String> {
     let calibration = &project["instances"]["algo-calibration"];
     let params = &calibration["parameters"];
-    let enabled =
-        crate::deployment::calibration_faults::procedure_enabled(project, "torque_ripple");
+    let enabled = crate::deployment::calibration_faults::procedure_enabled(
+        project,
+        "harmonic_reducer_torque_ripple",
+    );
     let compensators = &project["instances"]["algo-compensator"];
     let configured = compensators["enabled"] == true
         && array(&compensators["parameters"]["children"])
             .iter()
-            .any(|child| child["compiled"] == true && child["type"] == "torque_harmonic");
-    config["harmonic_configured"] = json!(configured);
-    config["torque_ripple_identification_enabled"] = json!(enabled);
+            .any(|child| {
+                child["compiled"] == true && child["type"] == "harmonic_reducer_torque_harmonic"
+            });
+    config["harmonic_reducer_torque_harmonic_configured"] = json!(configured);
+    config["harmonic_reducer_torque_ripple_identification_enabled"] = json!(enabled);
     let limit = config["current"]["current_limit_a"].as_f64().unwrap_or(0.);
     let max_velocity = crate::model::max_output_velocity_rad_s(project)?;
-    let current = params["rippleCurrentA"]
+    let current = params["harmonicReducerTorqueRippleCurrentA"]
         .as_f64()
         .unwrap_or(2.0f64.min(limit));
-    let velocity = params["rippleVelocityRadS"].as_f64().unwrap_or(0.1);
+    let velocity = params["harmonicReducerTorqueRippleVelocityRadS"]
+        .as_f64()
+        .unwrap_or(0.1);
     if enabled
         && (!configured
             || config["torque"]["sensor_enabled"] != true
             || !crate::actuator::torque_calibrated(project)
             || config["angle_source"] != 1)
     {
-        return Err("负载力矩倍频需要倍频补偿器, 力矩传感器, 力矩标定表和电机编码器".into());
+        return Err(
+            "谐波减速机力矩倍频辨识需要谐波减速机力矩倍频补偿器, 力矩传感器, 力矩标定表和电机编码器"
+                .into(),
+        );
     }
     if enabled
         && (!current.is_finite()
@@ -62,9 +74,12 @@ pub fn configure_ripple(project: &Value, config: &mut Value) -> Result<(), Strin
                 .unwrap_or(u64::MAX)
                 > 1000)
     {
-        return Err("负载力矩倍频需至少 1 kHz 校准与传感器采样, 电流和速度须在执行器范围内".into());
+        return Err(
+            "谐波减速机力矩倍频辨识需至少 1 kHz 校准与传感器采样, 电流和速度须在执行器范围内"
+                .into(),
+        );
     }
-    config["torque_ripple_identification"] = json!({
+    config["harmonic_reducer_torque_ripple_identification"] = json!({
         "current_a":current, "velocity_rad_s":velocity, "acceleration_rad_s2":0.2,
         "ratio":config["ratio"], "residual_nm":0.3,
         "velocity_kp":config["torque"]["zero"]["velocity_kp"],
@@ -353,7 +368,11 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
     }
     let zero_nm = 0.;
     let filter = child(project, "algo-filter", "load_torque_low_pass");
-    let tracking = compiled_child(project, "algo-filter", "load_torque_motor_velocity_notch");
+    let tracking = compiled_child(
+        project,
+        "algo-filter",
+        "harmonic_reducer_load_torque_motor_velocity_notch",
+    );
     let cutoff = filter.map_or(0., |f| {
         number(
             &f["cutoffHz"],
@@ -386,7 +405,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
             1.,
             0.1,
             1000.,
-            "algo-filter.load_torque_motor_velocity_notch.q",
+            "algo-filter.harmonic_reducer_load_torque_motor_velocity_notch.q",
             issues,
         )
     });
@@ -398,17 +417,21 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
                     0.,
                     0.,
                     1000.,
-                    "algo-filter.load_torque_motor_velocity_notch",
+                    "algo-filter.harmonic_reducer_load_torque_motor_velocity_notch",
                     issues,
                 )
             })
         })
         .collect();
-    let harmonic = child(project, "algo-compensator", "torque_harmonic");
+    let harmonic = child(
+        project,
+        "algo-compensator",
+        "harmonic_reducer_torque_harmonic",
+    );
     if !sensor && (filter.is_some() || tracking.is_some() || harmonic.is_some()) {
         issues.push(issue(
             "torque-control",
-            "力矩滤波和倍频补偿需要已配置的力矩传感器",
+            "力矩滤波和谐波减速机力矩倍频补偿需要已配置的力矩传感器",
             "hw-drivers.torqueCapability",
         ));
     }
@@ -423,7 +446,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         0.,
         0.,
         100.,
-        "algo-compensator.torque_harmonic.gain",
+        "algo-compensator.harmonic_reducer_torque_harmonic.gain",
     );
     let harmonic_limit = read_child(
         harmonic,
@@ -431,7 +454,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         1.,
         0.000001,
         1e6,
-        "algo-compensator.torque_harmonic.limitNm",
+        "algo-compensator.harmonic_reducer_torque_harmonic.limitNm",
     );
     let harmonic_delay = read_child(
         harmonic,
@@ -439,7 +462,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         0.,
         0.,
         1e6,
-        "algo-compensator.torque_harmonic.delayUs",
+        "algo-compensator.harmonic_reducer_torque_harmonic.delayUs",
     );
     let cosine: Vec<_> = [1, 2, 4, 8]
         .into_iter()
@@ -450,7 +473,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
                 0.,
                 -1e6,
                 1e6,
-                "algo-compensator.torque_harmonic",
+                "algo-compensator.harmonic_reducer_torque_harmonic",
             )
         })
         .collect();
@@ -463,7 +486,7 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
                 0.,
                 -1e6,
                 1e6,
-                "algo-compensator.torque_harmonic",
+                "algo-compensator.harmonic_reducer_torque_harmonic",
             )
         })
         .collect();
@@ -691,6 +714,56 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
             "algo-compensator.vibration_damping.lowpassHz",
         ));
     }
+    let thermal = child(project, "algo-compensator", "torque_thermal_gradient").filter(|_| sensor);
+    let tp = thermal.unwrap_or(&Value::Null);
+    let th_gain = number(
+        &tp["gain"],
+        if thermal.is_some() { 1. } else { 0. },
+        0.,
+        5.,
+        "algo-compensator.torque_thermal_gradient.gain",
+        issues,
+    );
+    let th_temp_gain = number(
+        &tp["tempGainNmPerC"],
+        0.012,
+        -1.,
+        1.,
+        "algo-compensator.torque_thermal_gradient.tempGainNmPerC",
+        issues,
+    );
+    let th_cond_tau = number(
+        &tp["conductionTauS"],
+        80.,
+        5.,
+        1800.,
+        "algo-compensator.torque_thermal_gradient.conductionTauS",
+        issues,
+    );
+    let th_fric_gain = number(
+        &tp["frictionGain"],
+        0.06,
+        -1.,
+        1.,
+        "algo-compensator.torque_thermal_gradient.frictionGain",
+        issues,
+    );
+    let th_fric_tau = number(
+        &tp["frictionTauS"],
+        960.,
+        10.,
+        3600.,
+        "algo-compensator.torque_thermal_gradient.frictionTauS",
+        issues,
+    );
+    let th_limit = number(
+        &tp["limitNm"],
+        0.3,
+        0.,
+        10.,
+        "algo-compensator.torque_thermal_gradient.limitNm",
+        issues,
+    );
     json!({"sensor_enabled":sensor,"zero_enabled":zero,
         "zero_output_encoder":sensors["outputEncoderCapability"] == "present",
         "sensor_gain":gain,"zero_nm":zero_nm,
@@ -700,9 +773,10 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         "sensor_period_us":(1e6/sample_hz).round().max(1.) as u32,
         "tracking_filter_configured":tracking.is_some(),
         "controller":control,"filter":{"cutoff_hz":cutoff,"tracking_q":tracking_q,"motor_orders":orders},
-        "harmonic":{"gain":harmonic_gain,"limit_nm":harmonic_limit,"delay_us":harmonic_delay,"cosine_nm":cosine,"sine_nm":sine},
+        "harmonic_reducer_torque_harmonic":{"gain":harmonic_gain,"limit_nm":harmonic_limit,"delay_us":harmonic_delay,"cosine_nm":cosine,"sine_nm":sine},
         "friction":friction_config,"cogging":cogging_config,"dob":{"gain":dob_gain,"cutoff_hz":dob_hz,"limit_nm":dob_limit,"inertia_output_kg_m2":inertia*ratio*ratio,"slew_nm_s":dob_slew},
         "vibration_damping":{"configured":vibration.is_some(),"gain":vib_gain,"rate_gain":vib_rate_gain,"velocity_gain":vib_vel_gain,"highpass_hz":vib_hp_hz,"lowpass_hz":vib_lp_hz,"limit_nm":vib_limit},
+        "thermal_gradient":{"configured":thermal.is_some(),"gain":th_gain,"temp_gain_nm_per_c":th_temp_gain,"conduction_tau_s":th_cond_tau,"friction_gain":th_fric_gain,"friction_tau_s":th_fric_tau,"limit_nm":th_limit},
         "zero":{"samples":samples as u32,"timeout_us":(timeout_s*1e6).min(2e9) as u32,
         "output_step_rad":output_step,
         "settle_us":5000000,"sample_us":(sample_s*1e6).min(1e9) as u32,

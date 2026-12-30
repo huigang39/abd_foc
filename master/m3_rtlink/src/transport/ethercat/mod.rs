@@ -19,12 +19,16 @@ pub use timing::{MAX_CYCLE_US, MIN_CYCLE_US};
 
 pub fn capability() -> crate::transport::AdapterCapability {
     crate::transport::AdapterCapability {
-        kind: crate::transport::TransportKind::Ethercat,
-        name: "EtherCAT",
-        available: available(),
-        reason: crate::transport::tr(
-            "Install Npcap and restart the program",
-            "请安装 Npcap 后重启程序",
-        ),
+        kind: crate::transport::TransportKind::Ethernet,
+        name: "ethernet",
+        available: true,
+        reason: if available() {
+            ""
+        } else {
+            crate::transport::tr(
+                "Ethernet UDP ready; install Npcap and restart for EtherCAT raw frames",
+                "以太网 UDP 已就绪; 如需使用 EtherCAT 原始帧请安装 Npcap 后重启程序",
+            )
+        },
     }
 }

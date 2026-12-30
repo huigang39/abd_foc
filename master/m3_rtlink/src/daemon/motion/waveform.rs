@@ -14,8 +14,8 @@ pub struct ParametricWaveChannel {
 impl Default for ParametricWaveChannel {
     fn default() -> Self {
         Self {
-            shape: "none".into(),
-            amplitude: 1.0,
+            shape: "sine".into(),
+            amplitude: 0.0,
             offset: 0.0,
             frequency_hz: 1.0,
             duty_pct: 50.0,
@@ -27,10 +27,9 @@ impl Default for ParametricWaveChannel {
 impl ParametricWaveChannel {
     pub fn normalize_shape(raw: &str) -> &'static str {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "sine" | "sin" => "sine",
             "square" | "rect" => "square",
             "triangle" | "tri" => "triangle",
-            _ => "none",
+            _ => "sine",
         }
     }
 
@@ -244,6 +243,26 @@ impl RtlinkDaemonState {
         }
     }
 
+    pub(super) fn read_live_command_feedback(
+        &self,
+        quantity: MotionQuantity,
+        unit: &str,
+    ) -> Result<(f64, &'static str, &'static str), String> {
+        let (raw, source, base_label) = self.read_live_quantity_feedback(quantity, unit)?;
+        let factor = self.quantity_shaft_scale(quantity, unit);
+        let label = if self.command_shaft == CommandShaft::Motor {
+            match quantity {
+                MotionQuantity::Position => "当前电机轴位置",
+                MotionQuantity::Velocity => "当前电机轴速度",
+                MotionQuantity::Effort if Self::is_torque_unit(unit) => "当前电机轴力矩",
+                _ => base_label,
+            }
+        } else {
+            base_label
+        };
+        Ok((raw * factor, source, label))
+    }
+
     pub(in crate::daemon) fn capture_waveform_offset(
         &mut self,
         params: &Value,
@@ -310,19 +329,36 @@ impl RtlinkDaemonState {
                 }
                 let unit = catalog.effort_unit.clone();
                 let label = if matches!(unit.as_str(), "N·m" | "Nm" | "N.m") {
-                    "力矩前馈"
+                    "前馈力矩"
                 } else {
-                    "电流前馈"
+                    "前馈电流"
                 };
                 (MotionQuantity::Effort, unit, label)
             }
         };
 
-        let (raw_value, source, value_label) = self.read_live_quantity_feedback(quantity, &unit)?;
+        let (raw_value, source, value_label) = self.read_live_command_feedback(quantity, &unit)?;
         if !(raw_value as f32).is_finite() {
             return Err("当前反馈数值无效, 未修改偏置".into());
         }
         let offset = round_captured_offset(raw_value);
+        let formatted = format_offset_number(offset);
+        let value_text = if unit.is_empty() {
+            formatted
+        } else {
+            format!("{formatted} {unit}")
+        };
+        if params["dryRun"] == true {
+            return Ok(json!({
+                "ok": true,
+                "dryRun": true,
+                "channel": channel.canonical_key(),
+                "offset": offset,
+                "unit": unit,
+                "source": source,
+                "message": format!("{channel_label} {value_text}")
+            }));
+        }
         match channel {
             WaveChannel::Target => self.wave_target.offset = offset,
             WaveChannel::VelocityFf => self.wave_vel_ff.offset = offset,
@@ -330,12 +366,6 @@ impl RtlinkDaemonState {
         }
         self.record_waveform_prefs();
 
-        let formatted = format_offset_number(offset);
-        let value_text = if unit.is_empty() {
-            formatted
-        } else {
-            format!("{formatted} {unit}")
-        };
         self.push_log(
             "info",
             LogSource::Control,
@@ -452,6 +482,14 @@ mod tests {
         assert_eq!(s_trq.wave_target.offset, 6.15);
 
         let mut s_curr = wave_fixture(10, "A");
+        let dry = execute_state_action(
+            &mut s_curr,
+            "waveform.capture_offset",
+            &json!({"channel":"target","expectedMode":10,"dryRun":true}),
+        )
+        .unwrap();
+        assert_eq!(dry["offset"], 3.75);
+        assert_eq!(s_curr.wave_target.offset, 0.0);
         let res = execute_state_action(
             &mut s_curr,
             "waveform.capture_offset",

@@ -1,4 +1,5 @@
 #include "actuator.h"
+#include "math_constants.h"
 #include <math.h>
 #include <stddef.h>
 
@@ -191,20 +192,18 @@ ACTUATOR_FAST_FUNC float actuator_electrical_angle(float motor_angle_rad,
                                                    float direction,
                                                    float pole_pairs,
                                                    float electrical_offset_rad) {
-    static const float tau = 6.28318530717958647692f;
-    static const float inverse_tau = 1.0f / 6.28318530717958647692f;
     static const float tau_high = 6.28125f;
-    static const float tau_low = 6.28318530717958647692f - 6.28125f;
+    static const float tau_low = MATH_TAU - 6.28125f;
     const float angle = direction * motor_angle_rad * pole_pairs - electrical_offset_rad;
-    if (fabsf(angle) <= 3.14159265358979323846f)
+    if (fabsf(angle) <= MATH_PI)
         return angle;
     if (fabsf(angle) < 3200.0f) {
-        const float turns = (float)(int)(angle * inverse_tau + copysignf(0.5f, angle));
+        const float turns = (float)(int)(angle * MATH_INV_TAU + copysignf(0.5f, angle));
         const float wrapped = (angle - turns * tau_high) - turns * tau_low;
-        if (fabsf(wrapped) < 3.14159265358979323846f)
+        if (fabsf(wrapped) < MATH_PI)
             return wrapped == 0.0f ? copysignf(0.0f, angle) : wrapped;
     }
-    return remainderf(angle, tau);
+    return remainderf(angle, MATH_TAU);
 }
 
 float actuator_output_from_motor(float value, float ratio) {

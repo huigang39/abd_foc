@@ -1,6 +1,7 @@
 #include "detection_limits.h"
 #include "sensorless_calibration.h"
 #include "drive.h"
+#include "math_constants.h"
 #include <math.h>
 
 static bool failed(DriveState *state, uint32_t error) {
@@ -32,8 +33,7 @@ bool sensorless_calibration_step(DriveState *state, uint32_t elapsed_us) {
     const float measured = observed->velocity_rad_s / scale;
     const bool settled = observed->valid && isfinite(measured) &&
                          fabsf(target - measured) <= target * ENCODER_LOCK_RATIO;
-    const float phase =
-        remainderf(state->sample.forced_angle_rad - observed->angle_rad, 6.283185307179586f);
+    const float phase = remainderf(state->sample.forced_angle_rad - observed->angle_rad, MATH_TAU);
     VelocityControllerConfig velocity = config->velocity;
     float minimum, maximum;
     if (!actuator_effort_limits(

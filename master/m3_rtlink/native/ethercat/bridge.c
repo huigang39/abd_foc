@@ -205,7 +205,7 @@ int ethercat_health(uint16_t expected_state) {
         result = ethercat_bus_health(&ecx_context, expected_state, scan_error, sizeof(scan_error));
     if (ethercat_capture_conflict())
         result = ethercat_capture_check_primary(0, scan_error, sizeof(scan_error));
-    if (result <= 0)
+    if (result <= 0 && result != ETHERCAT_BUS_STATE)
         ownership_lost = 1;
     return result;
 }
@@ -259,39 +259,167 @@ int ethercat_alias_active(uint16_t slave, uint16_t *value) {
     return valid(slave) && value ? ethercat_sii_active_alias(&ecx_context, slave, value) : 0;
 }
 
-int ethercat_state(uint16_t slave, uint16_t state) {
-    if (!opened || ownership_lost || (!valid(slave) && slave != 0))
-        return 0;
-    ec_slave[slave].state = state;
-    if (ec_writestate(slave) <= 0)
-        return 0;
-    uint16_t actual = ec_statecheck(slave, state, EC_TIMEOUTSTATE);
-    if ((ec_slave[slave].state & EC_STATE_ERROR) ||
-        (actual != state && (state == EC_STATE_INIT || state == EC_STATE_PRE_OP))) {
-        ec_slave[slave].state = (uint16_t)(state | EC_STATE_ACK);
-        if (ec_writestate(slave) <= 0)
-            return 0;
-        actual = ec_statecheck(slave, state, EC_TIMEOUTSTATE);
+static int target_has_error(uint16_t slave) {
+    if (slave > 0)
+        return (ec_slave[slave].state & EC_STATE_ERROR) != 0;
+    if (ec_slave[0].state & EC_STATE_ERROR)
+        return 1;
+    for (int i = 1; i <= ec_slavecount; i++) {
+        if (ec_slave[i].state & EC_STATE_ERROR)
+            return 1;
     }
-    if (actual != state) {
+    return 0;
+}
+
+static int target_in_state(uint16_t slave, uint16_t state) {
+    if (slave > 0)
+        return (ec_slave[slave].state & 0x0f) == state && !(ec_slave[slave].state & EC_STATE_ERROR);
+    for (int i = 1; i <= ec_slavecount; i++) {
+        if ((ec_slave[i].state & 0x0f) != state || (ec_slave[i].state & EC_STATE_ERROR))
+            return 0;
+    }
+    return ec_slavecount > 0;
+}
+
+static int target_any_in_op(uint16_t slave) {
+    if (slave > 0)
+        return (ec_slave[slave].state & 0x0f) == EC_STATE_OPERATIONAL;
+    for (int i = 1; i <= ec_slavecount; i++) {
+        if ((ec_slave[i].state & 0x0f) == EC_STATE_OPERATIONAL)
+            return 1;
+    }
+    return 0;
+}
+
+static void record_state_failure(uint16_t slave, uint16_t state) {
+    ec_readstate();
+    uint16_t report_slave = slave;
+    uint16_t report_state = ec_slave[slave].state;
+    uint16_t al_code = ec_slave[slave].ALstatuscode;
+    if (slave == 0) {
+        for (int i = 1; i <= ec_slavecount; i++) {
+            if ((ec_slave[i].state & 0x0f) != state || (ec_slave[i].state & EC_STATE_ERROR) ||
+                ec_slave[i].ALstatuscode) {
+                report_slave = (uint16_t)i;
+                report_state = ec_slave[i].state;
+                al_code = ec_slave[i].ALstatuscode;
+                break;
+            }
+        }
+    }
+    if (al_code) {
+        snprintf(scan_error,
+                 sizeof(scan_error),
+                 "Slave %u state transition to 0x%02X remained at 0x%02X (AL 0x%04X: %s)",
+                 (unsigned)report_slave,
+                 (unsigned)state,
+                 (unsigned)report_state,
+                 (unsigned)al_code,
+                 ec_ALstatuscode2string(al_code));
+    } else {
         snprintf(scan_error,
                  sizeof(scan_error),
                  "Slave %u state transition to 0x%02X remained at 0x%02X",
-                 (unsigned)slave,
+                 (unsigned)report_slave,
                  (unsigned)state,
-                 (unsigned)ec_slave[slave].state);
-        return 0;
+                 (unsigned)report_state);
     }
-    return 1;
+}
+
+int ethercat_state(uint16_t slave, uint16_t state) {
+    if (!opened || ownership_lost || (!valid(slave) && slave != 0))
+        return 0;
+    ec_readstate();
+    int downward = (state == EC_STATE_INIT || state == EC_STATE_PRE_OP);
+    if (downward) {
+        if (target_any_in_op(slave)) {
+            ec_slave[slave].state = EC_STATE_SAFE_OP;
+            if (ec_writestate(slave) > 0)
+                (void)ec_statecheck(slave, EC_STATE_SAFE_OP, EC_TIMEOUTSTATE / 4);
+            ec_readstate();
+        }
+        ec_slave[slave].state = state;
+        if (ec_writestate(slave) <= 0)
+            return 0;
+        uint16_t actual = ec_statecheck(slave, state, EC_TIMEOUTSTATE);
+        ec_readstate();
+        if (actual != state || !target_in_state(slave, state)) {
+            if (slave == 0) {
+                for (int i = 1; i <= ec_slavecount; i++) {
+                    if ((ec_slave[i].state & EC_STATE_ERROR) ||
+                        (ec_slave[i].state & 0x0f) != state) {
+                        ec_slave[i].state = (uint16_t)(state | EC_STATE_ACK);
+                        (void)ec_writestate((uint16_t)i);
+                    }
+                }
+            }
+            ec_slave[slave].state = (uint16_t)(state | EC_STATE_ACK);
+            if (ec_writestate(slave) <= 0)
+                return 0;
+            actual = ec_statecheck(slave, state, EC_TIMEOUTSTATE);
+            ec_readstate();
+        }
+        if (actual != state || !target_in_state(slave, state)) {
+            record_state_failure(slave, state);
+            return 0;
+        }
+        return 1;
+    }
+
+    if (target_has_error(slave)) {
+        uint16_t base = (uint16_t)(ec_slave[slave].state & 0x0f);
+        if (base == 0)
+            base = EC_STATE_PRE_OP;
+        if (slave == 0) {
+            for (int i = 1; i <= ec_slavecount; i++) {
+                if (ec_slave[i].state & EC_STATE_ERROR) {
+                    uint16_t sbase = (uint16_t)(ec_slave[i].state & 0x0f);
+                    if (sbase == 0)
+                        sbase = EC_STATE_PRE_OP;
+                    ec_slave[i].state = (uint16_t)(sbase | EC_STATE_ACK);
+                    (void)ec_writestate((uint16_t)i);
+                }
+            }
+        } else {
+            ec_slave[slave].state = (uint16_t)(base | EC_STATE_ACK);
+            (void)ec_writestate(slave);
+        }
+        (void)ec_statecheck(slave, base, EC_TIMEOUTSTATE / 4);
+        ec_readstate();
+    }
+
+    ec_slave[slave].state = state;
+    if (ec_writestate(slave) <= 0)
+        return 0;
+    const int slice_us = 20000;
+    const int steps = EC_TIMEOUTSTATE / slice_us;
+    uint16_t actual = 0;
+    for (int step = 0; step < steps; step++) {
+        actual = ec_statecheck(slave, state, slice_us);
+        if (actual == state) {
+            ec_readstate();
+            if (target_in_state(slave, state))
+                return 1;
+        }
+        if (ec_slave[slave].state & EC_STATE_ERROR)
+            break;
+        ec_readstate();
+        if (target_has_error(slave))
+            break;
+    }
+    record_state_failure(slave, state);
+    return 0;
 }
 
 int ethercat_unmap(void) {
-    if (!opened || !ethercat_state(0, EC_STATE_PRE_OP))
+    if (!opened)
         return 0;
+    int state_ok = ethercat_state(0, EC_STATE_PRE_OP);
     free(iomap);
     iomap = NULL;
     expected_wkc = 0;
     memset(&ec_group[0], 0, sizeof(ec_group[0]));
+    int fmmu_ok = 1;
     for (int i = 0; i <= ec_slavecount; i++) {
         uint8_t used = ec_slave[i].FMMUunused;
         if (used > EC_MAXFMMU)
@@ -306,26 +434,30 @@ int ethercat_unmap(void) {
         ec_slave[i].Ibytes = 0;
         ec_slave[i].FMMUunused = 0;
         memset(ec_slave[i].FMMU, 0, sizeof(ec_slave[i].FMMU));
-        if (i) {
+        if (i && !ownership_lost) {
             if (ec_slave[i].hasdc)
                 ec_dcsync0((uint16_t)i, FALSE, 0, 0);
-            for (uint8_t f = 0; f < used; f++) {
-                if (ec_FPWR(ec_slave[i].configadr,
-                            (uint16_t)(ECT_REG_FMMU0 + sizeof(ec_fmmut) * f),
-                            sizeof(ec_fmmut),
-                            &ec_slave[i].FMMU[f],
-                            EC_TIMEOUTRET3) <= 0) {
-                    snprintf(scan_error,
-                             sizeof(scan_error),
-                             "Slave %d FMMU%u unmap FPWR failed",
-                             i,
-                             (unsigned)f);
-                    return 0;
+            if (state_ok) {
+                for (uint8_t f = 0; f < used; f++) {
+                    if (ec_FPWR(ec_slave[i].configadr,
+                                (uint16_t)(ECT_REG_FMMU0 + sizeof(ec_fmmut) * f),
+                                sizeof(ec_fmmut),
+                                &ec_slave[i].FMMU[f],
+                                EC_TIMEOUTRET3) <= 0) {
+                        if (fmmu_ok && !scan_error[0]) {
+                            snprintf(scan_error,
+                                     sizeof(scan_error),
+                                     "Slave %d FMMU%u unmap FPWR failed",
+                                     i,
+                                     (unsigned)f);
+                        }
+                        fmmu_ok = 0;
+                    }
                 }
             }
         }
     }
-    return 1;
+    return state_ok && fmmu_ok;
 }
 
 int ethercat_map(void) {
@@ -337,6 +469,9 @@ int ethercat_map(void) {
     ecx_context.manualstatechange = 1;
     int bytes = ec_config_map(iomap);
     if (bytes <= 0 || (uint32_t)bytes > IO_CAPACITY) {
+        if (!scan_error[0] && !EcatError) {
+            snprintf(scan_error, sizeof(scan_error), "SOEM ec_config_map returned %d bytes", bytes);
+        }
         free(iomap);
         iomap = NULL;
         return 0;
@@ -362,16 +497,19 @@ int ethercat_map(void) {
 int ethercat_start(void) {
     if (!iomap)
         return 0;
-    if (ec_statecheck(0, EC_STATE_SAFE_OP, EC_TIMEOUTSTATE) != EC_STATE_SAFE_OP)
+    if (ec_statecheck(0, EC_STATE_SAFE_OP, EC_TIMEOUTSTATE) != EC_STATE_SAFE_OP) {
+        record_state_failure(0, EC_STATE_SAFE_OP);
         return 0;
+    }
     for (int w = 0; w < 5; w++) {
         ec_send_processdata();
         ec_receive_processdata(EC_TIMEOUTRET);
         osal_usleep(1000);
     }
     ec_slave[0].state = EC_STATE_OPERATIONAL;
-    ec_writestate(0);
-    for (int i = 0; i < 100; i++) {
+    if (ec_writestate(0) <= 0)
+        return 0;
+    for (int i = 0; i < 300; i++) {
         ec_send_processdata();
         ec_receive_processdata(EC_TIMEOUTRET);
         if (ec_statecheck(0, EC_STATE_OPERATIONAL, 1000) == EC_STATE_OPERATIONAL) {
@@ -379,8 +517,11 @@ int ethercat_start(void) {
             ec_receive_processdata(EC_TIMEOUTRET);
             return 1;
         }
+        if (ec_slave[0].state & EC_STATE_ERROR)
+            break;
         osal_usleep(1000);
     }
+    record_state_failure(0, EC_STATE_OPERATIONAL);
     return 0;
 }
 

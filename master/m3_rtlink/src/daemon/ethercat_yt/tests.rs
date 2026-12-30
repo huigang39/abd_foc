@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 fn build_yt_daemon() -> (RtlinkDaemonState, EthercatProtocol) {
     let mut state = RtlinkDaemonState::initialize(None, None);
     state.connected = true;
-    state.transport = "ethercat".into();
+    state.transport = "ethernet".into();
+    state.ethernet_protocol = "ethercat".into();
     state.ethercat_nic = "eth0".into();
     state.ethercat_slave = 1;
     state.ethercat_pdo_active = true;

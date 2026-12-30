@@ -1,0 +1,69 @@
+name: Retry Unacquired Runners
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - Release
+    types:
+      - completed
+
+permissions:
+  actions: write
+
+jobs:
+  retry-unacquired:
+    name: Retry Unacquired Hosted Runner Jobs
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 4 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect failed jobs and rerun if unacquired
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WF_NAME: ${{ github.event.workflow_run.name }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+
+          repo = os.environ["REPO"]
+          run_id = os.environ["RUN_ID"]
+          attempt = os.environ["ATTEMPT"]
+          wf_name = os.environ["WF_NAME"]
+
+          raw = subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100"],
+              text=True,
+          )
+          jobs = json.loads(raw).get("jobs") or []
+          bad = [j for j in jobs if j.get("conclusion") not in ("success", "skipped")]
+          if not bad:
+              print("No failed or cancelled jobs found; nothing to rerun.")
+              raise SystemExit(0)
+
+          all_unacquired = all(
+              (not j.get("runner_id")) and len(j.get("steps") or []) == 0
+              for j in bad
+          )
+          names = [f"{j.get('name')} ({j.get('conclusion')}, runner_id={j.get('runner_id')})" for j in bad]
+          print(f"{wf_name} run {run_id} (attempt {attempt}) non-passing jobs: {', '.join(names)}")
+
+          if not all_unacquired:
+              print("At least one job executed on a runner and failed; skipping automatic retry.")
+              raise SystemExit(0)
+
+          print("All non-passing jobs failed due to hosted runner capacity; scheduling rerun of failed jobs...")
+          time.sleep(30)
+          subprocess.run(["gh", "run", "rerun", run_id, "--failed", "-R", repo], check=True)
+          print(f"Triggered rerun for {wf_name} run {run_id}.")
+          PY

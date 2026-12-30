@@ -8,6 +8,12 @@
 #include <string.h>
 
 FAST_FUNC NOINLINE static void off(CurrentLoopState *realtime) {
+    realtime->sample.output.input_power_w = 0.0f;
+    realtime->input_power_w = 0.0f;
+    realtime->prev_power_v_alpha_v = 0.0f;
+    realtime->prev_power_v_beta_v = 0.0f;
+    realtime->power_prev_ready = false;
+    realtime->input_power_valid = false;
     if (realtime->idle_clean && !realtime->sample.output.gate_enabled &&
         !realtime->sample.output.short_circuit && !realtime->sensorless.elapsed_us &&
         !realtime->sensorless.output.error && !realtime->sensorless.position_ready) {
@@ -159,6 +165,33 @@ measure_current(CurrentLoopState *realtime, CurrentVector phase, float sine, flo
     realtime->sample.output.iq_a = -sine * phase.alpha_a + cosine * phase.beta_a;
 }
 
+FAST_FUNC static void update_input_power(CurrentLoopState *realtime,
+                                         CurrentVector phase_current,
+                                         float v_alpha_v,
+                                         float v_beta_v,
+                                         float dt) {
+    const float avg_va = realtime->power_prev_ready
+                             ? 0.5f * (realtime->prev_power_v_alpha_v + v_alpha_v)
+                             : v_alpha_v;
+    const float avg_vb =
+        realtime->power_prev_ready ? 0.5f * (realtime->prev_power_v_beta_v + v_beta_v) : v_beta_v;
+    realtime->prev_power_v_alpha_v = v_alpha_v;
+    realtime->prev_power_v_beta_v = v_beta_v;
+    realtime->power_prev_ready = true;
+    const float inst_power_w =
+        1.5f * (avg_va * phase_current.alpha_a + avg_vb * phase_current.beta_a);
+    if (!isfinite(inst_power_w))
+        return;
+    if (!realtime->input_power_valid) {
+        realtime->input_power_w = inst_power_w;
+        realtime->input_power_valid = true;
+    } else {
+        const float w_p = dt / (0.002f + dt);
+        realtime->input_power_w += w_p * (inst_power_w - realtime->input_power_w);
+    }
+    realtime->sample.output.input_power_w = realtime->input_power_w;
+}
+
 FAST_FUNC static void deadtime_voltage_phase_edges(const float rise_a[3],
                                                    const float fall_a[3],
                                                    float voltage,
@@ -173,14 +206,14 @@ FAST_FUNC static void deadtime_voltage_phase_edges(const float rise_a[3],
     const float c2 = half_v * (fmaxf(-1.0f, fminf(1.0f, rise_a[2] * inverse_band)) +
                                fmaxf(-1.0f, fminf(1.0f, fall_a[2] * inverse_band)));
     *alpha_v = (2.0f * c0 - c1 - c2) * 0.3333333432674408f;
-    *beta_v = (c1 - c2) * 0.5773502691896258f;
+    *beta_v = (c1 - c2) * MATH_INV_SQRT3;
 }
 
 FAST_FUNC static void
 deadtime_voltage(CurrentVector current, float voltage, float *alpha_v, float *beta_v) {
     const float a = current.alpha_a;
     const float half_a = -0.5f * a;
-    const float b_term = 0.8660254037844386f * current.beta_a;
+    const float b_term = MATH_HALF_SQRT3 * current.beta_a;
     const float ph[3] = {a, half_a + b_term, half_a - b_term};
     deadtime_voltage_phase_edges(ph, ph, voltage, 1.0f / 0.45f, alpha_v, beta_v);
 }
@@ -211,10 +244,13 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     const uint32_t feedback_started = profiler_isr_begin();
 
     const struct {
-        float duty[3], id_a, iq_a;
+        float duty[3], id_a, iq_a, input_power_w;
         bool gate_enabled;
-    } previous = {
-        {last->duty[0], last->duty[1], last->duty[2]}, last->id_a, last->iq_a, last->gate_enabled};
+    } previous = {{last->duty[0], last->duty[1], last->duty[2]},
+                  last->id_a,
+                  last->iq_a,
+                  last->input_power_w,
+                  last->gate_enabled};
 
     realtime->sample.frame = *sample_frame;
     if (realtime->sample.sdo_revision != ref->sdo_revision) {
@@ -283,6 +319,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     realtime->sample.output.gate_enabled = previous.gate_enabled;
     realtime->sample.output.id_a = previous.id_a;
     realtime->sample.output.iq_a = previous.iq_a;
+    realtime->sample.output.input_power_w = previous.input_power_w;
     if (ref->reset_sequence != realtime->reset_sequence) {
         realtime->reset_sequence = ref->reset_sequence;
         realtime->monitor = (DriveMonitor){0};
@@ -519,18 +556,24 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                     0.3333333432674408f -
                 v_alpha_offset;
             observer_v_beta_v =
-                bus_v * (previous.duty[1] - previous.duty[2]) * 0.5773502691896258f - v_beta_offset;
+                bus_v * (previous.duty[1] - previous.duty[2]) * MATH_INV_SQRT3 - v_beta_offset;
             const float dt_obs_gain = ref->current.deadtime_compensation;
             if (drive_config->deadtime_fraction > 0.0f && dt_obs_gain > 0.0f &&
                 !ref->voltage_mode && !ref->friction_calibration) {
-                const float v_dt_obs = drive_config->deadtime_fraction * bus_v * dt_obs_gain;
-                float correction_alpha, correction_beta;
-                deadtime_voltage((CurrentVector){observer_alpha_a, observer_beta_a},
-                                 v_dt_obs,
-                                 &correction_alpha,
-                                 &correction_beta);
-                observer_v_alpha_v -= correction_alpha;
-                observer_v_beta_v -= correction_beta;
+                if (ref->sensorless && ref->sensorless_config.startup &&
+                    realtime->sensorless.hfi_active) {
+                    observer_v_alpha_v -= realtime->observer_dt_comp_alpha_v;
+                    observer_v_beta_v -= realtime->observer_dt_comp_beta_v;
+                } else {
+                    const float v_dt_obs = drive_config->deadtime_fraction * bus_v * dt_obs_gain;
+                    float correction_alpha, correction_beta;
+                    deadtime_voltage((CurrentVector){observer_alpha_a, observer_beta_a},
+                                     v_dt_obs,
+                                     &correction_alpha,
+                                     &correction_beta);
+                    observer_v_alpha_v -= correction_alpha;
+                    observer_v_beta_v -= correction_beta;
+                }
             }
             if (sample_frame->terminal_v_valid && drive_config->terminal_rc_s > 0.0f) {
                 const float v_meas_alpha =
@@ -538,8 +581,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                      sample_frame->terminal_v[2]) *
                     0.3333333432674408f;
                 const float v_meas_beta =
-                    (sample_frame->terminal_v[1] - sample_frame->terminal_v[2]) *
-                    0.5773502691896258f;
+                    (sample_frame->terminal_v[1] - sample_frame->terminal_v[2]) * MATH_INV_SQRT3;
                 if (realtime->observer_filter_elapsed_us != control_elapsed) {
                     const float dt_obs = (float)control_elapsed * 1e-6f;
                     realtime->observer_rc_w = dt_obs / (drive_config->terminal_rc_s + dt_obs);
@@ -825,6 +867,10 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             const float duty_value = 1.0f - low_duty;
             realtime->sample.output.duty[0] = realtime->sample.output.duty[1] =
                 realtime->sample.output.duty[2] = duty_value;
+            realtime->sample.output.input_power_w = 0.0f;
+            realtime->input_power_w = 0.0f;
+            realtime->power_prev_ready = false;
+            realtime->input_power_valid = false;
             profiler_isr_end(PROFILER_ISR_MODULATION, mod_started);
         } else {
             const float requested_voltage = fminf(
@@ -858,6 +904,11 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                 invalid(realtime, FAULT_NUMERIC);
                 return;
             }
+            const float *duty_v = realtime->sample.output.duty;
+            const float va_v = sample_frame->bus_v * (2.0f * duty_v[0] - duty_v[1] - duty_v[2]) *
+                               0.3333333432674408f;
+            const float vb_v = sample_frame->bus_v * (duty_v[1] - duty_v[2]) * MATH_INV_SQRT3;
+            update_input_power(realtime, phase_current, va_v, vb_v, dt);
         }
         realtime->observer_dt_comp_alpha_v = 0.0f;
         realtime->observer_dt_comp_beta_v = 0.0f;
@@ -907,6 +958,11 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             .alpha_a = realtime->dt_current_alpha_a,
             .beta_a = realtime->dt_current_beta_a,
         };
+        const CurrentVector reference = {
+            .alpha_a = current.cosine * id_a - current.sine * iq_a,
+            .beta_a = current.sine * id_a + current.cosine * iq_a,
+        };
+        const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * dt_gain;
         if (ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active &&
             realtime->sensorless.hfi.probe_done && realtime->sensorless.hfi.inj_count > 0u) {
             const HfiObserverState *hfi_st = &realtime->sensorless.hfi;
@@ -916,45 +972,62 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             const float yd = emit->axis == 0u ? hfi_st->y_d_track : hfi_st->y_sigma;
             const float y_sig = hfi_st->y_sigma > 0.0f ? hfi_st->y_sigma : yd;
             if ((emit->flags & 1u) && yd > 0.0f) {
-                const float end_a = fund_current.alpha_a + yd * emit->psi_d * emit->cos_a;
-                const float end_b = fund_current.beta_a + yd * emit->psi_d * emit->sin_a;
-                const float start_a = end_a - yd * sensorless_alpha_v * dt;
-                const float start_b = end_b - yd * sensorless_beta_v * dt;
-                const float va_tot = current.alpha_v + sensorless_alpha_v;
-                const float vb_tot = current.beta_v + sensorless_beta_v;
-                const float u[3] = {va_tot,
-                                    -0.5f * va_tot + 0.8660254037844386f * vb_tot,
-                                    -0.5f * va_tot - 0.8660254037844386f * vb_tot};
-                float rise_ph[3] = {start_a,
-                                    -0.5f * start_a + 0.8660254037844386f * start_b,
-                                    -0.5f * start_a - 0.8660254037844386f * start_b};
-                float fall_ph[3] = {end_a,
-                                    -0.5f * end_a + 0.8660254037844386f * end_b,
-                                    -0.5f * end_a - 0.8660254037844386f * end_b};
-                const float svpwm_k = (1.0f / 6.0f) * y_sig * dt;
-                for (unsigned ph = 0u; ph < 3u; ++ph) {
-                    const float du = fmaxf(0.0f, u[0] - u[ph]) + fmaxf(0.0f, u[1] - u[ph]) +
-                                     fmaxf(0.0f, u[2] - u[ph]);
-                    const float di_rip = svpwm_k * du;
-                    rise_ph[ph] -= di_rip;
-                    fall_ph[ph] += di_rip;
+                const float sw_rad_s = fmaxf(20.0f, ref->sensorless_config.switch_rad_s);
+                const float spd_abs = fabsf(realtime->sensorless.output.velocity_rad_s);
+                const float low_spd_mix =
+                    spd_abs <= sw_rad_s * 0.25f
+                        ? 1.0f
+                        : fmaxf(0.0f, 1.0f - (spd_abs - sw_rad_s * 0.25f) / (sw_rad_s * 0.45f));
+                const float carrier_mix = fminf(1.0f, yd * fabsf(emit->psi_d) * (1.0f / 0.30f));
+                const float edge_mix =
+                    low_spd_mix * carrier_mix * (1.0f - realtime->sensorless.blend);
+                if (edge_mix <= 0.0f) {
+                    deadtime_voltage(reference, v_dt, &dt_comp_alpha_v, &dt_comp_beta_v);
+                } else {
+                    const float end_a = fund_current.alpha_a + yd * emit->psi_d * emit->cos_a;
+                    const float end_b = fund_current.beta_a + yd * emit->psi_d * emit->sin_a;
+                    const float start_a = end_a - yd * sensorless_alpha_v * dt;
+                    const float start_b = end_b - yd * sensorless_beta_v * dt;
+                    const float va_tot = current.alpha_v + sensorless_alpha_v;
+                    const float vb_tot = current.beta_v + sensorless_beta_v;
+                    const float u[3] = {va_tot,
+                                        -0.5f * va_tot + MATH_HALF_SQRT3 * vb_tot,
+                                        -0.5f * va_tot - MATH_HALF_SQRT3 * vb_tot};
+                    float rise_ph[3] = {start_a,
+                                        -0.5f * start_a + MATH_HALF_SQRT3 * start_b,
+                                        -0.5f * start_a - MATH_HALF_SQRT3 * start_b};
+                    float fall_ph[3] = {end_a,
+                                        -0.5f * end_a + MATH_HALF_SQRT3 * end_b,
+                                        -0.5f * end_a - MATH_HALF_SQRT3 * end_b};
+                    const float svpwm_k = (1.0f / 6.0f) * y_sig * dt;
+                    for (unsigned ph = 0u; ph < 3u; ++ph) {
+                        const float du = fmaxf(0.0f, u[0] - u[ph]) + fmaxf(0.0f, u[1] - u[ph]) +
+                                         fmaxf(0.0f, u[2] - u[ph]);
+                        const float di_rip = svpwm_k * du;
+                        rise_ph[ph] -= di_rip;
+                        fall_ph[ph] += di_rip;
+                    }
+                    const float hfi_gain =
+                        dt_gain == 0.55f ? 0.85f : fminf(2.0f, dt_gain * (0.85f / 0.55f));
+                    const float v_dt_hfi =
+                        drive_config->deadtime_fraction * sample_frame->bus_v * hfi_gain;
+                    float edge_a = 0.0f, edge_b = 0.0f;
+                    deadtime_voltage_phase_edges(
+                        rise_ph, fall_ph, v_dt_hfi, 1.0f / 0.16f, &edge_a, &edge_b);
+                    if (edge_mix >= 1.0f) {
+                        dt_comp_alpha_v = edge_a;
+                        dt_comp_beta_v = edge_b;
+                    } else {
+                        float ref_a = 0.0f, ref_b = 0.0f;
+                        deadtime_voltage(reference, v_dt, &ref_a, &ref_b);
+                        dt_comp_alpha_v = ref_a + edge_mix * (edge_a - ref_a);
+                        dt_comp_beta_v = ref_b + edge_mix * (edge_b - ref_b);
+                    }
                 }
-                const float hfi_gain =
-                    dt_gain == 0.55f ? 0.85f : fminf(2.0f, dt_gain * (0.85f / 0.55f));
-                const float v_dt_hfi =
-                    drive_config->deadtime_fraction * sample_frame->bus_v * hfi_gain;
-                deadtime_voltage_phase_edges(
-                    rise_ph, fall_ph, v_dt_hfi, 1.0f / 0.16f, &dt_comp_alpha_v, &dt_comp_beta_v);
             } else {
-                const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * dt_gain;
                 deadtime_voltage(fund_current, v_dt, &dt_comp_alpha_v, &dt_comp_beta_v);
             }
         } else {
-            const CurrentVector reference = {
-                .alpha_a = current.cosine * id_a - current.sine * iq_a,
-                .beta_a = current.sine * id_a + current.cosine * iq_a,
-            };
-            const float v_dt = drive_config->deadtime_fraction * sample_frame->bus_v * dt_gain;
             deadtime_voltage(reference, v_dt, &dt_comp_alpha_v, &dt_comp_beta_v);
         }
     } else if (dt_gain <= 0.0f) {
@@ -975,13 +1048,21 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         invalid(realtime, FAULT_NUMERIC);
         return;
     }
+    {
+        const float *duty_p = realtime->sample.output.duty;
+        const float va_p =
+            sample_frame->bus_v * (2.0f * duty_p[0] - duty_p[1] - duty_p[2]) * 0.3333333432674408f -
+            dt_comp_alpha_v;
+        const float vb_p =
+            sample_frame->bus_v * (duty_p[1] - duty_p[2]) * MATH_INV_SQRT3 - dt_comp_beta_v;
+        update_input_power(realtime, phase_current, va_p, vb_p, dt);
+    }
     if (ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active) {
         const float *duty_out = realtime->sample.output.duty;
         const float applied_a = sample_frame->bus_v *
                                 (2.0f * duty_out[0] - duty_out[1] - duty_out[2]) *
                                 0.3333333432674408f;
-        const float applied_b =
-            sample_frame->bus_v * (duty_out[1] - duty_out[2]) * 0.5773502691896258f;
+        const float applied_b = sample_frame->bus_v * (duty_out[1] - duty_out[2]) * MATH_INV_SQRT3;
         hfi_observer_record_fundamental_voltage(&realtime->sensorless.hfi,
                                                 applied_a - dt_comp_alpha_v - sensorless_alpha_v,
                                                 applied_b - dt_comp_beta_v - sensorless_beta_v);

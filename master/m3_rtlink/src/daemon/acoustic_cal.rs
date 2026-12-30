@@ -698,6 +698,8 @@ impl super::RtlinkDaemonState {
         if self.gravity_running()
             || self.sysid_running()
             || self.waveform_running
+            || self.manual_ramp.running
+            || self.trajectory.running
             || self.feedback_calibrating()
             || self.running_calibration().is_some()
         {

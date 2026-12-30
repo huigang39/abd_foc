@@ -538,6 +538,9 @@ pub fn render_dock_panel_body(ctx: &StudioCtx, p_spec: &Value) -> AnyElement {
 }
 
 fn render_panel_blocks(ctx: &StudioCtx, blocks: &[Value]) -> AnyElement {
+    if use_context::<PageParamColumns>().is_none() {
+        provide_context(PageParamColumns::new());
+    }
     let mut stack = view().flex().flex_col().w_full().p_2p5();
     let mut has_prev = false;
     let mut idx = 0;
@@ -595,6 +598,7 @@ fn render_conditional_batch(ctx: &StudioCtx, batch: &[Value], add_top_gap: bool)
     let stripped: Rc<Vec<Value>> = Rc::new(entries.into_iter().map(|(_, b)| b).collect());
     let c_tail = ctx.clone();
     let saved_toc = use_context::<PageTocRegistry>();
+    let saved_cols = use_context::<PageParamColumns>();
     dynamic(move || {
         let active = visible.get();
         if active.is_empty() {
@@ -603,7 +607,21 @@ fn render_conditional_batch(ctx: &StudioCtx, batch: &[Value], add_top_gap: bool)
         if let Some(ref t) = saved_toc {
             provide_context(t.clone());
         }
-        let mut col = view().flex().flex_col().w_full().gap_2p5();
+        if let Some(ref cols) = saved_cols {
+            provide_context(cols.clone());
+        }
+        let batch_key = active
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut col = view()
+            .key(batch_key)
+            .app_class(crate::ui::theme::PAGE_ENTER_CLASS)
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_2p5();
         if add_top_gap {
             col = col.pt_2p5();
         }

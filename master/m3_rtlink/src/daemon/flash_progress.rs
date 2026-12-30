@@ -41,7 +41,7 @@ fn percent_for(action: &str, event: &FlashProgressEvent) -> Option<u8> {
 }
 
 pub(super) fn dispatch(
-    shared: &Mutex<RtlinkDaemonState>,
+    shared: &StateMutex,
     action: &str,
     params: &Value,
     progress: &(dyn Fn(u8, &str) + Send + Sync),

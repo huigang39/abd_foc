@@ -19,6 +19,7 @@ pub struct ScopeSampleDelta {
     pub row_stride: usize,
     pub truncated: bool,
     pub reset: bool,
+    pub has_more: bool,
     pub flat_rows: Vec<f64>,
     pub meta: Option<Value>,
 }
@@ -124,35 +125,42 @@ fn read_samples_json(state: &RtscopeDaemonState, params: &Value) -> Value {
     let include_meta = params["includeMeta"].as_bool().unwrap_or(true)
         && (restarted || known_revision != Some(state.ui_revision));
     let available = state.samples.len();
-    let delta_rows = (state.sample_seq.saturating_sub(since)) as usize;
-    let take_n = delta_rows.min(available).min(max_rows);
-    let start_idx = available.saturating_sub(take_n);
-    let truncated = !restarted && delta_rows > take_n;
+    let oldest_seq = state.sample_seq.saturating_sub(available as u64);
+    let truncated = !restarted && since < oldest_seq;
+    let unread_from_seq = since.max(oldest_seq);
+    let unread_total = (state.sample_seq.saturating_sub(unread_from_seq)) as usize;
+    let start_idx = available.saturating_sub(unread_total);
+    let take_n = unread_total.min(max_rows.max(1));
+    let end_idx = start_idx + take_n;
+    let returned_seq = unread_from_seq + take_n as u64;
+    let has_more = end_idx < available;
     let mut delta = if binary_format {
         let stride = 1 + state.channels.len();
         let mut flat = Vec::with_capacity(take_n * stride);
         state
             .samples
-            .extend_row_major(start_idx..available, state.channels.len(), &mut flat);
+            .extend_row_major(start_idx..end_idx, state.channels.len(), &mut flat);
         json!({
-            "seq": state.sample_seq,
+            "seq": returned_seq,
             "clearSeq": state.clear_seq,
             "uiRevision": state.ui_revision,
             "channelVersion": state.channel_version,
             "truncated": truncated,
+            "hasMore": has_more,
             "rowStride": stride,
             "rowsB64": rt_shared::f64_b64::encode_f64s(&flat)
         })
     } else {
-        let rows: Vec<Vec<f64>> = (start_idx..available)
+        let rows: Vec<Vec<f64>> = (start_idx..end_idx)
             .map(|i| state.samples.row_vec(i, state.channels.len()))
             .collect();
         json!({
-            "seq": state.sample_seq,
+            "seq": returned_seq,
             "clearSeq": state.clear_seq,
             "uiRevision": state.ui_revision,
             "channelVersion": state.channel_version,
             "truncated": truncated,
+            "hasMore": has_more,
             "rows": rows
         })
     };
@@ -311,27 +319,30 @@ impl RtscopeDaemonState {
         let effective_since = if reset { 0 } else { since_seq };
         let include_meta = reset || known_revision != Some(self.ui_revision);
         let available = self.samples.len();
-        let delta_rows = (self.sample_seq.saturating_sub(effective_since)) as usize;
-        let take_n = delta_rows.min(available).min(max_rows.max(1));
-        let start_idx = available.saturating_sub(take_n);
-        let truncated = !reset && delta_rows > take_n;
+        let oldest_seq = self.sample_seq.saturating_sub(available as u64);
+        let truncated = !reset && effective_since < oldest_seq;
+        let unread_from_seq = effective_since.max(oldest_seq);
+        let unread_total = (self.sample_seq.saturating_sub(unread_from_seq)) as usize;
+        let start_idx = available.saturating_sub(unread_total);
+        let take_n = unread_total.min(max_rows.max(1));
+        let end_idx = start_idx + take_n;
+        let returned_seq = unread_from_seq + take_n as u64;
+        let has_more = end_idx < available;
         let stride = 1 + self.channels.len();
         let mut flat_rows = Vec::with_capacity(take_n * stride);
         if take_n > 0 && !self.channels.is_empty() {
-            self.samples.extend_row_major(
-                start_idx..available,
-                self.channels.len(),
-                &mut flat_rows,
-            );
+            self.samples
+                .extend_row_major(start_idx..end_idx, self.channels.len(), &mut flat_rows);
         }
         ScopeSampleDelta {
-            seq: self.sample_seq,
+            seq: returned_seq,
             clear_seq: self.clear_seq,
             ui_revision: self.ui_revision,
             channel_version: self.channel_version,
             row_stride: stride,
             truncated,
             reset,
+            has_more,
             flat_rows,
             meta: include_meta.then(|| build_meta_doc(self)),
         }
@@ -445,10 +456,14 @@ impl rt_shared::shm::SampleSink for ScopeEngine {
         channels: Option<&[rt_shared::contracts::SampleChannelMeta]>,
         row_stride: usize,
         flat_rows: &[f64],
-    ) {
-        if let Ok(mut guard) = self.inner.lock() {
-            let _ = guard.ingest_raw_rows(channel_version, seq, channels, row_stride, flat_rows);
-        }
+    ) -> Result<(), String> {
+        let mut guard = self
+            .inner
+            .lock()
+            .map_err(|_| POISONED_STATE_MSG.to_owned())?;
+        guard
+            .ingest_raw_rows(channel_version, seq, channels, row_stride, flat_rows)
+            .map(|_| ())
     }
 
     fn dispatch_action(&self, action: &str, params: Value) {
@@ -470,7 +485,7 @@ pub fn run_shm_daemon(
         .unwrap_or("rtscope");
     let samples_path =
         shm_path.with_file_name(format!("{stem}-samples-{}.shm", std::process::id()));
-    let engine = ScopeEngine::new_with_shm_path(300_000, window_s, Some(samples_path));
+    let engine = ScopeEngine::new_with_shm_path(1_073_741_824, window_s, Some(samples_path));
     let server = rt_shared::shm::ShmCommandServer::create(&shm_path)?;
     if announce_stdout {
         println!(

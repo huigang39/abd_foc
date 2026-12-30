@@ -338,7 +338,7 @@ FAST_FUNC static void drum_step_split(SoundDrumState *d,
         const float a = d->kick_amp * d->kick_env;
         low_out +=
             a * (0.72f * s + 0.28f * (2.0f * s * c)) + d->kick_amp * 0.25f * d->kick_click * noise;
-        low_di_dt += a * (6.283185307f * d->kick_hz) * (0.72f * c + 0.56f * (2.0f * c * c - 1.0f));
+        low_di_dt += a * (MATH_TAU * d->kick_hz) * (0.72f * c + 0.56f * (2.0f * c * c - 1.0f));
         peak += a;
         d->kick_env *= fmaxf(0.0f, 1.0f - dt * 21.0f);
         d->kick_click *= fmaxf(0.0f, 1.0f - dt * 400.0f);
@@ -371,7 +371,7 @@ FAST_FUNC static void drum_step_split(SoundDrumState *d,
                 const float c = sine_lookup(d->snare_phase + 0x40000000u);
                 a_body = d->snare_amp * 0.45f * d->snare_env;
                 high_out += a_body * s;
-                high_di_dt += a_body * (6.283185307f * d->snare_hz) * c;
+                high_di_dt += a_body * (MATH_TAU * d->snare_hz) * c;
                 d->snare_env *= fmaxf(0.0f, 1.0f - dt * 30.0f);
                 if (d->snare_env <= 1e-4f)
                     d->snare_env = 0.0f;
@@ -407,7 +407,7 @@ FAST_FUNC static void drum_step_split(SoundDrumState *d,
         const float a = d->tom_amp * d->tom_env;
         const float tom_out = a * (0.80f * s + 0.20f * (2.0f * s * c) + d->tom_noise * noise);
         const float tom_di_dt =
-            a * (6.283185307f * d->tom_hz) * (0.80f * c + 0.40f * (2.0f * c * c - 1.0f));
+            a * (MATH_TAU * d->tom_hz) * (0.80f * c + 0.40f * (2.0f * c * c - 1.0f));
         if (d->tom_kind == SOUND_DRUM_TOM_LOW) {
             low_out += tom_out;
             low_di_dt += tom_di_dt;

@@ -37,6 +37,10 @@ pub(super) struct Op {
 }
 
 impl Op {
+    pub(super) fn is_background(&self) -> bool {
+        self.tx.is_none()
+    }
+
     pub(super) fn info(
         tx: Option<Sender<Result<Value, String>>>,
         silent_unsupported: bool,

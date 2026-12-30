@@ -93,7 +93,7 @@ impl VerticalAxis {
         Self { min, span, labels }
     }
 
-    fn width(&self) -> f64 {
+    pub(super) fn width(&self) -> f64 {
         let widest = self
             .labels
             .iter()

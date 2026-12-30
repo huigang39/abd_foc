@@ -189,6 +189,7 @@ fn jog(fast: &Value, value: f64, ms: u64, mut params: Value) -> ActionPlan {
         || fast["targetUnit"] != "rad/s"
         || fast["jogActive"] == true
         || fast["waveforms"]["running"] == true
+        || fast["trajectory"]["running"] == true
         || commands["controlword"].as_f64() != Some(15.)
         || ["target", "velocity_ff", "torque_ff"]
             .iter()
@@ -298,11 +299,11 @@ fn flash(code: &Value, conn: &Value, guard: Value) -> Result<Plan, String> {
     if code["dirty"] != false {
         return Err("请保存并构建当前工程".into());
     }
-    let probe = conn["jlinkProbe"]
+    let probe = conn["debuggerProbe"]
         .as_str()
         .filter(|s| s.parse::<u32>().is_ok_and(|v| v > 0))
-        .ok_or("请先选择 J-Link 调试器")?;
-    let device = conn["jlinkDevice"]
+        .ok_or("请先选择调试器")?;
+    let device = conn["debuggerDevice"]
         .as_str()
         .filter(|s| !s.is_empty())
         .ok_or("未选择目标芯片")?;
@@ -331,7 +332,7 @@ fn flash(code: &Value, conn: &Value, guard: Value) -> Result<Plan, String> {
         .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or("缺少固件摘要")?;
     let detail = format!(
-        "工程 {} · {device} · J-Link S/N {probe}\n{}\nSHA-256 {}...\n将覆盖固件, 写入工程参数并重启目标板. 请确认目标板已失能且现场有人看护.",
+        "工程 {} · {device} · 调试器 S/N {probe}\n{}\nSHA-256 {}...\n将覆盖固件, 写入工程参数并重启目标板. 请确认目标板已失能且现场有人看护.",
         code["projectName"].as_str().unwrap_or(""),
         display_path(&path),
         &digest[..16]

@@ -137,12 +137,21 @@ impl SampleRing {
             .session_envelope(col, false, 1.0, t_start, t_span, width)
     }
 
+    pub fn fill_display_slice(&self, col: usize, start: usize, fallback: f64, out: &mut [f64]) {
+        self.inner
+            .fill_display_slice(col, false, 1.0, start, fallback, out);
+    }
+
     pub fn extend_row_major(&self, range: Range<usize>, channel_count: usize, out: &mut Vec<f64>) {
         self.inner.extend_row_major(range, channel_count, out);
     }
 
     pub fn row_vec(&self, idx: usize, channel_count: usize) -> Vec<f64> {
         self.inner.row_vec(idx, channel_count)
+    }
+
+    pub fn write_csv(&self, channels: &[String], out_path: &std::path::Path) -> Result<(), String> {
+        self.inner.write_csv(channels, out_path)
     }
 
     #[cfg(test)]

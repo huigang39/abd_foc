@@ -28,7 +28,7 @@ fn put(bytes: &mut [u8], index: usize, v: u32) {
 #[test]
 fn sdo_modified_tracks_persisted_value_and_ignores_temporary_tuning() {
     let mut reply = [0u8; 256];
-    reply[96] = b'K';
+    reply[112] = b'K';
     put(&mut reply, 9, 1);
     put(&mut reply, 10, 16);
     put(&mut reply, 8, 0.5f32.to_bits());
@@ -127,7 +127,7 @@ impl Device {
             put(resp, i, n);
         }
         resp[64..68].copy_from_slice(b"axis");
-        resp[96..100].copy_from_slice(b"gain");
+        resp[112..116].copy_from_slice(b"gain");
         resp[160] = b'A';
         put(resp, 44, 77);
         put(resp, 45, word(req, 15));
@@ -215,7 +215,7 @@ fn tuning_checks_previous_value_at_firmware_precision_before_queueing() {
 
 #[test]
 fn tuning_cannot_fall_back_to_unguarded_sdo_io() {
-    let state = Mutex::new(RtlinkDaemonState::initialize(None, None));
+    let state = crate::daemon::StateMutex::new(RtlinkDaemonState::initialize(None, None));
     for key in ["expectedSessionId", "expectedMode", "expectedValue"] {
         let mut params = json!({"key":"sdo.4205","value":3});
         params[key] = json!(9);
@@ -578,7 +578,7 @@ fn info_reads_only_valid_temperature_slots() {
     assert!(read_friction_table(&data).unwrap().is_empty());
     put(&mut data, 9, 0x3154_4604);
     assert!(read_friction_table(&data).is_err());
-    for (i, v) in [64.5_f32, 0.4, 0.1, 0.55, 0.5, 0.2, 640., 1.25]
+    for (i, v) in [74.5_f32, 0.4, 0.1, 0.55, 0.5, 0.2, 640., 1.25]
         .into_iter()
         .enumerate()
     {
@@ -586,26 +586,26 @@ fn info_reads_only_valid_temperature_slots() {
     }
     let models = read_friction_table(&data).unwrap();
     assert_eq!(models.len(), 1);
-    assert_eq!(models[0]["targetC"], 60);
-    assert_eq!(models[0]["meanC"], 64.5);
+    assert_eq!(models[0]["targetC"], 70);
+    assert_eq!(models[0]["meanC"], 74.5);
     assert_eq!(models[0]["lugre"]["sigma0"], 640.);
 }
 
 #[test]
 fn thermal_lugre_reports_are_separate_and_ordered() {
-    for mask in [4u32, 15] {
+    for mask in [4u32, 7] {
         let dev = Device::new();
         let mut client = dev.loaded();
         client.request_friction();
         dev.cycle(&mut client);
-        let count = if mask == 15 { 4 } else { 1 };
+        let count = if mask == 7 { 3 } else { 1 };
         for page in 0..count * 3 {
             dev.respond(1, 12, 0.);
             {
                 let mut data = dev.memory.borrow_mut();
                 assert_eq!(word(&*data, 7), page);
                 let resp = &mut data[80..336];
-                let slot = if count == 4 { page / 3 } else { 2 };
+                let slot = if count == 3 { page / 3 } else { 2 };
                 put(resp, 7, 1234);
                 put(resp, 13, 0.5_f32.to_bits());
                 put(resp, 15, page % 3 * 12);
@@ -616,7 +616,7 @@ fn thermal_lugre_reports_are_separate_and_ordered() {
                 put(
                     resp,
                     49,
-                    0x5400_0000 | mask << 20 | slot << 16 | (3000 + 2000 * slot),
+                    0x5400_0000 | mask << 20 | slot << 16 | (3500 + 2000 * slot),
                 );
                 for i in 0..24 {
                     put(resp, 16 + i, ((page * 24 + i as u32) as f32).to_bits());
@@ -630,13 +630,13 @@ fn thermal_lugre_reports_are_separate_and_ordered() {
         assert_eq!(temps.len(), count as usize);
         for (i, model) in temps.iter().enumerate() {
             assert_eq!(model["samples"].as_array().unwrap().len(), 36);
-            assert_eq!(model["targetC"], if count == 4 { 20 + i * 20 } else { 60 });
+            assert_eq!(model["targetC"], if count == 3 { 30 + i * 20 } else { 70 });
             assert_eq!(
                 model["meanC"].as_f64(),
-                Some(if count == 4 {
-                    30. + i as f64 * 20.
+                Some(if count == 3 {
+                    35. + i as f64 * 20.
                 } else {
-                    70.
+                    75.
                 })
             );
             assert_eq!(model["samples"][0][0].as_f64(), Some((i * 72) as f64));
@@ -743,7 +743,7 @@ fn refresh_never_writes_defaults_and_manual_save_keeps_ram_values() {
 
 #[test]
 fn enabled_drive_rejects_flash_save_reset_and_disabled_only_write_without_clearing_sdo() {
-    let profile = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
+    let profile = crate::project_profiles::yita_dir().join("YITA_100P_C.rtlink.json");
     let mut state = RtlinkDaemonState::initialize(Some(&profile), None);
     state.connected = true;
     state
@@ -760,7 +760,7 @@ fn enabled_drive_rejects_flash_save_reset_and_disabled_only_write_without_cleari
         "writable": true,
         "requiresDisabled": true
     })]);
-    let shared = Mutex::new(state);
+    let shared = crate::daemon::StateMutex::new(state);
     for (method, params) in [
         ("sdo.save", json!({})),
         ("sdo.restore", json!({})),
@@ -807,7 +807,7 @@ fn sdo_read_accepts_up_to_384_entries_and_rejects_overflow() {
             put(resp, i, n);
         }
         resp[64..68].copy_from_slice(b"axis");
-        resp[96..100].copy_from_slice(b"gain");
+        resp[112..116].copy_from_slice(b"gain");
         resp[160] = b'A';
         put(resp, 44, 77);
         put(resp, 45, word(req, 15));

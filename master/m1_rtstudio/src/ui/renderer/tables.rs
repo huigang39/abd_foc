@@ -509,6 +509,8 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
         None,
         None,
         None,
+        Some("variables"),
+        true,
         move || {
             let k0 = cols_cmd
                 .first()
@@ -575,50 +577,53 @@ pub(super) fn render_searchable_table_block(ctx: &StudioCtx, block: &Value) -> A
                 .w_full()
                 .min_h(px(0.0))
                 .overflow_hidden()
-                .child(dynamic(move || {
-                    let q = search_sig.get().trim().to_ascii_lowercase();
-                    with_tracked_data(&c, false, false, |dc| {
-                        let all_rows = dc.rows(&rows_path);
-                        if all_rows.is_empty() {
-                            return empty_state_with_hint(
-                                "variables",
-                                "暂无可监视变量",
-                                "加载工程或连接设备后可在此搜索和监视变量",
-                            );
-                        }
-                        let matched: Vec<&Value> = all_rows
-                            .iter()
-                            .filter(|r| {
-                                q.is_empty()
-                                    || cols.iter().any(|col| {
-                                        col["key"]
-                                            .as_str()
-                                            .and_then(|k| r[k].as_str())
-                                            .is_some_and(|s| s.to_ascii_lowercase().contains(&q))
+                .child(
+                    scroll()
+                        .flex_1()
+                        .w_full()
+                        .min_h(px(0.0))
+                        .child(dynamic(move || {
+                            let q = search_sig.get().trim().to_ascii_lowercase();
+                            with_tracked_data(&c, false, false, |dc| {
+                                let all_rows = dc.rows(&rows_path);
+                                if all_rows.is_empty() {
+                                    return empty_state_with_hint(
+                                        "variables",
+                                        "暂无可监视变量",
+                                        "加载工程或连接设备后可在此搜索和监视变量",
+                                    );
+                                }
+                                let matched: Vec<&Value> = all_rows
+                                    .iter()
+                                    .filter(|r| {
+                                        q.is_empty()
+                                            || cols.iter().any(|col| {
+                                                col["key"]
+                                                    .as_str()
+                                                    .and_then(|k| r[k].as_str())
+                                                    .is_some_and(|s| {
+                                                        s.to_ascii_lowercase().contains(&q)
+                                                    })
+                                            })
                                     })
+                                    .collect();
+                                if matched.is_empty() {
+                                    return empty_state("variables", "没有匹配的变量");
+                                }
+                                build_flat_rows_view(
+                                    &c,
+                                    &cols,
+                                    matched.into_iter(),
+                                    None,
+                                    None,
+                                    None,
+                                    &BTreeSet::new(),
+                                    false,
+                                    false,
+                                )
                             })
-                            .collect();
-                        if matched.is_empty() {
-                            return empty_state("variables", "没有匹配的变量");
-                        }
-                        scroll()
-                            .flex_1()
-                            .w_full()
-                            .min_h(px(0.0))
-                            .child(build_flat_rows_view(
-                                &c,
-                                &cols,
-                                matched.into_iter(),
-                                None,
-                                None,
-                                None,
-                                &BTreeSet::new(),
-                                false,
-                                false,
-                            ))
-                            .into_element()
-                    })
-                })),
+                        })),
+                ),
         )
         .into_element()
 }
@@ -850,6 +855,7 @@ fn render_inline_detail_panel(
         if !is_open.get() {
             return view().into_element();
         }
+        provide_context(PageParamColumns::isolated());
         view()
             .flex()
             .flex_row()

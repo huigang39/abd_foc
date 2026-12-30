@@ -33,12 +33,13 @@ bool algorithm_friction_step(const FrictionConfig *config,
                              bool reference_valid,
                              float dt,
                              float *output);
-bool algorithm_harmonic_correction(const TorqueHarmonicConfig *config,
-                                   float phase,
-                                   float velocity,
-                                   float output_phase,
-                                   float output_velocity,
-                                   float dt,
-                                   float *output);
+bool algorithm_harmonic_reducer_torque_harmonic_correction(
+    const HarmonicReducerTorqueHarmonicConfig *config,
+    float phase,
+    float velocity,
+    float output_phase,
+    float output_velocity,
+    float dt,
+    float *output);
 
 #endif

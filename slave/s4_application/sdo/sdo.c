@@ -455,11 +455,12 @@ void sdo_init(
         harmonic_changed |=
             sdo_config_value(&sdo_scratch_candidate, id) != sdo_config_value(limits, id);
     if (harmonic_changed && !model_snapshot_valid(sdo, 0xE301u, 0xE309u)) {
-        const float gain = sdo_scratch_candidate.torque.harmonic.gain,
-                    limit = sdo_scratch_candidate.torque.harmonic.limit_nm;
-        sdo_scratch_candidate.torque.harmonic = limits->torque.harmonic;
-        sdo_scratch_candidate.torque.harmonic.gain = gain;
-        sdo_scratch_candidate.torque.harmonic.limit_nm = limit;
+        const float gain = sdo_scratch_candidate.torque.harmonic_reducer_torque_harmonic.gain,
+                    limit = sdo_scratch_candidate.torque.harmonic_reducer_torque_harmonic.limit_nm;
+        sdo_scratch_candidate.torque.harmonic_reducer_torque_harmonic =
+            limits->torque.harmonic_reducer_torque_harmonic;
+        sdo_scratch_candidate.torque.harmonic_reducer_torque_harmonic.gain = gain;
+        sdo_scratch_candidate.torque.harmonic_reducer_torque_harmonic.limit_nm = limit;
         for (unsigned i = sdo_lower_bound(sdo, 0xE301u);
              i < sdo->count && sdo->definitions[i].id <= 0xE30du;
              ++i) {

@@ -143,8 +143,13 @@ pub(crate) fn segment_tabs(
             .rounded(px(track_radius))
             .bg(pal::tab_track())
             .when(fill && fit != Fit::Scroll, |s| s.w_full())
-            .indicator_class("inset-y-[3px] shadow-xs transition-all ease-spring-[560,36]")
-            .indicator_style(move |s| s.bg(pal::primary()).rounded(px(thumb_radius)));
+            .indicator_class(crate::ui::theme::TAB_PILL_INDICATOR_CLASS)
+            .indicator_style(move |s| {
+                s.bg(pal::brand_soft())
+                    .border_1()
+                    .border_color(pal::brand_border())
+                    .rounded(px(thumb_radius))
+            });
         for item in &items {
             let cur = current.clone();
             let value = item.value.clone();
@@ -153,9 +158,9 @@ pub(crate) fn segment_tabs(
             let hover = selected.clone();
             let color = move || {
                 if check() {
-                    pal::primary_fg()
+                    pal::brand_ink()
                 } else {
-                    pal::TEXT_MUTED
+                    pal::TEXT_SECONDARY
                 }
             };
             let cb = on_select.clone();
@@ -176,7 +181,7 @@ pub(crate) fn segment_tabs(
                 .when(fill, |s| s.flex_grow(1.0))
                 .when(item.disabled, |s| s.opacity(0.5))
                 .when(!item.disabled, |s| {
-                    s.app_class("transition-transform duration-150 ease-out active:scale-[0.97]")
+                    s.app_class(crate::ui::theme::TAB_ITEM_CLASS)
                         .cursor(Cursor::Pointer)
                         .hover(|h| {
                             h.bg(move || {
@@ -195,13 +200,14 @@ pub(crate) fn segment_tabs(
             {
                 button = button.child(
                     icon_svg(icon, 13.0)
+                        .app_class(crate::ui::theme::TAB_LABEL_CLASS)
                         .text_color(color.clone())
                         .flex_shrink_0(),
                 );
             }
             button = button.child(
                 text(item.label.clone())
-                    .app_class("transition-colors duration-200 ease-out")
+                    .app_class(crate::ui::theme::TAB_LABEL_CLASS)
                     .text_size(px(12.0))
                     .whitespace_nowrap()
                     .font_weight(FontWeight::MEDIUM)
@@ -210,12 +216,15 @@ pub(crate) fn segment_tabs(
             if let Some(dot) = &item.dot {
                 let dot_show = Rc::clone(dot);
                 let dot_color = color;
+                let dot_right = if choice { 5.0 } else { 7.5 };
+                let dot_top = if choice { 4.0 } else { 5.5 };
                 button = button.child(
                     view()
                         .pointer_events(PointerEvents::None)
+                        .app_class("transition-opacity duration-150 ease-out")
                         .absolute()
-                        .top(px(3.0))
-                        .right(px(4.0))
+                        .top(px(dot_top))
+                        .right(px(dot_right))
                         .size(px(5.5))
                         .rounded_full()
                         .bg(dot_color)
@@ -270,7 +279,7 @@ pub fn underline_tabs_bar_reactive(
         .gap(px(2.0))
         .pt(px(2.0))
         .when(fill, |s| s.w_full())
-        .indicator_class("bottom-0 h-[2px] rounded-[1px] transition-all ease-spring-[560,36]")
+        .indicator_class(crate::ui::theme::TAB_UNDERLINE_INDICATOR_CLASS)
         .indicator_style(|s| s.bg(pal::brand_ink()));
 
     for (val, lbl) in options {
@@ -286,7 +295,7 @@ pub fn underline_tabs_bar_reactive(
         strip = strip.child(
             tab()
                 .selected(move || cur_sel() == v_sel)
-                .app_class("transition-all duration-150 ease-out active:scale-[0.97]")
+                .app_class(crate::ui::theme::TAB_ITEM_CLASS)
                 .flex()
                 .flex_row()
                 .items_center()
@@ -310,7 +319,7 @@ pub fn underline_tabs_bar_reactive(
                 .on_press(move || cb(v_press.clone()))
                 .child(
                     text((*lbl).to_owned())
-                        .app_class("transition-colors duration-200 ease-out")
+                        .app_class(crate::ui::theme::TAB_LABEL_CLASS)
                         .text_xs()
                         .whitespace_nowrap()
                         .when(fill, |t| t.min_w(px(0.0)).truncate())
@@ -328,7 +337,8 @@ pub fn underline_tabs_bar_reactive(
 
     view()
         .relative()
-        .w_full()
+        .when(fill, |v| v.w_full())
+        .when(!fill, |v| v.flex_shrink_0())
         .child(
             view()
                 .pointer_events(PointerEvents::None)

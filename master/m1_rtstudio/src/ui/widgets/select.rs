@@ -22,9 +22,11 @@ fn option_caption(label: SharedString, note: &str, weight: FontWeight, muted: bo
         .items_center()
         .flex_1()
         .min_w(px(0.))
+        .overflow_hidden()
         .gap_2()
         .child(
             text(label)
+                .flex_shrink(1.)
                 .min_w(px(0.))
                 .truncate()
                 .text_xs()
@@ -65,6 +67,8 @@ pub fn readonly_dropdown(
         .flex_row()
         .items_center()
         .w_full()
+        .min_w(px(0.))
+        .overflow_hidden()
         .when(max_width.is_finite() && max_width > 0., |s| {
             s.max_w(px(max_width))
         })
@@ -81,7 +85,11 @@ pub fn readonly_dropdown(
             FontWeight::MEDIUM,
             true,
         ))
-        .child(icon_svg("chevron-down", 13.).text_color(pal::TEXT_FAINT))
+        .child(
+            icon_svg("chevron-down", 13.)
+                .flex_shrink_0()
+                .text_color(pal::TEXT_FAINT),
+        )
         .into_element()
 }
 
@@ -277,7 +285,7 @@ fn binary_choice_select_filtered(
                 .bg(if readonly {
                     pal::MUTED_BG
                 } else {
-                    pal::field_bg()
+                    pal::card_subtle()
                 })
                 .border_1()
                 .border_color(if readonly {
@@ -286,8 +294,13 @@ fn binary_choice_select_filtered(
                     pal::FIELD_BORDER
                 })
                 .when(readonly, |s| s.opacity(0.65))
-                .indicator_class("inset-y-[2px] shadow-xs transition-all ease-spring-[560,36]")
-                .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
+                .indicator_class(crate::ui::theme::TAB_CHOICE_INDICATOR_CLASS)
+                .indicator_style(move |s| {
+                    s.bg(pal::brand_soft())
+                        .border_1()
+                        .border_color(pal::brand_border())
+                        .rounded(px(6.0))
+                });
 
             for (idx, opt) in opts_strip.iter().enumerate() {
                 let label = opt["label"].as_str().unwrap_or("-").to_owned();
@@ -314,9 +327,9 @@ fn binary_choice_select_filtered(
                 let hover = selected;
                 let color = move || {
                     if check() {
-                        pal::primary_fg()
+                        pal::brand_ink()
                     } else {
-                        pal::TEXT_MUTED
+                        pal::TEXT_SECONDARY
                     }
                 };
                 let cb = Rc::clone(&on_sel_strip);
@@ -349,20 +362,18 @@ fn binary_choice_select_filtered(
                         )
                     })
                     .when(!item_disabled, |s| {
-                        s.app_class(
-                            "transition-transform duration-150 ease-out active:scale-[0.97]",
-                        )
-                        .cursor(Cursor::Pointer)
-                        .hover(|h| {
-                            h.bg(move || {
-                                if hover() {
-                                    pal::HOVER_CLEAR
-                                } else {
-                                    pal::HOVER_WHISPER
-                                }
+                        s.app_class(crate::ui::theme::TAB_ITEM_CLASS)
+                            .cursor(Cursor::Pointer)
+                            .hover(|h| {
+                                h.bg(move || {
+                                    if hover() {
+                                        pal::HOVER_CLEAR
+                                    } else {
+                                        pal::HOVER_WHISPER
+                                    }
+                                })
                             })
-                        })
-                        .active(|a| a.opacity(0.84))
+                            .active(|a| a.opacity(0.84))
                     })
                     .on_press(move || {
                         if !item_disabled && chosen_sig.get_untracked() != Some(idx) {
@@ -372,7 +383,7 @@ fn binary_choice_select_filtered(
                     })
                     .child(
                         text(label)
-                            .app_class("transition-colors duration-200 ease-out")
+                            .app_class(crate::ui::theme::TAB_LABEL_CLASS)
                             .text_size(px(12.0))
                             .whitespace_nowrap()
                             .font_weight(FontWeight::MEDIUM)
@@ -473,7 +484,7 @@ fn binary_choice_select_reactive_filtered(
                     if ro_bg() {
                         pal::MUTED_BG
                     } else {
-                        pal::field_bg()
+                        pal::card_subtle()
                     }
                 })
                 .border_1()
@@ -485,8 +496,13 @@ fn binary_choice_select_reactive_filtered(
                     }
                 })
                 .opacity(move || if ro_op() { 0.65_f32 } else { 1.0_f32 })
-                .indicator_class("inset-y-[2px] shadow-xs transition-all ease-spring-[560,36]")
-                .indicator_style(move |s| s.bg(pal::primary()).rounded(px(6.0)));
+                .indicator_class(crate::ui::theme::TAB_CHOICE_INDICATOR_CLASS)
+                .indicator_style(move |s| {
+                    s.bg(pal::brand_soft())
+                        .border_1()
+                        .border_color(pal::brand_border())
+                        .rounded(px(6.0))
+                });
 
             for (idx, opt) in opts_strip.iter().enumerate() {
                 let label = opt["label"].as_str().unwrap_or("-").to_owned();
@@ -518,16 +534,16 @@ fn binary_choice_select_reactive_filtered(
                 let hover = selected;
                 let color = move || {
                     if check() {
-                        pal::primary_fg()
+                        pal::brand_ink()
                     } else {
-                        pal::TEXT_MUTED
+                        pal::TEXT_SECONDARY
                     }
                 };
                 let cb = on_sel_strip.clone();
                 let button = tab()
                     .selected(selected)
                     .disabled(move || opt_disabled || ro_dis())
-                    .app_class("transition-transform duration-150 ease-out active:scale-[0.97]")
+                    .app_class(crate::ui::theme::TAB_ITEM_CLASS)
                     .flex()
                     .flex_row()
                     .items_center()
@@ -583,7 +599,7 @@ fn binary_choice_select_reactive_filtered(
                     })
                     .child(
                         text(label)
-                            .app_class("transition-colors duration-200 ease-out")
+                            .app_class(crate::ui::theme::TAB_LABEL_CLASS)
                             .text_size(px(12.0))
                             .whitespace_nowrap()
                             .font_weight(FontWeight::MEDIUM)
@@ -752,16 +768,22 @@ fn dropdown_with_options(
     let meta_for_item = Rc::clone(&meta_rc);
     let meta_for_chg = Rc::clone(&meta_rc);
     let on_sel = Rc::new(on_select);
+    let pending_commit: Rc<std::cell::RefCell<Option<SharedString>>> =
+        Rc::new(std::cell::RefCell::new(None));
+    let pending_for_open = Rc::clone(&pending_commit);
+    let pending_for_choose = Rc::clone(&pending_commit);
 
     let has_max_w = max_width > 0.0 && max_width.is_finite();
 
     let trigger = view()
-        .app_class("shadow-2xs transition duration-150 ease-out active:scale-[0.99]")
+        .app_class("group shadow-2xs active:scale-[0.99] transition-colors duration-100 ease-out")
         .flex()
         .flex_row()
         .items_center()
         .justify_between()
         .w_full()
+        .min_w(px(0.0))
+        .overflow_hidden()
         .when(has_max_w, |s| s.max_w(px(max_width)))
         .h(px(30.0))
         .px_2p5()
@@ -777,7 +799,7 @@ fn dropdown_with_options(
                 pal::FIELD_BORDER
             }
         })
-        .hover(|h| h.border_color(pal::BORDER_STRONG))
+        .hover(|h| h.border_color(pal::brand_border()).bg(pal::CARD_HOVER_BG))
         .child(dynamic(move || {
             if let Some(ck) = chosen_sig.get()
                 && let Some((_, _, label, note)) = meta_for_trig
@@ -800,15 +822,24 @@ fn dropdown_with_options(
         }))
         .child(
             view()
+                .flex_shrink_0()
                 .app_class("transition-transform ease-spring-[520,34]")
                 .rotate(move || if is_open.get() { deg(180.0) } else { deg(0.0) })
                 .child(icon_svg("chevron-down", 13.0).text_color(pal::TEXT_MUTED)),
         );
 
     let choose = move |key: SharedString| {
+        if chosen_sig.get_untracked().as_ref() == Some(&key) {
+            return;
+        }
+        if !optimistic && pending_for_choose.borrow().as_ref() == Some(&key) {
+            return;
+        }
         if let Some((_, value, _, _)) = meta_for_chg.iter().find(|(k, _, _, _)| k == key.as_str()) {
             if optimistic {
                 chosen_sig.set(Some(key));
+            } else {
+                *pending_for_choose.borrow_mut() = Some(key);
             }
             on_sel(value.clone());
         }
@@ -961,6 +992,9 @@ fn dropdown_with_options(
         .trigger(trigger)
         .on_open_change(move |ev: &SelectEvent| {
             if let SelectEvent::OpenChange(next, _) = ev {
+                if *next {
+                    *pending_for_open.borrow_mut() = None;
+                }
                 is_open.set(*next);
             }
         })
@@ -1646,6 +1680,59 @@ mod tests {
         assert!(
             has_text(&accepted_items, "PP") && has_text(&accepted_items, "轮廓位置"),
             "confirmed switch must update trigger to PP"
+        );
+    }
+
+    #[test]
+    fn long_device_label_with_note_truncates_inside_trigger_without_overflowing() {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct OnlineDeviceProps {}
+
+        #[component]
+        fn OnlineDeviceTrigger(_props: OnlineDeviceProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let opts = [json!({
+                "value": "192.168.137.75",
+                "label": "192.168.137.75 · FSA v3 · FSA (MCU 3.106.227.224)",
+                "note": "MCU 3.106.227.224"
+            })];
+            view()
+                .flex()
+                .flex_row()
+                .w(px(340.0))
+                .gap_2()
+                .child(view().flex_1().min_w(px(0.0)).child(dropdown_select(
+                    &json!("192.168.137.75"),
+                    &opts,
+                    "-",
+                    0.0,
+                    |_| {},
+                )))
+                .child(view().w(px(72.0)).flex_shrink_0().child(text("扫描")))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(340.0), px(80.0)));
+        core.mount_root(&Root::new::<OnlineDeviceTrigger>(
+            OnlineDeviceProps::default,
+        ));
+        let mount = core.commit().unwrap();
+        let mut scan_left = None;
+        let mut label_right = None;
+        for item in &mount.items {
+            let MountItem::Text { id, text, .. } = item else {
+                continue;
+            };
+            let b = core.measure(*id).unwrap();
+            if text.text.as_str() == "扫描" {
+                scan_left = Some(b.page.x.0);
+            } else if text.text.as_str().starts_with("192.168.137.75") {
+                label_right = Some(b.page.x.0 + b.frame.size.width.0);
+            }
+        }
+        let scan_left = scan_left.expect("scan button text");
+        let label_right = label_right.expect("device label text");
+        assert!(
+            label_right <= scan_left - 24.0,
+            "device label overflowed trigger box: label_right={label_right}, scan_left={scan_left}"
         );
     }
 }

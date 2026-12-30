@@ -21,7 +21,7 @@ from t2_slave.matrix import EXE_SUFFIX, RtcodeShmWorker, discover_projects, run_
 DEFAULT_PROJECTS = (
     "NEO_80E_GaN_FLYROUN_5010",
     "NEO_75H_LD",
-    "YITA_100P",
+    "YITA_100P_C",
 )
 OPTIMIZATION_RUN_ORDER = ("O2", "O0", "Og", "O1", "O3", "Os", "Oz")
 

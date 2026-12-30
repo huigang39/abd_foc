@@ -196,6 +196,8 @@ pub struct PdoProfile {
     pub default_hz: Option<f64>,
     #[serde(default)]
     pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub torque_calibration: Vec<[f32; 2]>,
     #[serde(default)]
     pub txpdo: Vec<ObjectEntry>,
     #[serde(default)]
@@ -265,7 +267,7 @@ pub struct DeviceProfile {
 }
 
 pub fn parse_hex_or_u32(raw: &str, label: &str) -> Result<u32, String> {
-    let cleaned = raw.trim().replace('_', "");
+    let cleaned = rt_shared::strip_number_separators(raw);
     if let Some(hex) = cleaned
         .strip_prefix("0x")
         .or_else(|| cleaned.strip_prefix("0X"))
@@ -406,9 +408,9 @@ impl DeviceProfile {
             .map(|s| s.trim().to_ascii_lowercase())
             .as_deref()
         {
-            Some("ethercat") => Some(TransportKind::Ethercat),
-            Some("jlink" | "j-link") => Some(TransportKind::Jlink),
-            Some("canfd" | "can-fd") => Some(TransportKind::CanFd),
+            Some("ethernet") => Some(TransportKind::Ethernet),
+            Some("debugger") => Some(TransportKind::Debugger),
+            Some("can") => Some(TransportKind::Can),
             Some("serial" | "rs485" | "uart") => Some(TransportKind::Serial),
             _ => None,
         }

@@ -94,6 +94,8 @@ impl StudioCtx {
                     if panel == "op::connection"
                         && crate::ui::workbench::panels::workspace_of(&doc, panel).is_none()
                     {
+                        self.connection_prompt.set(None);
+                        self.show_remote_collab.set(false);
                         self.show_connection_settings.set(true);
                         self.guide.hit(&format!("open:{panel}"));
                         return;
@@ -172,11 +174,30 @@ impl StudioCtx {
                 }
             }
             "open_connection_settings" => {
+                self.connection_prompt.set(None);
+                self.show_remote_collab.set(false);
                 self.show_connection_settings.set(true);
             }
             "toggle_connection_settings" => {
-                self.show_connection_settings
-                    .set(!self.show_connection_settings.get_untracked());
+                let next = !self.show_connection_settings.get_untracked();
+                if next {
+                    self.connection_prompt.set(None);
+                    self.show_remote_collab.set(false);
+                }
+                self.show_connection_settings.set(next);
+            }
+            "open_remote_collab" => {
+                self.connection_prompt.set(None);
+                self.show_connection_settings.set(false);
+                self.show_remote_collab.set(true);
+            }
+            "toggle_remote_collab" => {
+                let next = !self.show_remote_collab.get_untracked();
+                if next {
+                    self.connection_prompt.set(None);
+                    self.show_connection_settings.set(false);
+                }
+                self.show_remote_collab.set(next);
             }
             "batch" => {
                 if let Some(steps) = spec["steps"].as_array() {

@@ -8,11 +8,13 @@ mod probe;
 pub(crate) use probe::library;
 pub mod symbols;
 pub mod tuning;
+pub mod usb_probes;
 pub mod watch;
 
-pub use ffi::list_probes;
+pub use ffi::{list_debugger_probes, list_probes};
 pub use installation::{jlink_executable, jlink_library, jlink_version};
 use serde::{Deserialize, Serialize};
+pub use usb_probes::DebuggerProbeInfo;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,8 +61,8 @@ pub struct LiveAttach {
 
 pub fn capability() -> crate::transport::AdapterCapability {
     crate::transport::AdapterCapability {
-        kind: crate::transport::TransportKind::Jlink,
-        name: "J-Link",
+        kind: crate::transport::TransportKind::Debugger,
+        name: "debugger",
         available: ffi::library_available(),
         reason: crate::transport::tr(
             "SEGGER J-Link runtime library not found; install SEGGER J-Link software first",

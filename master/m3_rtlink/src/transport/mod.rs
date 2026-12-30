@@ -1,11 +1,14 @@
 pub mod canfd;
 pub mod duration;
 pub mod ethercat;
+pub mod ethernet;
+pub mod host_tuning;
 pub mod jlink;
 pub mod memory;
 pub mod profile;
 pub mod serial;
 pub mod session;
+pub mod ts1000;
 
 pub use jlink::{DebugInterface, LiveAttach, flash};
 pub use memory::{MemoryVariable, ScalarType, VariableReading};
@@ -16,18 +19,18 @@ pub use terminal::{Lang, is_zh, lang, parse_lang, set_lang, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TransportKind {
-    Jlink,
-    Ethercat,
-    CanFd,
+    Debugger,
+    Ethernet,
+    Can,
     Serial,
 }
 
 impl TransportKind {
     pub fn capability(self) -> AdapterCapability {
         match self {
-            Self::Jlink => jlink::capability(),
-            Self::Ethercat => ethercat::capability(),
-            Self::CanFd => canfd::capability(),
+            Self::Debugger => jlink::capability(),
+            Self::Ethernet => ethercat::capability(),
+            Self::Can => canfd::capability(),
             Self::Serial => serial::capability(),
         }
     }
@@ -42,9 +45,9 @@ pub struct AdapterCapability {
 
 pub fn capabilities() -> [AdapterCapability; 4] {
     [
-        TransportKind::Jlink,
-        TransportKind::Ethercat,
-        TransportKind::CanFd,
+        TransportKind::Debugger,
+        TransportKind::Ethernet,
+        TransportKind::Can,
         TransportKind::Serial,
     ]
     .map(TransportKind::capability)

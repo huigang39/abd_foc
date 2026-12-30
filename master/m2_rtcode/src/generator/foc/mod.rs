@@ -1575,11 +1575,15 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 (
                     "algo-filter",
                     "load_torque_low_pass"
-                        | "load_torque_motor_velocity_notch"
+                        | "harmonic_reducer_load_torque_motor_velocity_notch"
                         | "temperature_low_pass"
                 ) | (
                     "algo-compensator",
-                    "cogging" | "friction" | "torque_harmonic" | "vibration_damping"
+                    "cogging"
+                        | "friction"
+                        | "harmonic_reducer_torque_harmonic"
+                        | "vibration_damping"
+                        | "torque_thermal_gradient"
                 )
             ) {
                 continue;
@@ -1851,10 +1855,10 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "friction_soak_us"
                     | "friction_soak_min_us"
                     | "friction_stable_us"
-                    | "ripple_ready_us"
-                    | "ripple_data_us"
-                    | "ripple_step_us"
-                    | "ripple_bin_samples"
+                    | "harmonic_reducer_torque_ripple_ready_us"
+                    | "harmonic_reducer_torque_ripple_data_us"
+                    | "harmonic_reducer_torque_ripple_step_us"
+                    | "harmonic_reducer_torque_ripple_bin_samples"
                     | "zero_step_us"
                     | "zero_frame_us"
             ) {
@@ -1866,8 +1870,8 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "phase_energy_floor"
                     | "phase_coverage"
                     | "friction_start_rad"
-                    | "ripple_step_turns"
-                    | "ripple_amplitude"
+                    | "harmonic_reducer_torque_ripple_step_turns"
+                    | "harmonic_reducer_torque_ripple_amplitude"
             ) {
                 Ok(format!("{value:?}"))
             } else {
@@ -2159,8 +2163,8 @@ pub(crate) fn write_project_with_inspection(
             "sensorless-calibration" => components.sensorless_calibration,
             "nonlinear-calibration" => values["config"]["encoder_calibration_enabled"] == true,
             "friction-calibration" => values["config"]["friction_identification_enabled"] == true,
-            "torque-ripple-calibration" => {
-                values["config"]["torque_ripple_identification_enabled"] == true
+            "harmonic-reducer-torque-ripple-calibration" => {
+                values["config"]["harmonic_reducer_torque_ripple_identification_enabled"] == true
             }
             "velocity" => velocity,
             "ethercat" => {

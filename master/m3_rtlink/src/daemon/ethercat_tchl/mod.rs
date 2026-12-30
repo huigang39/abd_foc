@@ -112,6 +112,9 @@ pub(super) struct TchlDeviceInfo {
     pub(super) torque_sensor_enabled: bool,
     pub(super) mit_torque_closed_loop: bool,
     pub(super) mit_supported: bool,
+    pub(super) has_mit_tx_4007: bool,
+    pub(super) has_mit_tx_4008: bool,
+    pub(super) dc_sync_configured: bool,
     pub(super) motor_rated_current_a: f64,
     pub(super) motor_rated_torque_nm: f64,
     pub(super) output_rated_torque_nm: f64,
@@ -139,6 +142,9 @@ impl Default for TchlDeviceInfo {
             torque_sensor_enabled: false,
             mit_torque_closed_loop: false,
             mit_supported: true,
+            has_mit_tx_4007: false,
+            has_mit_tx_4008: false,
+            dc_sync_configured: false,
             motor_rated_current_a: 5.40,
             motor_rated_torque_nm: 0.60,
             output_rated_torque_nm: 60.6,
@@ -211,7 +217,7 @@ impl TchlDeviceInfo {
         (f64::from(permille) / 1000.0) * self.output_rated_torque_nm
     }
 
-    pub(super) fn permille_to_iq_a(&self, permille: i16) -> f64 {
+    pub(super) fn permille_to_phase_current_rms_a(&self, permille: i16) -> f64 {
         (f64::from(permille) / 1000.0) * self.motor_rated_current_a
     }
 
@@ -276,8 +282,17 @@ impl TchlDeviceInfo {
         let full_closed_loop = read_sdo_u16(master, slave, 0x3D00, 0).is_some_and(|v| v != 0);
         let torque_sensor_enabled = read_sdo_u16(master, slave, 0x3C00, 0).is_some_and(|v| v != 0);
         let mit_torque_closed_loop = read_sdo_u16(master, slave, 0x3C01, 0).is_some_and(|v| v != 0);
-        let mit_supported =
-            master.sdo_read(slave, 0x4003, 0).is_ok() || master.sdo_read(slave, 0x4000, 0).is_ok();
+        let mit_supported = (0x4000u16..=0x4004)
+            .all(|idx| master.sdo_read(slave, idx, 0).is_ok_and(|b| b.len() >= 4));
+        let has_mit_tx_4007 = mit_supported
+            && master
+                .sdo_read(slave, 0x4007, 0)
+                .is_ok_and(|b| b.len() >= 4);
+        let has_mit_tx_4008 = mit_supported
+            && master
+                .sdo_read(slave, 0x4008, 0)
+                .is_ok_and(|b| b.len() >= 4);
+        let dc_sync_configured = read_sdo_u16(master, slave, 0x3709, 0).is_some_and(|v| v != 0);
 
         let raw_6075 = read_sdo_u32(master, slave, 0x6075, 0).unwrap_or(0);
         let rated_current_a = if raw_6075 >= 100 {
@@ -350,6 +365,9 @@ impl TchlDeviceInfo {
             torque_sensor_enabled,
             mit_torque_closed_loop,
             mit_supported,
+            has_mit_tx_4007,
+            has_mit_tx_4008,
+            dc_sync_configured,
             motor_rated_current_a: rated_current_a,
             motor_rated_torque_nm,
             output_rated_torque_nm: 0.0,
@@ -495,7 +513,7 @@ pub(super) struct TchlTxDecoded {
     pub(super) motor_velocity_rpm: Option<f64>,
     pub(super) em_torque_nm: Option<f64>,
     pub(super) load_torque_nm: Option<f64>,
-    pub(super) iq_a: Option<f64>,
+    pub(super) phase_current_rms_a: Option<f64>,
     pub(super) bus_voltage_v: Option<f64>,
     pub(super) inverter_temp_c: Option<f64>,
     pub(super) motor_temp_c: Option<f64>,
@@ -541,11 +559,25 @@ impl TchlPdoLayout {
         info: &TchlDeviceInfo,
         mit_mode: bool,
     ) -> Result<Self, String> {
+        let use_mit_tx_float = mit_mode && (info.has_mit_tx_4007 || info.has_mit_tx_4008);
+        Self::configure_and_readback_with_opts(master, slave, info, mit_mode, use_mit_tx_float)
+    }
+
+    pub(super) fn configure_and_readback_with_opts(
+        master: &mut ethercat::Master,
+        slave: u16,
+        info: &TchlDeviceInfo,
+        mit_mode: bool,
+        use_mit_tx_float: bool,
+    ) -> Result<Self, String> {
         let rx_ok = configure_rx_pdo(master, slave, info, mit_mode);
         if mit_mode && let Err(err) = rx_ok {
             return Err(format!("配置 TCHL MIT RxPDO 映射失败: {err}"));
         }
-        let _ = configure_tx_pdo(master, slave, info, mit_mode);
+        let tx_ok = configure_tx_pdo(master, slave, info, mit_mode && use_mit_tx_float);
+        if tx_ok.is_err() && mit_mode && use_mit_tx_float {
+            let _ = configure_tx_pdo(master, slave, info, false);
+        }
         let rx_raw = readback_pdo_entries(master, slave, RX_PDO_ASSIGN_INDEX)?;
         let tx_raw = readback_pdo_entries(master, slave, TX_PDO_ASSIGN_INDEX)?;
         let layout = Self::from_entries(&rx_raw, &tx_raw);
@@ -729,7 +761,8 @@ impl TchlPdoLayout {
         out.motor_velocity_rpm = out.output_velocity_rad_s.map(|w| w * ratio * (60.0 / TAU));
         out.em_torque_nm = raw_trq_6077.map(|p| info.permille_to_output_torque_nm(p));
         out.load_torque_nm = load_3c1a.or(load_303a);
-        out.iq_a = cur_300c.or_else(|| raw_trq_6077.map(|p| info.permille_to_iq_a(p)));
+        out.phase_current_rms_a =
+            cur_300c.or_else(|| raw_trq_6077.map(|p| info.permille_to_phase_current_rms_a(p)));
         out.bus_voltage_v = vbus_6079.or(vbus_300b);
         out.motor_temp_c = mot_temp_3009.or(mot_temp_3008);
         Some(out)
@@ -766,6 +799,15 @@ fn sdo_write_count(
     master
         .sdo_write(slave, index, 0, &[count])
         .or_else(|_| master.sdo_write(slave, index, 0, &u16::from(count).to_le_bytes()))
+}
+
+fn sdo_object_exists(master: &mut ethercat::Master, slave: u16, pdo_entry: u32) -> bool {
+    let idx = (pdo_entry >> 16) as u16;
+    let sub = ((pdo_entry >> 8) & 0xFF) as u8;
+    let min_bytes = ((pdo_entry & 0xFF) as usize).div_ceil(8);
+    master
+        .sdo_read(slave, idx, sub)
+        .is_ok_and(|bytes| bytes.len() >= min_bytes.max(1))
 }
 
 fn configure_rx_pdo(
@@ -812,9 +854,10 @@ fn configure_rx_pdo(
             if usize::from(mapped) >= MAX_PDO_ENTRIES {
                 break;
             }
-            if master
-                .sdo_write(slave, pdo_idx, mapped + 1, &entry.to_le_bytes())
-                .is_ok()
+            if sdo_object_exists(master, slave, entry)
+                && master
+                    .sdo_write(slave, pdo_idx, mapped + 1, &entry.to_le_bytes())
+                    .is_ok()
             {
                 mapped += 1;
             }
@@ -829,7 +872,7 @@ fn configure_tx_pdo(
     master: &mut ethercat::Master,
     slave: u16,
     info: &TchlDeviceInfo,
-    mit_mode: bool,
+    use_mit_tx_float: bool,
 ) -> Result<(), String> {
     let pdo_idx = TX_PDO_DEFAULT_INDEX;
     sdo_write_count(master, slave, TX_PDO_ASSIGN_INDEX, 0)?;
@@ -840,9 +883,10 @@ fn configure_tx_pdo(
             return false;
         }
         for &entry in candidates {
-            if master
-                .sdo_write(slave, pdo_idx, *mapped + 1, &entry.to_le_bytes())
-                .is_ok()
+            if sdo_object_exists(master, slave, entry)
+                && master
+                    .sdo_write(slave, pdo_idx, *mapped + 1, &entry.to_le_bytes())
+                    .is_ok()
             {
                 *mapped += 1;
                 return true;
@@ -854,11 +898,14 @@ fn configure_tx_pdo(
         master.sdo_write(slave, pdo_idx, mapped + 1, &entry.to_le_bytes())?;
         mapped += 1;
     }
-    if mit_mode {
+    if use_mit_tx_float && info.has_mit_tx_4007 {
         try_group(master, &mut mapped, &[0x4007_0020, 0x6064_0020]);
-        try_group(master, &mut mapped, &[0x4008_0020, 0x606C_0020]);
     } else {
         try_group(master, &mut mapped, &[0x6064_0020]);
+    }
+    if use_mit_tx_float && info.has_mit_tx_4008 {
+        try_group(master, &mut mapped, &[0x4008_0020, 0x606C_0020]);
+    } else {
         try_group(master, &mut mapped, &[0x606C_0020]);
     }
     try_group(master, &mut mapped, &[0x6077_0010]);
@@ -996,40 +1043,49 @@ pub(super) fn dc_period_for_hz(sample_hz: f64) -> u32 {
 
 pub(super) const SM_WATCHDOG_TIMEOUT_MS: u32 = 500;
 
-pub(super) fn start_with_dc_fallback(
+fn try_start_tchl_op(
     master: &mut ethercat::Master,
     slave: u16,
     init_wire: &[u8],
     sample_hz: f64,
+    use_dc: bool,
 ) -> Result<(bool, u32), String> {
     if let Some(delay) = read_sdo_u16(master, slave, 0x3708, 0)
         && delay < 10
     {
         let _ = master.sdo_write(slave, 0x3708, 0, &10u16.to_le_bytes());
     }
-    let _ = master.set_watchdog(slave, SM_WATCHDOG_TIMEOUT_MS);
-    master.write_outputs(slave, init_wire)?;
-    if master.safe_op().is_ok() && master.start().is_ok() {
-        let _ = master.exchange_cycle(2_000);
-        let _ = master.exchange_cycle(2_000);
-        return Ok((false, 0));
-    }
-    let _ = master.stop();
-    if let Some(delay) = read_sdo_u16(master, slave, 0x3708, 0)
-        && delay < 10
-    {
-        let _ = master.sdo_write(slave, 0x3708, 0, &10u16.to_le_bytes());
-    }
     let period_us = dc_period_for_hz(sample_hz);
-    master.map()?;
     let _ = master.set_watchdog(slave, SM_WATCHDOG_TIMEOUT_MS);
-    master.dc(slave, period_us, true)?;
+    if use_dc {
+        master.dc(slave, period_us, true)?;
+    }
     master.write_outputs(slave, init_wire)?;
     master.safe_op()?;
     master.start()?;
-    let _ = master.exchange_cycle(period_us);
-    let _ = master.exchange_cycle(period_us);
-    Ok((true, period_us))
+    let cycle = if use_dc { period_us } else { 2_000 };
+    let _ = master.exchange_cycle(cycle);
+    let _ = master.exchange_cycle(cycle);
+    Ok((use_dc, if use_dc { period_us } else { 0 }))
+}
+
+pub(super) fn start_with_dc_preference(
+    master: &mut ethercat::Master,
+    slave: u16,
+    init_wire: &[u8],
+    sample_hz: f64,
+    prefer_dc: bool,
+) -> Result<(bool, u32), String> {
+    let first_err = match try_start_tchl_op(master, slave, init_wire, sample_hz, prefer_dc) {
+        Ok(res) => return Ok(res),
+        Err(err) => err,
+    };
+    master.enter_preop()?;
+    master.map()?;
+    match try_start_tchl_op(master, slave, init_wire, sample_hz, !prefer_dc) {
+        Ok(res) => Ok(res),
+        Err(second_err) => Err(if prefer_dc { first_err } else { second_err }),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1087,6 +1143,7 @@ pub(super) struct TchlRuntimeState {
     pub(super) host_command_entries: Vec<Value>,
     pub(super) tuning_groups: Vec<Value>,
     pub(super) diagnostic_profile: Value,
+    pub(super) scope_profile: Value,
     pub(super) workflows: Vec<Value>,
     pub(super) last_disabled_at: Option<Instant>,
     pub(super) was_enabled: bool,
@@ -1125,6 +1182,7 @@ impl TchlRuntimeState {
             host_command_entries: Vec::new(),
             tuning_groups: Vec::new(),
             diagnostic_profile: Value::Null,
+            scope_profile: Value::Null,
             workflows: Vec::new(),
             last_disabled_at: None,
             was_enabled: false,
@@ -1149,6 +1207,8 @@ impl TchlRuntimeState {
         self.host_command_entries = catalog::build_host_command_entries(&mode_labels);
         self.tuning_groups = catalog::build_tuning_groups(&self.info);
         self.diagnostic_profile = diagnostics::build_profile(&self.info);
+        self.scope_profile =
+            catalog::build_scope_profile(&self.info, &self.layout, self.mit_mapped);
         self.workflows = catalog::build_workflows(&self.info);
         self.mode_options = mode_options;
         self.mode_labels = mode_labels;

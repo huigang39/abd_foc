@@ -2,6 +2,40 @@
   "id": "ytd-hpm5e3y",
   "name": "YITA",
   "projectDefaults": { "dutyMin": 0.05 },
+  "actuatorBindings": {
+    "driverParameters": {},
+    "defaultGateDriver": "discrete",
+    "defaultTorqueSensor": "NONE",
+    "gateDrivers": {
+      "discrete": {
+        "parameters": {
+          "gateDriverCapability": "present",
+          "gateDriverModel": "discrete",
+          "gateDriverEnablePin": "PF06",
+          "gateDriverEnableLevel": "low",
+          "gateDriverInterface": "unselected",
+          "gateDriverResource": "",
+          "gateDriverSourceHighMa": "unselected",
+          "gateDriverSinkHighMa": "unselected",
+          "gateDriverSourceLowMa": "unselected",
+          "gateDriverSinkLowMa": "unselected"
+        },
+        "resources": []
+      }
+    },
+    "torqueSensors": {
+      "NONE": {
+        "parameters": {
+          "torqueCapability": "absent",
+          "torqueSensorModel": "",
+          "torqueSensorInterface": "unselected",
+          "torqueSensorResource": "",
+          "torqueSensorBitrate": null
+        },
+        "resources": []
+      }
+    }
+  },
   "driver": {
     "id": "ytd-hpm5e3y",
     "name": "YITA",

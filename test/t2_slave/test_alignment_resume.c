@@ -16,7 +16,7 @@ void friction_calibration_step(DriveState *drive, uint32_t dt) {
     assert(false);
 }
 
-void torque_ripple_calibration_step(DriveState *drive, uint32_t dt) {
+void harmonic_reducer_torque_ripple_calibration_step(DriveState *drive, uint32_t dt) {
     (void)drive;
     (void)dt;
     assert(false);

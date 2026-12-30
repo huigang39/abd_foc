@@ -283,10 +283,13 @@ impl RtscopeDaemonState {
                                 continue;
                             };
                             let meta = &metadata[col];
-                            let Some((mean, pts)) = fft.spectrum(|i| self.samples.value_at(i, col))
-                            else {
+                            let stats = self.samples.column_stats(col, win_start_idx..win_end_idx);
+                            let Some(mean) = stats.mean() else {
                                 continue;
                             };
+                            let pts = fft.spectrum_precomputed(mean, |offset, dst| {
+                                self.samples.fill_display_slice(col, offset, mean, dst);
+                            });
                             series_json.push(json!({
                                 "id":format!("fft.{ch_name}"),
                                 "label":format!("{} 频谱",meta.label),

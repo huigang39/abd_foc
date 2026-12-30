@@ -10,6 +10,8 @@ impl RtlinkDaemonState {
             self.rxpdo_values.insert(key.into(), json!(0.0));
         }
         self.waveform_running = false;
+        self.manual_ramp.stop();
+        self.trajectory.running = false;
         self.excitation_shape = "none".into();
         self.midi.stop();
         self.midi.live_all_off();
@@ -53,6 +55,7 @@ impl RtlinkDaemonState {
         let pos_mode = self.active_motion_catalog().position_target(mode);
         let mut writes = serde_json::Map::new();
         if pos_mode {
+            self.refresh_external_position_if_stale();
             let target = match self.neutral_target(mode) {
                 Ok(t) => t,
                 Err(_)
@@ -71,6 +74,8 @@ impl RtlinkDaemonState {
         writes.insert("rxpdo.velocity_ff".into(), json!(0.0));
         writes.insert("rxpdo.torque_ff".into(), json!(0.0));
         self.waveform_running = false;
+        self.manual_ramp.stop();
+        self.trajectory.running = false;
         self.excitation_shape = "none".into();
         writes.insert("rxpdo.controlword".into(), json!(15));
         self.apply_declarative_writes(&writes);
@@ -147,6 +152,7 @@ impl RtlinkDaemonState {
         self.connected = false;
         self.active_mcu_uid = None;
         self.active_device_label = None;
+        self.active_device_model_override = None;
         self.band.stop();
         self.audio.on_disconnect();
         self.stop_acoustic_cal(false);
@@ -188,6 +194,9 @@ impl RtlinkDaemonState {
         self.ethercat_claim_cycles = 0;
         self.ethercat_claim_warned = false;
         self.ethercat_fsaneo_cal_flags = None;
+        self.ethercat_fsaneo_tuning = false;
+        self.ethercat_fsaneo_torque_bank = false;
+        self.ethercat_fsaneo_tuning_refresh = false;
         self.ethercat_pdo_unsupported = false;
         self.ethercat_last_cmd = [0u8; ethercat_pdo::ETHERCAT_RX_BYTES];
         if let Some(mut tchl) = self.tchl_active.take() {
@@ -198,6 +207,12 @@ impl RtlinkDaemonState {
         }
         if let Some(mut yt) = self.yt_active.take() {
             yt.sdo.fail_all("连接已断开");
+        }
+        if let Some(mut fsa) = self.fsa_active.take() {
+            fsa.close();
+        }
+        if let Some(mut co) = self.canopen_active.take() {
+            co.close();
         }
         if let Some(mut dev) = self.external_device.take() {
             dev.close();
@@ -277,6 +292,8 @@ impl RtlinkDaemonState {
     ) {
         self.expire_fault_reset(Instant::now());
         self.check_jog(Instant::now());
+        self.step_manual_ramp(Instant::now());
+        self.finish_single_shot_trajectory_if_done(Instant::now());
         self.check_gravity_timeout(Instant::now());
         self.check_sysid_timeout(Instant::now());
         self.sdo.expire();
@@ -286,7 +303,9 @@ impl RtlinkDaemonState {
             }
             self.reboot_cooldown_until = None;
         }
-        if (!self.connected || self.transport != "canfd") && live_canfd.is_some() {
+        if (!self.connected || !(self.transport == "can" && self.can_protocol == "canfd"))
+            && live_canfd.is_some()
+        {
             let spec = self.cached_canfd_spec();
             if let Some(ch) = live_canfd.as_ref() {
                 let brs = self.canfd_data_bps > self.canfd_nominal_bps;
@@ -310,12 +329,12 @@ impl RtlinkDaemonState {
             *live_canfd = None;
             self.canfd_last_stream_hz = 0.0;
             self.canfd_last_hw_us = None;
-            if self.transport == "canfd" {
+            if self.transport == "can" && self.can_protocol == "canfd" {
                 self.mbox_release_requested = false;
             }
         }
 
-        if self.reboot_requested && self.transport == "canfd" {
+        if self.reboot_requested && self.transport == "can" && self.can_protocol == "canfd" {
             self.reboot_requested = false;
             self.sdo.reset();
             self.pending_flag_pulses.clear();
@@ -339,10 +358,6 @@ impl RtlinkDaemonState {
                     .is_ok();
             }
             self.canfd_last_hw_us = None;
-            self.last_scope_t_s = 0.0;
-            self.started = Instant::now();
-            self.pending_scope_rows.clear();
-            self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
             if reboot_ok {
                 self.push_log("info", LogSource::Connect, "已通过 CAN-FD 重启目标设备");
             } else {
@@ -353,12 +368,60 @@ impl RtlinkDaemonState {
             return;
         }
 
+        if self.reboot_requested && self.transport == "can" && self.can_protocol == "canopen" {
+            self.reboot_requested = false;
+            self.sdo.reset();
+            self.pending_flag_pulses.clear();
+            self.pending_ctrl_pulses.clear();
+            let reboot_ok = self
+                .canopen_active
+                .as_mut()
+                .is_some_and(|co| co.reboot().is_ok());
+            if reboot_ok {
+                self.push_log(
+                    "info",
+                    LogSource::Connect,
+                    "已通过 CANopen NMT 重启目标节点",
+                );
+            } else {
+                self.push_log("warn", LogSource::Connect, "发送 CANopen NMT 重启命令失败");
+            }
+            self.revision += 1;
+            self.reboot_cooldown_until = Some(Instant::now() + Duration::from_millis(120));
+            return;
+        }
+
         if (!self.connected || !self.has_ethercat_pdo()) && live_ethercat.is_some() {
             self.close_ethercat_session(live_ethercat);
         }
 
-        if self.reboot_requested && self.transport == "ethercat" {
+        if self.reboot_requested
+            && self.transport == "ethernet"
+            && self.ethernet_protocol == "ethercat"
+        {
             self.reboot_ethercat_slave(live_ethercat);
+            return;
+        }
+
+        if self.reboot_requested
+            && self.transport == "ethernet"
+            && self.ethernet_protocol != "ethercat"
+        {
+            self.reboot_requested = false;
+            self.sdo.reset();
+            self.pending_flag_pulses.clear();
+            self.pending_ctrl_pulses.clear();
+            let reboot_ok = self
+                .fsa_active
+                .as_mut()
+                .is_some_and(|fsa| fsa.reboot().is_ok());
+            if reboot_ok {
+                self.push_log("info", LogSource::Connect, "已通过以太网重启 FSA 执行器");
+            } else {
+                self.push_log("warn", LogSource::Connect, "发送 FSA 重启命令失败");
+            }
+            self.revision += 1;
+            self.reboot_cooldown_until = Some(Instant::now() + Duration::from_millis(250));
             return;
         }
 
@@ -372,10 +435,6 @@ impl RtlinkDaemonState {
             if let Some(dev) = self.virtual_device.clone() {
                 dev.reboot();
             }
-            self.last_scope_t_s = 0.0;
-            self.started = Instant::now();
-            self.pending_scope_rows.clear();
-            self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
             self.push_log(
                 "info",
                 LogSource::Connect,
@@ -419,7 +478,25 @@ impl RtlinkDaemonState {
             return;
         }
 
-        if self.connected && self.transport == "canfd" {
+        if self.connected && self.fsa_active.is_some() {
+            if live_jlink.is_some() {
+                *live_jlink = None;
+            }
+            self.tick_fsa_session();
+            self.poll_workflows();
+            return;
+        }
+
+        if self.connected && self.canopen_active.is_some() {
+            if live_jlink.is_some() {
+                *live_jlink = None;
+            }
+            self.tick_canopen_session();
+            self.poll_workflows();
+            return;
+        }
+
+        if self.connected && self.transport == "can" && self.can_protocol == "canfd" {
             if live_jlink.is_some() {
                 *live_jlink = None;
             }
@@ -503,7 +580,6 @@ impl RtlinkDaemonState {
             self.mbox_request_refreshed_at = None;
             self.last_mbox_statusword = 0;
             self.last_mbox_accepted_commit = 0;
-            self.last_scope_t_s = 0.0;
             self.hss_session = None;
             self.dmr_fast_session = None;
             self.hss_retry_after = None;
@@ -528,7 +604,6 @@ impl RtlinkDaemonState {
             self.mbox_request_refreshed_at = None;
             self.last_mbox_statusword = 0;
             self.last_mbox_accepted_commit = 0;
-            self.last_scope_t_s = 0.0;
             self.hss_session = None;
             self.dmr_fast_session = None;
             self.hss_retry_after = None;
@@ -541,7 +616,7 @@ impl RtlinkDaemonState {
             {
                 reset_ok = true;
             }
-            if !reset_ok && self.transport == "jlink" {
+            if !reset_ok && self.transport == "debugger" {
                 let probe_opt = self
                     .jlink_probe
                     .parse::<u32>()
@@ -562,10 +637,6 @@ impl RtlinkDaemonState {
                 }
             }
             *live_jlink = None;
-            self.last_scope_t_s = 0.0;
-            self.started = Instant::now();
-            self.pending_scope_rows.clear();
-            self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
             if reset_ok {
                 self.push_log("info", LogSource::Connect, "已重启目标设备");
             } else {
@@ -580,7 +651,7 @@ impl RtlinkDaemonState {
             return;
         }
 
-        if self.connected && self.transport == "jlink" && self.has_seqlock_mailbox() {
+        if self.connected && self.transport == "debugger" && self.has_seqlock_mailbox() {
             let now_s = self.started.elapsed().as_secs_f64();
             let backed_off = self
                 .last_hw_error_at
@@ -749,7 +820,7 @@ impl RtlinkDaemonState {
                         self.step_midi();
                         self.queue_scope_sample(now_s);
                     }
-                    if self.transport == "jlink" {
+                    if self.transport == "debugger" {
                         self.diagnostics.poll_via_jlink(&self.profile, &io);
                     }
                 }
@@ -760,5 +831,163 @@ impl RtlinkDaemonState {
         }
 
         self.poll_workflows();
+    }
+
+    pub(in crate::daemon) fn flush_external_control_now(&mut self) {
+        if !self.connected {
+            return;
+        }
+        if let Some(fsa) = self.fsa_active.as_mut() {
+            fsa.mark_command_dirty();
+            self.tick_fsa_session();
+        } else if self.canopen_active.is_some() {
+            self.tick_canopen_session();
+        }
+    }
+
+    fn tick_fsa_session(&mut self) {
+        let now = Instant::now();
+        let now_s = self.started.elapsed().as_secs_f64();
+        let cur_statusword = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u16;
+        let prev_fb_mode = self
+            .txpdo_values
+            .get("feedback_mode")
+            .copied()
+            .map(|v| v.round() as i64);
+        let desired_mode = self.motion_mode();
+        let pulse_ready = self
+            .last_pulse_step_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(8));
+        if pulse_ready && self.pending_ctrl_pulses.is_empty() && self.pending_flag_pulses.is_empty()
+        {
+            self.last_pulse_step_at = None;
+        }
+        let (eff_cw, took_pulse) =
+            if pulse_ready && let Some(&cw) = self.pending_ctrl_pulses.front() {
+                (cw, true)
+            } else {
+                (self.desired_controlword(), false)
+            };
+        let (raw_target, eff_vel_ff, eff_trq_ff) =
+            self.compute_effective_motion_commands(cur_statusword, now_s);
+        let Some(mut fsa) = self.fsa_active.take() else {
+            return;
+        };
+        match fsa.step_cycle(eff_cw, desired_mode, raw_target, eff_vel_ff, eff_trq_ff) {
+            Ok((tx, rx, fresh)) => {
+                self.fsa_active = Some(fsa);
+                if took_pulse {
+                    self.can_pulse_sent(now);
+                }
+                self.txpdo_values.replace_map(tx);
+                self.rxpdo_actual_values.replace_map(rx);
+                let next_sw = self
+                    .txpdo_values
+                    .get("statusword")
+                    .copied()
+                    .unwrap_or_default() as u16;
+                let next_fb_mode = self
+                    .txpdo_values
+                    .get("feedback_mode")
+                    .copied()
+                    .map(|v| v.round() as i64);
+                if next_sw != cur_statusword || next_fb_mode != prev_fb_mode {
+                    self.revision += 1;
+                }
+                if fresh {
+                    self.observe_fault_reset(now);
+                    self.revoke_faulted_enable(next_sw);
+                    self.observe_motion_feedback(now, None);
+                    let wall_s = self.started.elapsed().as_secs_f64();
+                    let sample_t = self.clamp_monotonic_scope_time(wall_s, wall_s, 1e-6);
+                    self.record_hardware_sample();
+                    self.queue_scope_sample(sample_t);
+                }
+            }
+            Err(e) => {
+                fsa.close();
+                self.end_link();
+                self.push_log(
+                    "error",
+                    LogSource::Connect,
+                    format!("FSA 以太网连接已断开: {e}"),
+                );
+                self.finish_records();
+                self.revision += 1;
+            }
+        }
+    }
+
+    fn tick_canopen_session(&mut self) {
+        let now = Instant::now();
+        let now_s = self.started.elapsed().as_secs_f64();
+        let cur_statusword = self.txpdo_values.get("statusword").copied().unwrap_or(0.0) as u16;
+        let prev_fb_mode = self
+            .txpdo_values
+            .get("feedback_mode")
+            .copied()
+            .map(|v| v.round() as i64);
+        let desired_mode = self.motion_mode();
+        let pulse_ready = self
+            .last_pulse_step_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(8));
+        if pulse_ready && self.pending_ctrl_pulses.is_empty() && self.pending_flag_pulses.is_empty()
+        {
+            self.last_pulse_step_at = None;
+        }
+        let (eff_cw, took_pulse) =
+            if pulse_ready && let Some(&cw) = self.pending_ctrl_pulses.front() {
+                (cw, true)
+            } else {
+                (self.desired_controlword(), false)
+            };
+        let (raw_target, eff_vel_ff, eff_trq_ff) =
+            self.compute_effective_motion_commands(cur_statusword, now_s);
+        let Some(mut co) = self.canopen_active.take() else {
+            return;
+        };
+        match co.step_cycle(eff_cw, desired_mode, raw_target, eff_vel_ff, eff_trq_ff) {
+            Ok((tx, rx, fresh)) => {
+                self.canopen_active = Some(co);
+                if took_pulse {
+                    self.can_pulse_sent(now);
+                }
+                self.txpdo_values.replace_map(tx);
+                self.rxpdo_actual_values.replace_map(rx);
+                let next_sw = self
+                    .txpdo_values
+                    .get("statusword")
+                    .copied()
+                    .unwrap_or_default() as u16;
+                let next_fb_mode = self
+                    .txpdo_values
+                    .get("feedback_mode")
+                    .copied()
+                    .map(|v| v.round() as i64);
+                if next_sw != cur_statusword || next_fb_mode != prev_fb_mode {
+                    self.revision += 1;
+                }
+                if fresh {
+                    self.observe_fault_reset(now);
+                    self.revoke_faulted_enable(next_sw);
+                    self.observe_motion_feedback(now, None);
+                    let wall_s = self.started.elapsed().as_secs_f64();
+                    let sample_t = self.clamp_monotonic_scope_time(wall_s, wall_s, 1e-6);
+                    self.record_hardware_sample();
+                    self.queue_scope_sample(sample_t);
+                }
+            }
+            Err(e) => {
+                co.close();
+                self.end_link();
+                self.push_log(
+                    "error",
+                    LogSource::Connect,
+                    format!("CANopen 连接已断开: {e}"),
+                );
+                self.finish_records();
+                self.revision += 1;
+            }
+        }
     }
 }

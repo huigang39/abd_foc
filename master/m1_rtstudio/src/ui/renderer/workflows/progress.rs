@@ -138,7 +138,7 @@ pub(super) fn workflow_steps(ctx: &StudioCtx, wf: &Value) -> AnyElement {
 
 fn step_row(labels: &[String], stage: usize) -> AnyElement {
     let pulse = !nsh_core::element::reduce_motion();
-    let mut row = view().flex().flex_row().w_full().items_center();
+    let mut row = view().flex().flex_row().w_full().items_start();
     for (idx, label) in labels.iter().enumerate() {
         let done = idx < stage;
         let current = idx == stage;
@@ -158,6 +158,7 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
         line = line.child(
             view()
                 .relative()
+                .flex_shrink_0()
                 .app_class("transition-all duration-200 ease-out")
                 .size(px(16.))
                 .rounded_full()
@@ -203,6 +204,7 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
         row = row.child(
             view()
                 .flex_1()
+                .min_w(px(0.))
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -210,6 +212,7 @@ fn step_row(labels: &[String], stage: usize) -> AnyElement {
                 .child(line)
                 .child(
                     text(label.to_owned())
+                        .text_center()
                         .app_class("transition-colors duration-200 ease-out")
                         .text_size(px(11.))
                         .text_color(if done || current {
@@ -283,6 +286,63 @@ mod tests {
                 "segment {i} width mismatch: top={} bottom={}",
                 top[i].2,
                 bottom[i].2
+            );
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct StepRowProps {}
+
+    #[component]
+    fn StepRowFixture(_props: StepRowProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        step_row(
+            &[
+                "齿槽扫描".into(),
+                "预热".into(),
+                "超长换行步骤名".into(),
+                "动摩擦".into(),
+                "失能".into(),
+                "摩擦拟合".into(),
+                "待确认".into(),
+            ],
+            3,
+        )
+    }
+
+    #[test]
+    fn step_row_keeps_dots_and_connectors_collinear_when_a_label_wraps() {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(336.0), px(120.0)));
+        core.mount_root(&Root::new::<StepRowFixture>(StepRowProps::default));
+        let batch = core.commit().unwrap();
+        let mut dots = Vec::new();
+        let mut bars = Vec::new();
+        for item in &batch.items {
+            let MountItem::Create {
+                id,
+                kind: ViewKind::View,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            let Some(b) = core.measure(*id) else {
+                continue;
+            };
+            if (b.frame.size.width.0 - 16.0).abs() <= 0.5
+                && (b.frame.size.height.0 - 16.0).abs() <= 0.5
+            {
+                dots.push(b.page.y.0 + b.frame.size.height.0 * 0.5);
+            } else if (b.frame.size.height.0 - 2.0).abs() <= 0.5 && b.frame.size.width.0 > 4.0 {
+                bars.push(b.page.y.0 + b.frame.size.height.0 * 0.5);
+            }
+        }
+        assert_eq!(dots.len(), 7);
+        assert_eq!(bars.len(), 12);
+        let y0 = dots[0];
+        for y in dots.iter().chain(bars.iter()) {
+            assert!(
+                (*y - y0).abs() <= 0.5,
+                "stepper track misaligned: {y} vs {y0}"
             );
         }
     }

@@ -30,28 +30,36 @@ pub(super) fn start_telemetry(ctx: &StudioCtx) {
 
 async fn stream_samples(ctx: StudioCtx, dock: Memo<bool>) {
     let mut last_pdo = Instant::now();
+    let mut last_pdo_scope_gen = ctx.scope_gen.get_untracked();
+    let mut pdo_settle_pending = false;
     let mut idle = 0u32;
     loop {
-        if ctx.is_booting() || !dock.get_untracked() {
+        if ctx.is_booting() {
             timer(Duration::from_millis(80)).await;
             continue;
         }
+        let dock_active = dock.get_untracked();
         let start = Instant::now();
-        let (since, meta, epoch) = {
+        let (since, meta, epoch, cur_len) = {
             let buf = ctx.scope_buf.borrow();
-            (buf.seq, buf.revision, buf.epoch)
+            (buf.seq, buf.revision, buf.epoch, buf.len())
         };
         let orch = Arc::clone(&ctx.orch);
         let delta = blocking(move || orch.poll_samples(since, meta)).await;
         idle = idle.saturating_add(1);
+        let mut buf_len = cur_len;
+        let mut has_more = false;
         if let Ok(Some(delta)) = delta {
-            let changes = {
+            has_more = delta.has_more;
+            let (changes, next_len) = {
                 let mut buf = ctx.scope_buf.borrow_mut();
                 if buf.epoch != epoch {
                     continue;
                 }
-                buf.apply_delta(delta)
+                let ch = buf.apply_delta(delta);
+                (ch, buf.len())
             };
+            buf_len = next_len;
             if changes.metadata {
                 ctx.scope_metadata.update(|n| *n = n.wrapping_add(1));
             }
@@ -60,14 +68,45 @@ async fn stream_samples(ctx: StudioCtx, dock: Memo<bool>) {
                 ctx.scope_gen.update(|n| *n = n.wrapping_add(1));
             }
         }
-        if last_pdo.elapsed() >= Duration::from_millis(32)
-            && ctx.pdo_gen.get_untracked() != ctx.scope_gen.get_untracked()
-        {
-            ctx.pdo_gen.set(ctx.scope_gen.get_untracked());
-            last_pdo = Instant::now();
+        if dock_active {
+            let pdo_interval = if buf_len >= 131_072 {
+                Duration::from_millis(88)
+            } else if buf_len >= 16_384 {
+                Duration::from_millis(56)
+            } else {
+                Duration::from_millis(32)
+            };
+            let cur_scope_gen = ctx.scope_gen.get_untracked();
+            if cur_scope_gen != last_pdo_scope_gen && last_pdo.elapsed() >= pdo_interval {
+                last_pdo_scope_gen = cur_scope_gen;
+                ctx.pdo_gen.update(|n| *n = n.wrapping_add(1));
+                last_pdo = Instant::now();
+                pdo_settle_pending = true;
+            } else if pdo_settle_pending
+                && cur_scope_gen == last_pdo_scope_gen
+                && last_pdo.elapsed() >= Duration::from_millis(185)
+            {
+                ctx.pdo_gen.update(|n| *n = n.wrapping_add(1));
+                pdo_settle_pending = false;
+            }
         }
-        let period = if idle > 12 { 48 } else { 16 };
-        timer(Duration::from_millis(period).saturating_sub(start.elapsed())).await;
+        if has_more {
+            timer(Duration::from_millis(1)).await;
+            continue;
+        }
+        let period = if !dock_active || idle > 12 {
+            48
+        } else if buf_len >= 131_072 {
+            24
+        } else if buf_len >= 16_384 {
+            20
+        } else {
+            16
+        };
+        let wait = Duration::from_millis(period)
+            .saturating_sub(start.elapsed())
+            .max(Duration::from_millis(4));
+        timer(wait).await;
     }
 }
 
@@ -91,9 +130,13 @@ async fn poll_status(ctx: StudioCtx, dock: Memo<bool>) {
         }
         let prev_rev = ctx.link_full.get_untracked()["fullRevision"].as_u64();
         let generation = ctx.scope_gen.get_untracked();
-        let summary = active
-            && summary_gen != Some(generation)
-            && last_summary.elapsed() >= Duration::from_millis(180);
+        let summary_interval = if ctx.scope_buf.borrow().len() >= 131_072 {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_millis(180)
+        };
+        let summary =
+            active && summary_gen != Some(generation) && last_summary.elapsed() >= summary_interval;
         let orch = Arc::clone(&ctx.orch);
         let result = blocking(move || {
             let fast = orch.poll_fast_link();

@@ -99,12 +99,14 @@ int main(void) {
     assert(state.mailbox.flags == 1u);
     send_special(memory, &state, &config, 8u, 0u, 70u);
     assert(state.mailbox.flags == 2u);
-    for (uint8_t i = 0u; i < 5u; ++i) {
+    for (uint8_t i = 0u; i < 4u; ++i) {
         send_special(memory, &state, &config, 10u + i, (uint8_t)(15u + i), 80u + i);
         assert(state.mailbox.flags == (uint8_t)(0x90u + i));
     }
     send_special(memory, &state, &config, 20u, 0u, 90u);
     assert(state.mailbox.flags == 2u);
+    send_special(memory, &state, &config, 21u, 19u, 95u);
+    assert(state.mailbox.flags == 0u);
 
     state.host.owner = 1;
     state.host.enable_requested = false;
@@ -194,5 +196,13 @@ int main(void) {
     shared_memory_transport_receive(&state, &tune_cfg, 150u);
     assert(state.host.pdo_tuning_mask == HOST_TUNING_VELOCITY_KP);
     assert(fabsf(state.host.pdo_tuning_values[2] - 9.75f) < 1e-6f);
+
+    state.sequence = 42u;
+    state.host.owner = 0u;
+    state.host.pdo_tuning_mask = 0u;
+    memset(memory + 0x1400, 0, 28u);
+    shared_memory_transport_feedback(&state, &frame, &tune_cfg, &output);
+    assert(byte_order_read_u16_le(memory + 0x1400) == float16_encode(25.0f));
+    assert(byte_order_read_u32_le(memory + 0x1414) == raw_vkp);
     return 0;
 }

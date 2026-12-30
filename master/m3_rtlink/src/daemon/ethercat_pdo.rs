@@ -296,13 +296,12 @@ fn fsaneo_special_cmd(flags: u8) -> u8 {
         145 => 16,
         146 => 17,
         147 => 18,
-        148 => 19,
         _ => 0,
     }
 }
 
 fn fsaneo_is_calibration_flag(flags: u8) -> bool {
-    matches!(flags, 1 | 8 | 24 | 32 | 128 | 129 | 136 | 144..=148)
+    matches!(flags, 1 | 8 | 24 | 32 | 128 | 129 | 136 | 144..=147)
 }
 
 pub(super) fn fsaneo_tuning_slot_coe(slot: usize, torque_bank: bool) -> Option<(u16, bool)> {
@@ -389,6 +388,85 @@ pub(in crate::daemon) fn fsaneo_tuning_groups() -> Vec<Value> {
             }
         }),
     ]
+}
+
+pub(in crate::daemon) fn build_fsaneo_scope_profile() -> Value {
+    json!({
+        "schema": "rtscope-profile/v1",
+        "name": "FSANeo",
+        "axisGroups": {
+            "current": { "title": "电流 (A)" },
+            "velocity": { "title": "速度 (rad/s)" },
+            "angle": { "title": "角度 (rad)" },
+            "torque": { "title": "力矩 (N·m)" },
+            "voltage": { "title": "母线电压 (V)" },
+            "power": { "title": "功率 (W)" },
+            "temp": { "title": "温度 (°C)" },
+            "percent": { "title": "进度 (%)" }
+        },
+        "channels": [
+            { "id": "output_position_rad", "label": "Tx 输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false },
+            { "id": "output_velocity_rad_s", "label": "Tx 输出轴速度", "group": "TxPDO · 输出轴", "unit": "rad/s", "axisGroup": "velocity", "color": "#10B981", "defaultVisible": false, "dashed": false },
+            { "id": "load_torque_nm", "label": "Tx 负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false },
+            { "id": "em_torque_nm", "label": "Tx 电磁力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": false },
+            { "id": "iq_a", "label": "Tx q 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": false, "dashed": false },
+            { "id": "bus_voltage_v", "label": "Tx 母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false },
+            { "id": "input_power_w", "label": "Tx 输入功率", "group": "TxPDO · 功率", "unit": "W", "axisGroup": "power", "color": "#F59E0B", "defaultVisible": false, "dashed": false },
+            { "id": "output_power_w", "label": "Tx 输出功率", "group": "TxPDO · 功率", "unit": "W", "axisGroup": "power", "color": "#22C55E", "defaultVisible": false, "dashed": false },
+            { "id": "loss_power_w", "label": "Tx 损耗功率", "group": "TxPDO · 功率", "unit": "W", "axisGroup": "power", "color": "#EF4444", "defaultVisible": false, "dashed": false },
+            { "id": "inverter_temp_c", "label": "Tx 驱动板温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#94A3B8", "defaultVisible": false, "dashed": false },
+            { "id": "motor_temp_c", "label": "Tx 电机温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#FB7185", "defaultVisible": false, "dashed": false },
+            { "id": "rx_output_position_rad", "label": "Rx 输出轴位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#A78BFA", "defaultVisible": false, "dashed": true },
+            { "id": "rx_output_velocity_rad_s", "label": "Rx 输出轴速度", "group": "RxPDO · 实际接收", "unit": "rad/s", "axisGroup": "velocity", "color": "#34D399", "defaultVisible": false, "dashed": true },
+            { "id": "rx_torque_nm", "label": "Rx 输出轴力矩", "group": "RxPDO · 实际接收", "unit": "N·m", "axisGroup": "torque", "color": "#F97316", "defaultVisible": false, "dashed": true },
+            { "id": "rx_iq_a", "label": "Rx q 轴电流", "group": "RxPDO · 实际接收", "unit": "A", "axisGroup": "current", "color": "#F59E0B", "defaultVisible": false, "dashed": true },
+            { "id": "cmd_output_position_rad", "label": "下发 输出轴位置", "group": "工作台 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#C084FC", "defaultVisible": false, "dashed": true },
+            { "id": "cmd_output_velocity_rad_s", "label": "下发 输出轴速度", "group": "工作台 · 下发指令", "unit": "rad/s", "axisGroup": "velocity", "color": "#6EE7B7", "defaultVisible": false, "dashed": true },
+            { "id": "cmd_torque_nm", "label": "下发 输出轴力矩", "group": "工作台 · 下发指令", "unit": "N·m", "axisGroup": "torque", "color": "#FB923C", "defaultVisible": false, "dashed": true },
+            { "id": "cmd_iq_a", "label": "下发 q 轴电流", "group": "工作台 · 下发指令", "unit": "A", "axisGroup": "current", "color": "#38BDF8", "defaultVisible": false, "dashed": true },
+            { "id": "valid_flags", "label": "有效标志", "unit": "", "hidden": true },
+            { "id": "feedback_mode", "label": "控制模式", "unit": "", "hidden": true },
+            { "id": "statusword", "label": "状态字", "unit": "", "hidden": true },
+            { "id": "error_code", "label": "故障码", "unit": "", "hidden": true },
+            { "id": "fault_bits", "label": "故障字 · 执行器", "unit": "", "hidden": true },
+            { "id": "fault_bits_1", "label": "故障字 · 驱动板", "unit": "", "hidden": true },
+            { "id": "fault_bits_2", "label": "故障字 · 软件", "unit": "", "hidden": true },
+            { "id": "fault_bits_3", "label": "故障字 · 校准 · 编码器", "unit": "", "hidden": true },
+            { "id": "fault_bits_4", "label": "故障字 · 校准 · 力矩传感器", "unit": "", "hidden": true },
+            { "id": "fault_bits_5", "label": "故障字 · 校准 · 摩擦与齿槽", "unit": "", "hidden": true },
+            { "id": "calibration_progress", "label": "校准进度", "unit": "%", "axisGroup": "percent", "hidden": true },
+            { "id": "pending_calibration_confirm", "label": "待确认校准结果", "unit": "", "hidden": true },
+            { "id": "completed_calibrations", "label": "已校准掩码", "unit": "", "hidden": true },
+            { "id": "rx_mode", "label": "Rx 控制模式", "unit": "", "hidden": true, "dashed": true },
+            { "id": "rx_controlword", "label": "Rx 控制字", "unit": "", "hidden": true, "dashed": true },
+            { "id": "cmd_mode", "label": "下发控制模式", "unit": "", "hidden": true, "dashed": true },
+            { "id": "cmd_controlword", "label": "下发控制字", "unit": "", "hidden": true, "dashed": true },
+            { "id": "controlword", "label": "控制字", "unit": "", "hidden": true, "dashed": true },
+            { "id": "mode", "label": "控制模式", "unit": "", "hidden": true, "dashed": true },
+            { "id": "target", "label": "目标给定", "unit": "", "hidden": true, "dashed": true },
+            { "id": "velocity_ff", "label": "前馈速度", "unit": "rad/s", "hidden": true, "dashed": true },
+            { "id": "torque_ff", "label": "前馈电流", "unit": "A", "hidden": true, "dashed": true },
+            { "id": "cal_command", "label": "校准指令", "unit": "", "hidden": true, "dashed": true },
+            { "id": "cal_confirm", "label": "校准确认字", "unit": "", "hidden": true, "dashed": true }
+        ],
+        "presetTabs": [
+            {
+                "id": "main",
+                "title": "实时示波器",
+                "kind": "time",
+                "removable": false,
+                "windowSeconds": 2.0,
+                "scaleMode": "dual",
+                "trigger": { "mode": "auto", "channel": "iq_a", "edge": "rising", "level": 0.0 }
+            },
+            {
+                "id": "fft",
+                "title": "FFT 频谱",
+                "kind": "fft",
+                "removable": false
+            }
+        ]
+    })
 }
 
 pub(in crate::daemon) fn ensure_fsaneo_tuning_entries(
@@ -585,7 +663,7 @@ impl LiveEthercatSession {
         };
         let _ = self.master.write_outputs(self.slave, &wire);
         let _ = self.master.exchange_cycle(2_000);
-        let _ = self.master.stop();
+        let _ = self.master.enter_preop();
     }
 }
 
@@ -778,6 +856,12 @@ impl RtlinkDaemonState {
                 }
             }
         }
+        let fw_power = if has_echo {
+            mailbox::decode_echo_input_power_w(&buf)
+        } else {
+            None
+        };
+        got_any |= self.update_derived_power_channels(fw_power);
         if got_any {
             let statusword = u16::from_le_bytes([full[0], full[1]]);
             let fb_seq = u32::from_le_bytes([full[8], full[9], full[10], full[11]]);
@@ -918,7 +1002,13 @@ impl RtlinkDaemonState {
         }
         buf[220..224].copy_from_slice(&f32::NAN.to_le_bytes());
         buf[240..244].copy_from_slice(&self.ethercat_last_cmd[12..16]);
-        buf[244..248].copy_from_slice(&self.ethercat_last_cmd[16..20]);
+        let raw_effort = f32::from_le_bytes(self.ethercat_last_cmd[16..20].try_into().unwrap());
+        let echo_iq_a = if self.effort_is_torque_nm() {
+            self.output_torque_nm_to_current_a(f64::from(raw_effort)) as f32
+        } else {
+            raw_effort
+        };
+        buf[244..248].copy_from_slice(&echo_iq_a.to_le_bytes());
         let echo_owned = if is_abd2 {
             let echo_cw = (echo_word & 0xFFFF) as u16;
             let echo_flags = ((echo_word >> 24) & 0xFF) as u8;
@@ -927,6 +1017,14 @@ impl RtlinkDaemonState {
             buf[250] = ((echo_word >> 16) & 0xFF) as u8;
             buf[251] = ext_features;
             buf[252..256].copy_from_slice(&capabilities.to_le_bytes());
+            if self.ethercat_fsaneo_tuning && (capabilities & 0xff00_0000) == 0x4300_0000 {
+                let live_torque_bank = (capabilities & (1 << 11)) != 0;
+                if self.ethercat_fsaneo_torque_bank != live_torque_bank {
+                    self.ethercat_fsaneo_torque_bank = live_torque_bank;
+                    self.ethercat_fsaneo_tuning_refresh = true;
+                    self.revision += 1;
+                }
+            }
             update_value(&mut self.txpdo_values, "rx_controlword", f64::from(echo_cw));
             update_value(
                 &mut self.txpdo_values,
@@ -959,6 +1057,7 @@ impl RtlinkDaemonState {
             }
         }
         got_any |= self.decode_mailbox_readback(&buf, true);
+        got_any |= self.update_derived_power_channels(None);
         got_any.then_some((statusword, fb_seq, echo_owned))
     }
 
@@ -977,6 +1076,7 @@ impl RtlinkDaemonState {
         self.ethercat_fsaneo_cal_flags = None;
         self.ethercat_fsaneo_tuning = false;
         self.ethercat_fsaneo_torque_bank = false;
+        self.ethercat_fsaneo_tuning_refresh = false;
         self.ethercat_last_cmd = [0u8; ETHERCAT_RX_BYTES];
         if let Some(mut tchl) = self.tchl_active.take() {
             tchl.sdo.fail_all("EtherCAT 会话已关闭");
@@ -1027,6 +1127,7 @@ impl RtlinkDaemonState {
         self.ethercat_fsaneo_cal_flags = None;
         self.ethercat_fsaneo_tuning = false;
         self.ethercat_fsaneo_torque_bank = false;
+        self.ethercat_fsaneo_tuning_refresh = false;
         self.ethercat_last_cmd = [0u8; ETHERCAT_RX_BYTES];
         if let Some(mut tchl) = self.tchl_active.take() {
             tchl.sdo.fail_all("设备正在重启");
@@ -1083,10 +1184,6 @@ impl RtlinkDaemonState {
             Err("未选择 EtherCAT 网卡".into())
         };
         drop(master_opt);
-        self.started = Instant::now();
-        self.last_scope_t_s = 0.0;
-        self.pending_scope_rows.clear();
-        self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
         match reboot_res {
             Ok(()) => self.push_log("info", LogSource::Connect, "已通过 EtherCAT 重启目标设备"),
             Err(e) => self.push_log(
@@ -1335,10 +1432,19 @@ impl RtlinkDaemonState {
                 fsaneo_torque_bank = torque_bank;
             }
         } else {
-            let root = self.project_device_root();
-            let model = self.project_model_key();
-            let project_name = self.profile.name.clone();
-            self.ensure_records_for(sn_param, &root, &model, &project_name)?;
+            if self.active_device_model_override.is_none() {
+                let db_path = self.records_db_path();
+                let (detected_model, _) = Self::probe_ethercat_slave_model(
+                    &mut master,
+                    slave,
+                    &slave_info,
+                    probed_uid.as_deref(),
+                    &db_path,
+                );
+                self.active_device_model_override = detected_model;
+            }
+            let (root, model, target_name, _) = self.active_device_target();
+            self.ensure_records_for(sn_param, &root, &model, &target_name)?;
             self.remember_active_uid(probed_uid, explicit_label, use_uid_identity);
         }
 
@@ -1388,6 +1494,7 @@ impl RtlinkDaemonState {
         self.ethercat_fsaneo_cal_flags = None;
         self.ethercat_fsaneo_tuning = fsaneo_tuning_ok;
         self.ethercat_fsaneo_torque_bank = fsaneo_torque_bank;
+        self.ethercat_fsaneo_tuning_refresh = fsaneo_tuning_ok;
         self.last_hw_error_at = None;
         self.last_cmd_write_at = None;
         self.last_cmd_signature = 0;
@@ -1709,7 +1816,10 @@ impl RtlinkDaemonState {
             pcm_pdo_arg,
             tuning_arg,
         );
-        if desired_mode == 10 && eff_id.is_finite() && eff_id != 0.0 {
+        if self.mode_supports_id_target(i64::from(desired_mode))
+            && eff_id.is_finite()
+            && eff_id != 0.0
+        {
             cmd[20..24].copy_from_slice(&(eff_id as f32).to_le_bytes());
         }
         let mut rx_buf = [0u8; ETHERCAT_RX_BYTES];
@@ -1925,10 +2035,17 @@ impl RtlinkDaemonState {
                     f64::from(ethercat::MAX_CYCLE_US),
                 ) as u32,
         };
-        if let Err(e) = session.master.exchange_cycle(cycle_us) {
-            *live = Some(session);
-            self.lost_ethercat(live, e);
-            return;
+        match session.master.exchange_periodic(cycle_us) {
+            Ok(true) => {}
+            Ok(false) => {
+                *live = Some(session);
+                return;
+            }
+            Err(e) => {
+                *live = Some(session);
+                self.lost_ethercat(live, e);
+                return;
+            }
         }
         let mut rx_stack = [0u8; 512];
         let rx_heap;
@@ -1965,6 +2082,12 @@ impl RtlinkDaemonState {
     }
 
     fn profile_uses_torque_tuning_bank(&self) -> bool {
+        if let Some(caps) = self.host_capabilities {
+            return (caps & (1 << 11)) != 0;
+        }
+        if !self.profile.pdo.torque_calibration.is_empty() || self.effort_is_torque_nm() {
+            return true;
+        }
         let has_tor = self
             .profile
             .find_sdo("sdo.4402")
@@ -2044,52 +2167,73 @@ impl RtlinkDaemonState {
     }
 
     fn tick_fsaneo_tuning(&mut self, session: &mut LiveEthercatSession) {
-        if !self.ethercat_fsaneo_tuning
-            || !self.ethercat_session_claimed
-            || self.pending_tuning_mask == 0
-        {
+        if !self.ethercat_fsaneo_tuning || !self.ethercat_session_claimed {
             return;
         }
         let mask = self.pending_tuning_mask & motion::tuning::FSANEO_TUNING_MASK;
         let values = self.pending_tuning_values;
         self.pending_tuning_mask = 0;
-        if mask == 0 {
-            return;
-        }
+        let mut changed = false;
         let torque_bank = self.ethercat_fsaneo_torque_bank;
-        for slot in 0..=4 {
-            if (mask & (1 << slot)) == 0 {
-                continue;
-            }
-            let Some((idx, is_f16)) = fsaneo_tuning_slot_coe(slot, torque_bank) else {
-                continue;
-            };
-            let payload = encode_fsaneo_tuning_value(values[slot], is_f16);
-            let started = Instant::now();
-            match session
-                .master
-                .sdo_write_live(session.slave, idx, 0, &payload)
-            {
-                Ok(()) => {
-                    if let Ok(rb) = session.master.sdo_read_live(session.slave, idx, 0)
-                        && let Some(actual) = decode_fsaneo_tuning_value(&rb, is_f16)
-                    {
-                        self.apply_fsaneo_tuning_slot_readback(slot, actual);
+        if mask != 0 {
+            for slot in 0..=4 {
+                if (mask & (1 << slot)) == 0 {
+                    continue;
+                }
+                let Some((idx, is_f16)) = fsaneo_tuning_slot_coe(slot, torque_bank) else {
+                    continue;
+                };
+                let payload = encode_fsaneo_tuning_value(values[slot], is_f16);
+                let started = Instant::now();
+                match session
+                    .master
+                    .sdo_write_live(session.slave, idx, 0, &payload)
+                {
+                    Ok(()) => {
+                        if let Ok(rb) = session.master.sdo_read_live(session.slave, idx, 0)
+                            && let Some(actual) = decode_fsaneo_tuning_value(&rb, is_f16)
+                        {
+                            self.apply_fsaneo_tuning_slot_readback(slot, actual);
+                        }
+                    }
+                    Err(err) => {
+                        self.push_log(
+                            "warn",
+                            LogSource::Control,
+                            format!("FSANeo CoE 在线调参写入 0x{idx:04X} 失败: {err}"),
+                        );
                     }
                 }
-                Err(err) => {
-                    self.push_log(
-                        "warn",
-                        LogSource::Control,
-                        format!("FSANeo CoE 在线调参写入 0x{idx:04X} 失败: {err}"),
-                    );
+                if started.elapsed() >= Duration::from_millis(4) {
+                    let _ = session.master.exchange_cycle(2_000);
                 }
             }
-            if started.elapsed() >= Duration::from_millis(4) {
-                let _ = session.master.exchange_cycle(2_000);
+            changed = true;
+        }
+        if self.ethercat_fsaneo_tuning_refresh {
+            self.ethercat_fsaneo_tuning_refresh = false;
+            for slot in 0..=4 {
+                if (mask & (1 << slot)) != 0 {
+                    continue;
+                }
+                let Some((idx, is_f16)) = fsaneo_tuning_slot_coe(slot, torque_bank) else {
+                    continue;
+                };
+                let started = Instant::now();
+                if let Ok(rb) = session.master.sdo_read_live(session.slave, idx, 0)
+                    && let Some(actual) = decode_fsaneo_tuning_value(&rb, is_f16)
+                {
+                    self.apply_fsaneo_tuning_slot_readback(slot, actual);
+                    changed = true;
+                }
+                if started.elapsed() >= Duration::from_millis(4) {
+                    let _ = session.master.exchange_cycle(2_000);
+                }
             }
         }
-        self.revision += 1;
+        if changed {
+            self.revision += 1;
+        }
     }
 
     fn open_tchl_session(
@@ -2163,11 +2307,12 @@ impl RtlinkDaemonState {
             ..Default::default()
         };
         let init_wire = layout.pack_rx(&init_cmd);
-        let (dc_enabled, dc_period_us) = ethercat_tchl::start_with_dc_fallback(
+        let (dc_enabled, dc_period_us) = ethercat_tchl::start_with_dc_preference(
             &mut master,
             slave,
             &init_wire,
             self.configured_sample_hz,
+            info.dc_sync_configured,
         )?;
 
         self.ethercat_pdo_active = true;
@@ -2180,6 +2325,7 @@ impl RtlinkDaemonState {
         self.ethercat_fsaneo_cal_flags = None;
         self.ethercat_fsaneo_tuning = false;
         self.ethercat_fsaneo_torque_bank = false;
+        self.ethercat_fsaneo_tuning_refresh = false;
         self.last_hw_error_at = None;
         self.last_cmd_write_at = None;
         self.last_cmd_signature = 0;
@@ -2286,8 +2432,10 @@ impl RtlinkDaemonState {
         let apply = |master: &mut ethercat::Master,
                      slave: u16,
                      mit_mode: bool,
+                     use_mit_tx_float: bool,
                      fallback_mode: i8,
-                     sample_hz: f64|
+                     sample_hz: f64,
+                     prefer_dc: bool|
          -> Result<
             (
                 ethercat_tchl::TchlPdoLayout,
@@ -2297,10 +2445,14 @@ impl RtlinkDaemonState {
             ),
             String,
         > {
-            let _ = master.stop();
+            master.enter_preop()?;
             master.unmap()?;
-            let layout = ethercat_tchl::TchlPdoLayout::configure_and_readback(
-                master, slave, &info, mit_mode,
+            let layout = ethercat_tchl::TchlPdoLayout::configure_and_readback_with_opts(
+                master,
+                slave,
+                &info,
+                mit_mode,
+                use_mit_tx_float,
             )?;
             master.map()?;
             let Some(mapped) = master.slaves.iter().find(|s| s.position == slave) else {
@@ -2316,39 +2468,113 @@ impl RtlinkDaemonState {
             }
             let init_cmd = build_init_cmd(mit_mode, fallback_mode);
             let init_wire = layout.pack_rx(&init_cmd);
-            let (dc_enabled, dc_period_us) =
-                ethercat_tchl::start_with_dc_fallback(master, slave, &init_wire, sample_hz)?;
+            let (dc_enabled, dc_period_us) = ethercat_tchl::start_with_dc_preference(
+                master, slave, &init_wire, sample_hz, prefer_dc,
+            )?;
             Ok((layout, init_cmd, dc_enabled, dc_period_us))
         };
 
+        let summarize_err = |err: &str| -> String {
+            let mut lines = err
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && *l != "详情:");
+            let first = lines.next().unwrap_or("未知错误");
+            if let Some(second) = lines.next() {
+                format!("{first} ({second})")
+            } else {
+                first.to_owned()
+            }
+        };
+
         let cur_mode = self.motion_mode().clamp(-128, 127) as i8;
-        let non_mit_mode = if cur_mode == -6 { 8 } else { cur_mode };
+        let non_mit_mode = if cur_mode != -6 && cur_mode != 0 {
+            cur_mode
+        } else {
+            self.tchl_active
+                .as_ref()
+                .map(|t| t.last_rx.mode)
+                .filter(|&m| m != -6 && m != 0)
+                .unwrap_or(8)
+        };
+        let prefer_dc = self
+            .tchl_active
+            .as_ref()
+            .is_some_and(|t| t.dc_enabled || t.info.dc_sync_configured);
         let sample_hz = self.configured_sample_hz;
-        let (layout, init_cmd, actual_mit, dc_enabled, dc_period_us) = match apply(
+        let want_tx_float = want_mit && (info.has_mit_tx_4007 || info.has_mit_tx_4008);
+        let mut disable_tx_float = false;
+        let mut disable_mit_support = false;
+
+        let first_attempt = apply(
             &mut session.master,
             session.slave,
             want_mit,
+            want_tx_float,
             non_mit_mode,
             sample_hz,
-        ) {
+            prefer_dc,
+        );
+        let attempt = match first_attempt {
+            Ok(ok) => Ok(ok),
+            Err(_) if want_mit && want_tx_float => {
+                match apply(
+                    &mut session.master,
+                    session.slave,
+                    true,
+                    false,
+                    non_mit_mode,
+                    sample_hz,
+                    prefer_dc,
+                ) {
+                    Ok(ok) => {
+                        disable_tx_float = true;
+                        Ok(ok)
+                    }
+                    Err(err) => Err(err),
+                }
+            }
+            Err(err) => Err(err),
+        };
+
+        let (layout, init_cmd, actual_mit, dc_enabled, dc_period_us) = match attempt {
             Ok((layout, init_cmd, dc_enabled, dc_period_us)) => {
                 (layout, init_cmd, want_mit, dc_enabled, dc_period_us)
             }
             Err(err) if want_mit => {
+                let reason = summarize_err(&err);
                 self.push_log(
                     "warn",
                     LogSource::Connect,
-                    format!("切换 TCHL MIT PDO 映射失败, 已回退至 CSP 模式: {err}"),
+                    format!(
+                        "切换 TCHL MIT PDO 映射失败, 当前固件不支持 MIT 映射, 已回退并隐藏 MIT 选项: {reason}"
+                    ),
                 );
-                self.rxpdo_values.insert("mode".into(), json!(8));
-                let (layout, init_cmd, dc_enabled, dc_period_us) =
-                    apply(&mut session.master, session.slave, false, 8, sample_hz)?;
+                self.rxpdo_values.insert("mode".into(), json!(non_mit_mode));
+                let (layout, init_cmd, dc_enabled, dc_period_us) = apply(
+                    &mut session.master,
+                    session.slave,
+                    false,
+                    false,
+                    non_mit_mode,
+                    sample_hz,
+                    prefer_dc,
+                )?;
+                disable_mit_support = true;
                 (layout, init_cmd, false, dc_enabled, dc_period_us)
             }
             Err(err) => return Err(err),
         };
 
         if let Some(tchl) = self.tchl_active.as_mut() {
+            if disable_tx_float {
+                tchl.info.has_mit_tx_4007 = false;
+                tchl.info.has_mit_tx_4008 = false;
+            }
+            if disable_mit_support {
+                tchl.info.mit_supported = false;
+                tchl.sdo.remove_mit_virtual_entries();
+            }
             tchl.layout = layout.clone();
             tchl.mit_mapped = actual_mit;
             tchl.mapped_torque_sensor = info.torque_sensor_enabled;
@@ -2363,6 +2589,7 @@ impl RtlinkDaemonState {
             dc_enabled,
             dc_period_us,
         }));
+        self.sync_scope_profile();
         self.push_log(
             "info",
             LogSource::Connect,
@@ -2740,8 +2967,8 @@ impl RtlinkDaemonState {
         } else {
             self.txpdo_values.remove("load_torque_nm");
         }
-        if let Some(v) = decoded.iq_a {
-            update_value(&mut self.txpdo_values, "iq_a", v);
+        if let Some(v) = decoded.phase_current_rms_a {
+            update_value(&mut self.txpdo_values, "phase_current_rms_a", v);
         }
         if let Some(v) = decoded.bus_voltage_v {
             update_value(&mut self.txpdo_values, "bus_voltage_v", v);
@@ -2842,6 +3069,7 @@ impl RtlinkDaemonState {
         use ethercat_tchl::sdo::SdoEvent;
         match event {
             SdoEvent::Refreshed | SdoEvent::RestoredDefaults => {
+                let mut rebuilt = false;
                 if let Some(tchl) = self.tchl_active.as_mut() {
                     let mut changed = false;
                     for id in [
@@ -2858,15 +3086,24 @@ impl RtlinkDaemonState {
                     }
                     if changed {
                         tchl.rebuild_metadata();
+                        rebuilt = true;
                     }
+                }
+                if rebuilt {
+                    self.sync_scope_profile();
                 }
                 self.revision += 1;
             }
             SdoEvent::Written { id, value } => {
+                let mut rebuilt = false;
                 if let Some(tchl) = self.tchl_active.as_mut()
                     && tchl.info.apply_sdo_change(&id, value)
                 {
                     tchl.rebuild_metadata();
+                    rebuilt = true;
+                }
+                if rebuilt {
+                    self.sync_scope_profile();
                 }
                 self.revision += 1;
             }
@@ -2887,9 +3124,14 @@ impl RtlinkDaemonState {
                         homing.phase = ethercat_tchl::HomingPhase::Enabling;
                     }
                 } else if index == 0x3C01 {
+                    let mut rebuilt = false;
                     if let Some(tchl) = self.tchl_active.as_mut() {
                         tchl.info.mit_torque_closed_loop = value != 0;
                         tchl.rebuild_metadata();
+                        rebuilt = true;
+                    }
+                    if rebuilt {
+                        self.sync_scope_profile();
                     }
                     self.revision += 1;
                 } else if index == ethercat_tchl::sdo::PR8_01_FAULT_ZERO_INDEX {
@@ -2948,6 +3190,7 @@ impl RtlinkDaemonState {
             let _ = session.master.stop();
         }
         self.end_link();
+        self.sync_scope_profile();
         self.last_hw_error_at = Some(Instant::now());
         self.push_log("error", LogSource::Connect, format!("连接已断开: {error}"));
         self.finish_records();
@@ -2975,6 +3218,7 @@ impl RtlinkDaemonState {
         };
         self.huayan_scaling = Some(cfg);
         self.gravity.max_effort = effort_span.clamp(0.5, 500.0);
+        self.sync_scope_profile();
         if !silent {
             self.push_log("info", LogSource::Sdo, msg);
         }
@@ -3041,6 +3285,7 @@ impl RtlinkDaemonState {
         self.ethercat_fsaneo_cal_flags = None;
         self.ethercat_fsaneo_tuning = false;
         self.ethercat_fsaneo_torque_bank = false;
+        self.ethercat_fsaneo_tuning_refresh = false;
         self.last_hw_error_at = None;
         self.last_cmd_write_at = None;
         self.last_cmd_signature = 0;
@@ -3054,8 +3299,6 @@ impl RtlinkDaemonState {
         } else {
             0.0
         };
-        self.rxpdo_values
-            .insert("target".into(), json!(init_target));
         self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
         self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
 
@@ -3069,6 +3312,10 @@ impl RtlinkDaemonState {
         );
         self.gravity.max_effort = huayan_state.motion_catalog.effort_span.clamp(0.5, 500.0);
         self.huayan_active = Some(huayan_state);
+        self.rxpdo_values.insert(
+            "target".into(),
+            json!(init_target * self.target_shaft_scale(i64::from(info.initial_mode))),
+        );
 
         let sync_desc = if dc_enabled {
             format!("DC Sync0 {} ms", dc_period_us / 1_000)
@@ -3410,6 +3657,7 @@ impl RtlinkDaemonState {
                 if let Some(huayan) = self.huayan_active.as_mut() {
                     huayan.rebuild_metadata();
                 }
+                self.sync_scope_profile();
                 self.revision += 1;
             }
             SdoEvent::Written => {
@@ -3534,6 +3782,7 @@ impl RtlinkDaemonState {
         self.ethercat_fsaneo_cal_flags = None;
         self.ethercat_fsaneo_tuning = false;
         self.ethercat_fsaneo_torque_bank = false;
+        self.ethercat_fsaneo_tuning_refresh = false;
         self.last_hw_error_at = None;
         self.last_cmd_write_at = None;
         self.last_cmd_signature = 0;
@@ -3547,8 +3796,6 @@ impl RtlinkDaemonState {
         } else {
             0.0
         };
-        self.rxpdo_values
-            .insert("target".into(), json!(init_target));
         self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
         self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
 
@@ -3558,6 +3805,10 @@ impl RtlinkDaemonState {
         yt_state.last_rx_phys = (info.initial_pos_rad, 0.0, 0.0);
         self.gravity.max_effort = yt_state.motion_catalog.effort_span.clamp(0.5, 500.0);
         self.yt_active = Some(yt_state);
+        self.rxpdo_values.insert(
+            "target".into(),
+            json!(init_target * self.target_shaft_scale(i64::from(info.initial_mode))),
+        );
 
         let sync_desc = if dc_enabled {
             format!("DC Sync0 {} ms", dc_period_us / 1_000)
@@ -3985,6 +4236,7 @@ impl RtlinkDaemonState {
                 }
                 if let Some(span) = effort_span {
                     self.gravity.max_effort = span.clamp(0.5, 500.0);
+                    self.sync_scope_profile();
                 }
                 if is_restored {
                     self.push_log(
@@ -4005,6 +4257,7 @@ impl RtlinkDaemonState {
                 }
                 if let Some(span) = effort_span {
                     self.gravity.max_effort = span.clamp(0.5, 500.0);
+                    self.sync_scope_profile();
                 }
                 self.revision += 1;
             }
@@ -4389,7 +4642,7 @@ mod tests {
 
     fn ethercat_test_state() -> RtlinkDaemonState {
         let mut s = RtlinkDaemonState::initialize(None, None);
-        s.transport = "ethercat".into();
+        s.transport = "ethernet".into();
         s.ethercat_nic = "eth0".into();
         s.ethercat_slave = 1;
         s.connected = true;
@@ -4583,7 +4836,7 @@ mod tests {
     #[test]
     fn ethercat_abdfoc_streams_band_pcm_over_rx_pdo_tuning_and_stops_cleanly() {
         let mut s = ethercat_test_state();
-        s.transport = "ethercat".into();
+        s.transport = "ethernet".into();
         s.ethercat_pdo_active = true;
         s.ethercat_has_rx_tuning = true;
         s.ethercat_session_claimed = true;
@@ -4766,9 +5019,9 @@ mod tests {
     }
 
     fn fsaneo_workflow_state() -> RtlinkDaemonState {
-        let path = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
+        let path = crate::project_profiles::yita_dir().join("YITA_100P_C.rtlink.json");
         let mut s = RtlinkDaemonState::initialize(Some(&path), None);
-        s.transport = "ethercat".into();
+        s.transport = "ethernet".into();
         s.ethercat_nic = "eth0".into();
         s.ethercat_slave = 1;
         s.connected = true;
@@ -4969,7 +5222,7 @@ mod tests {
         assert_eq!(sent, vec![0]);
         assert_eq!(s.ethercat_fsaneo_cal_flags, None);
 
-        for (raw, expected) in [(144u8, 15u8), (145, 16), (146, 17), (147, 18), (148, 19)] {
+        for (raw, expected) in [(144u8, 15u8), (145, 16), (146, 17), (147, 18)] {
             assert_eq!(fsaneo_special_cmd(raw), expected);
             assert!(fsaneo_is_calibration_flag(raw));
         }
@@ -5006,9 +5259,9 @@ mod tests {
 
     #[test]
     fn ethercat_holds_pulses_reclaims_ownership_and_supports_compact_reset_and_reboot() {
-        let path = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
+        let path = crate::project_profiles::yita_dir().join("YITA_100P_C.rtlink.json");
         let mut s = RtlinkDaemonState::initialize(Some(&path), None);
-        s.transport = "ethercat".into();
+        s.transport = "ethernet".into();
         s.ethercat_nic = "eth0".into();
         s.ethercat_slave = 1;
         s.connected = true;
@@ -5122,7 +5375,7 @@ mod tests {
 
         let mut reset_state = RtlinkDaemonState::initialize(None, None);
         reset_state.connected = true;
-        reset_state.transport = "ethercat".into();
+        reset_state.transport = "ethernet".into();
         reset_state.ethercat_pdo_active = true;
         reset_state.ethercat_session_claimed = true;
         reset_state.ethercat_has_tx_echo = true;
@@ -5166,7 +5419,7 @@ mod tests {
     fn ethercat_abdfoc_pp_handshake_raises_and_clears_on_feedback_ack() {
         let mut s = RtlinkDaemonState::initialize(None, None);
         s.connected = true;
-        s.transport = "ethercat".into();
+        s.transport = "ethernet".into();
         s.ethercat_pdo_active = true;
         s.ethercat_session_claimed = true;
         s.ethercat_has_tx_echo = true;
@@ -5267,7 +5520,7 @@ mod tests {
 
         let mut s = RtlinkDaemonState::initialize(None, None);
         s.connected = true;
-        s.transport = "ethercat".into();
+        s.transport = "ethernet".into();
         s.ethercat_nic = "eth0".into();
         s.ethercat_pdo_active = true;
         s.ethercat_has_rx_tuning = false;
@@ -5280,7 +5533,7 @@ mod tests {
         assert_eq!(s.sdo_values["sdo.4404"], json!(6.5));
 
         assert!(
-            s.apply_pdo_tuning_rpc(&json!({
+            s.apply_pdo_tuning(&json!({
                 "values": {
                     "sdo.4503": 32.0,
                     "sdo.4404": 8.75,
@@ -5295,7 +5548,7 @@ mod tests {
         assert_eq!(s.pending_tuning_values[4], 32.0);
 
         assert!(
-            s.apply_pdo_tuning_rpc(&json!({"values": {"sdo.4203": 1.5}}))
+            s.apply_pdo_tuning(&json!({"values": {"sdo.4203": 1.5}}))
                 .is_err()
         );
 
@@ -5315,6 +5568,23 @@ mod tests {
         assert!(sdo_ids.contains(&"sdo.4405"));
         assert!(sdo_ids.contains(&"sdo.4304"));
         assert!(sdo_ids.contains(&"sdo.4305"));
+
+        let mut live = fsaneo_workflow_state();
+        live.ethercat_fsaneo_tuning = true;
+        live.ethercat_fsaneo_torque_bank = false;
+        let mut tx = make_fsaneo_tx(0x0021, 9, 0, 6, 9, 3, 0x63, 0, 1, 0);
+        tx[41..45].copy_from_slice(&(0x4300_0000u32 | (1 << 11)).to_le_bytes());
+        assert!(live.decode_fsaneo_feedback(&tx).is_some());
+        assert!(live.ethercat_fsaneo_torque_bank);
+        assert!(live.ethercat_fsaneo_tuning_refresh);
+
+        live.ethercat_fsaneo_tuning_refresh = false;
+        execute_state_action(&mut live, "device.query", &json!({ "refreshTuning": true })).unwrap();
+        assert!(live.ethercat_fsaneo_tuning_refresh);
+
+        live.ethercat_fsaneo_tuning_refresh = false;
+        execute_state_action(&mut live, "sdo.read", &json!({})).unwrap();
+        assert!(live.ethercat_fsaneo_tuning_refresh);
     }
 
     #[test]

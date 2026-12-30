@@ -85,6 +85,7 @@ bool control_exchange_read(ControlExchange *exchange,
     if (!exchange->healthy) {
         sample->output.gate_enabled = sample->output.short_circuit = false;
         sample->output.duty[0] = sample->output.duty[1] = sample->output.duty[2] = .5f;
+        sample->output.input_power_w = 0.0f;
         sample->output.position_valid = false;
         sample->output.motor_position_valid = sample->output.output_position_valid = false;
         sample->frame.source_faults |= FAULT_TIMING;

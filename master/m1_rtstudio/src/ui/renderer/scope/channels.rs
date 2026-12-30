@@ -43,30 +43,151 @@ fn toggle_solo_channel(
     }
 }
 
-pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyElement {
-    let ChannelControls {
-        visible_channels,
-        hidden_channels,
-        channel_styles,
-        style_pop_ch,
-        add_ch_pop_open,
-        user_customized,
-        trig_mode_sig,
-        trig_ch_sig,
-        channel_defs_memo,
-        solo_restore,
-        ..
-    } = controls;
+fn toggle_solo_across_panes(cid: &str, panes: &[ChannelControls]) {
+    let all: Vec<String> = panes
+        .iter()
+        .flat_map(|p| p.visible_channels.get_untracked())
+        .collect();
+    if all.len() <= 1 {
+        for p in panes {
+            let mut hid = p.hidden_channels.get_untracked();
+            if hid.remove(cid) {
+                p.hidden_channels.set(hid);
+            }
+            p.solo_restore.set(None);
+        }
+        return;
+    }
+    let is_solo = panes.iter().all(|p| {
+        let vis = p.visible_channels.get_untracked();
+        let hid = p.hidden_channels.get_untracked();
+        vis.iter().all(|id| {
+            if id == cid {
+                !hid.contains(id)
+            } else {
+                hid.contains(id)
+            }
+        })
+    });
+    if is_solo {
+        let mut restored = Vec::with_capacity(panes.len());
+        let mut any_diff = false;
+        for p in panes {
+            let vis = p.visible_channels.get_untracked();
+            let cur_hid = p.hidden_channels.get_untracked();
+            let prev = p
+                .solo_restore
+                .get_untracked()
+                .filter(|(owner, _)| owner == cid)
+                .map(|(_, set)| {
+                    set.into_iter()
+                        .filter(|id| vis.iter().any(|cur| cur == id))
+                        .collect::<std::collections::BTreeSet<_>>()
+                });
+            p.solo_restore.set(None);
+            if let Some(ref ps) = prev
+                && *ps != cur_hid
+            {
+                any_diff = true;
+            }
+            restored.push(prev);
+        }
+        for (p, prev) in panes.iter().zip(restored) {
+            p.user_customized.set(true);
+            if any_diff {
+                p.hidden_channels.set(prev.unwrap_or_default());
+            } else {
+                p.hidden_channels.set(Default::default());
+            }
+        }
+    } else {
+        for p in panes {
+            let vis = p.visible_channels.get_untracked();
+            let cur_hid = p.hidden_channels.get_untracked();
+            let saved = match p.solo_restore.get_untracked() {
+                Some((_, prev_set)) => prev_set,
+                None => cur_hid,
+            };
+            p.solo_restore.set(Some((cid.to_owned(), saved)));
+            let mut next_hid = std::collections::BTreeSet::new();
+            for id in &vis {
+                if id != cid {
+                    next_hid.insert(id.clone());
+                }
+            }
+            p.user_customized.set(true);
+            p.hidden_channels.set(next_hid);
+        }
+    }
+}
+
+pub(super) fn channel_strip(
+    ctx: &StudioCtx,
+    panel_id: &str,
+    controls: ChannelControls,
+    group_channels: Option<&ScopeGroupChannels>,
+) -> AnyElement {
+    let style_pop_ch = controls.style_pop_ch;
+    let add_ch_pop_open = controls.add_ch_pop_open;
+    let channel_defs_memo = controls.channel_defs_memo;
     let defs = channel_defs_memo.get();
-    let vis = visible_channels.get();
+    let mut all_vis = Vec::new();
+    let mut entries: Vec<(ChannelControls, String)> = Vec::new();
+    let mut group_panes: Vec<ChannelControls> = Vec::new();
+    if let Some(gc) = group_channels {
+        let _ = gc.rev.get();
+        let sub_ids = gc.group.get();
+        let ordered_keys = std::iter::once(gc.root.clone()).chain(
+            sub_ids
+                .into_iter()
+                .map(|id| format!("{}::sub{id}", gc.root)),
+        );
+        let panes_map = gc.panes.borrow();
+        for key in ordered_keys {
+            if let Some(&pane_ctrl) = panes_map.get(&key) {
+                group_panes.push(pane_ctrl);
+                for cid in pane_ctrl.visible_channels.get() {
+                    if !all_vis.contains(&cid) {
+                        all_vis.push(cid.clone());
+                        entries.push((pane_ctrl, cid));
+                    }
+                }
+            }
+        }
+    } else {
+        group_panes.push(controls);
+        for cid in controls.visible_channels.get() {
+            if !all_vis.contains(&cid) {
+                all_vis.push(cid.clone());
+                entries.push((controls, cid));
+            }
+        }
+    }
     let mut chip_row = view()
         .flex()
         .flex_row()
         .flex_shrink_0()
+        .h(px(26.0))
         .items_center()
         .gap_1p5();
 
-    for cid in &vis {
+    for (owner_controls, cid) in &entries {
+        let owner_controls = ChannelControls {
+            style_pop_ch,
+            add_ch_pop_open,
+            ..*owner_controls
+        };
+        let ChannelControls {
+            visible_channels,
+            hidden_channels,
+            channel_styles,
+            user_customized,
+            trig_mode_sig,
+            trig_ch_sig,
+            ..
+        } = owner_controls;
+        let panes_for_solo = group_panes.clone();
+        let panes_for_hide = group_panes.clone();
         let Some((c_idx, ch)) = defs
             .iter()
             .enumerate()
@@ -109,13 +230,18 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                 .on_context_menu(move |_ev: &ContextMenuEvent| {
                     add_ch_pop_open.set(false);
                     style_pop_ch.set(None);
-                    let all = visible_channels.get_untracked();
-                    let mut hidden = hidden_channels.get_untracked();
-                    let mut restore = solo_restore.get_untracked();
-                    toggle_solo_channel(&cid_ctx, &all, &mut hidden, &mut restore);
-                    solo_restore.set(restore);
-                    user_customized.set(true);
-                    hidden_channels.set(hidden);
+                    if panes_for_solo.len() == 1 {
+                        let p = panes_for_solo[0];
+                        let all = p.visible_channels.get_untracked();
+                        let mut hidden = p.hidden_channels.get_untracked();
+                        let mut restore = p.solo_restore.get_untracked();
+                        toggle_solo_channel(&cid_ctx, &all, &mut hidden, &mut restore);
+                        p.solo_restore.set(restore);
+                        p.user_customized.set(true);
+                        p.hidden_channels.set(hidden);
+                    } else {
+                        toggle_solo_across_panes(&cid_ctx, &panes_for_solo);
+                    }
                 })
                 .flex()
                 .flex_row()
@@ -215,7 +341,9 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                                 if !set.remove(&cid_hide) {
                                     set.insert(cid_hide.clone());
                                 }
-                                solo_restore.set(None);
+                                for p in &panes_for_hide {
+                                    p.solo_restore.set(None);
+                                }
                                 user_customized.set(true);
                                 hidden_channels.set(set);
                             })
@@ -279,14 +407,14 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
                         dynamic(move || {
                             if picking.get() {
                                 colors::custom_color(
-                                    controls,
+                                    owner_controls,
                                     id.clone(),
                                     (base_lc, base_dc),
                                     picking,
                                 )
                             } else {
                                 style_menu(
-                                    controls,
+                                    owner_controls,
                                     id.clone(),
                                     title.clone(),
                                     base_lc,
@@ -307,10 +435,18 @@ pub(super) fn channel_strip(ctx: &StudioCtx, controls: ChannelControls) -> AnyEl
         .min_w(px(120.0))
         .items_center()
         .gap_1p5()
-        .child(picker::channel_picker(controls, defs, vis))
+        .child(picker::channel_picker(
+            ctx,
+            panel_id,
+            controls,
+            group_channels,
+            defs,
+            all_vis,
+        ))
         .child(
             scroll()
                 .horizontal()
+                .scrollbar(false)
                 .flex_1()
                 .min_w(px(0.0))
                 .h(px(26.0))
@@ -894,5 +1030,178 @@ mod tests {
         let mut no_restore = None;
         toggle_solo_channel("a", &all, &mut manual_solo, &mut no_restore);
         assert!(manual_solo.is_empty());
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct ChannelStripTestProps {}
+
+    #[component]
+    fn ChannelStripTestView(
+        _props: ChannelStripTestProps,
+        _cx: Scope<NoEvent>,
+    ) -> impl IntoElement {
+        let ctx = StudioCtx::new_headless(json!({}), true);
+        let defs = signal(vec![
+            json!({"id": "tx_output_position_rad", "label": "Tx 输出轴位置"}),
+            json!({"id": "tx_output_velocity_rad_s", "label": "Tx 输出轴速度"}),
+            json!({"id": "rx_output_velocity_rad_s", "label": "Rx 输出轴速度"}),
+        ]);
+        let controls = ChannelControls {
+            visible_channels: signal(vec![
+                "tx_output_position_rad".to_owned(),
+                "tx_output_velocity_rad_s".to_owned(),
+                "rx_output_velocity_rad_s".to_owned(),
+            ]),
+            hidden_channels: signal(BTreeSet::new()),
+            channel_styles: signal(std::collections::BTreeMap::new()),
+            style_pop_ch: signal(None),
+            add_ch_pop_open: signal(false),
+            add_ch_query: signal(String::new()),
+            user_customized: signal(false),
+            scale_mode_sig: signal("auto".to_owned()),
+            trig_mode_sig: signal("auto".to_owned()),
+            trig_ch_sig: signal(String::new()),
+            channel_defs_memo: computed(move || defs.get()),
+            display_units: ctx.display_units,
+            solo_restore: signal(None),
+        };
+        view().flex().flex_row().w(px(360.0)).child(channel_strip(
+            &ctx,
+            "op::scope",
+            controls,
+            None,
+        ))
+    }
+
+    #[test]
+    fn channel_strip_hides_horizontal_scrollbar_and_aligns_pills_with_picker() {
+        use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(360.0), px(60.0)));
+        core.mount_root(&Root::new::<ChannelStripTestView>(
+            ChannelStripTestProps::default,
+        ));
+        let batch = core.commit().expect("mount channel strip");
+
+        let horizontal_scrolls: Vec<(bool, bool)> = batch
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::ScrollConfig {
+                    horizontal: true,
+                    scrollbar_visible,
+                    replaced,
+                    ..
+                } => Some((*scrollbar_visible, *replaced)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(horizontal_scrolls, vec![(false, false)]);
+
+        let text_center_y = |needle: &str| {
+            let id = batch
+                .items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. } if text.text.as_str() == needle => Some(*id),
+                    _ => None,
+                })
+                .expect(needle);
+            let b = core.measure(id).expect("measure text");
+            b.page.y.0 + b.frame.size.height.0 * 0.5
+        };
+        let picker_cy = text_center_y("通道");
+        let chip_cy = text_center_y("Tx 输出轴速度");
+        assert!(
+            (picker_cy - chip_cy).abs() < 0.5,
+            "picker_cy={picker_cy}, chip_cy={chip_cy}"
+        );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct MultiPaneStripProps {}
+
+    #[component]
+    fn MultiPaneStripView(_props: MultiPaneStripProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let ctx = StudioCtx::new_headless(json!({}), true);
+        let defs = signal(vec![
+            json!({"id": "tx_output_position_rad", "label": "Tx 输出轴位置"}),
+            json!({"id": "tx_load_torque_nm", "label": "Tx 负载力矩"}),
+            json!({"id": "tx_motor_temp_c", "label": "Tx 电机温度"}),
+        ]);
+        let defs_memo = computed(move || defs.get());
+        let make_controls = |vis: Vec<&str>| ChannelControls {
+            visible_channels: signal(vis.into_iter().map(str::to_owned).collect()),
+            hidden_channels: signal(BTreeSet::new()),
+            channel_styles: signal(std::collections::BTreeMap::new()),
+            style_pop_ch: signal(None),
+            add_ch_pop_open: signal(false),
+            add_ch_query: signal(String::new()),
+            user_customized: signal(false),
+            scale_mode_sig: signal("dual".to_owned()),
+            trig_mode_sig: signal("auto".to_owned()),
+            trig_ch_sig: signal(String::new()),
+            channel_defs_memo: defs_memo,
+            display_units: ctx.display_units,
+            solo_restore: signal(None),
+        };
+        let pane1 = make_controls(vec!["tx_output_position_rad"]);
+        let pane2 = make_controls(vec!["tx_load_torque_nm", "tx_motor_temp_c"]);
+        let mut map = std::collections::BTreeMap::new();
+        map.insert("op::scope".to_owned(), pane1);
+        map.insert("op::scope::sub1".to_owned(), pane2);
+        let panes = vec![pane1, pane2];
+        pane2
+            .hidden_channels
+            .set(BTreeSet::from(["tx_motor_temp_c".to_owned()]));
+        toggle_solo_across_panes("tx_load_torque_nm", &panes);
+        assert_eq!(
+            pane1.hidden_channels.get_untracked(),
+            BTreeSet::from(["tx_output_position_rad".to_owned()])
+        );
+        assert_eq!(
+            pane2.hidden_channels.get_untracked(),
+            BTreeSet::from(["tx_motor_temp_c".to_owned()])
+        );
+        toggle_solo_across_panes("tx_load_torque_nm", &panes);
+        assert!(pane1.hidden_channels.get_untracked().is_empty());
+        assert_eq!(
+            pane2.hidden_channels.get_untracked(),
+            BTreeSet::from(["tx_motor_temp_c".to_owned()])
+        );
+        let group_channels = ScopeGroupChannels {
+            root: "op::scope".to_owned(),
+            group: signal(vec![1]),
+            panes: Rc::new(RefCell::new(map)),
+            rev: signal(1),
+        };
+        view().flex().flex_row().w(px(640.0)).child(channel_strip(
+            &ctx,
+            "op::scope",
+            pane1,
+            Some(&group_channels),
+        ))
+    }
+
+    #[test]
+    fn channel_strip_aggregates_all_sub_scopes_and_supports_cross_pane_solo() {
+        use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(640.0), px(60.0)));
+        core.mount_root(&Root::new::<MultiPaneStripView>(
+            MultiPaneStripProps::default,
+        ));
+        let batch = core.commit().expect("mount multi-pane channel strip");
+        let labels: Vec<String> = batch
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Text { text, .. } => Some(text.text.to_string()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.iter().any(|s| s == "Tx 输出轴位置"));
+        assert!(labels.iter().any(|s| s == "Tx 负载力矩"));
+        assert!(labels.iter().any(|s| s == "Tx 电机温度"));
     }
 }

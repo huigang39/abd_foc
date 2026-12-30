@@ -5,7 +5,6 @@
 #include "fault.h"
 #include "calibration.h"
 #include <math.h>
-#define TAU 6.28318530717958647692f
 
 static float sweep_profile(float u, float *velocity) {
     const float t = fminf(u, 1.0f - u);
@@ -59,9 +58,10 @@ static void unsupported_calibration_step(DriveState *drive, uint8_t kind, uint32
     drive_state_update(drive, out);
 }
 
-__attribute__((weak)) void torque_ripple_calibration_step(DriveState *drive, uint32_t elapsed_us) {
+__attribute__((weak)) void harmonic_reducer_torque_ripple_calibration_step(DriveState *drive,
+                                                                           uint32_t elapsed_us) {
     (void)elapsed_us;
-    unsupported_calibration_step(drive, 5u, CAL_REASON_RIPPLE_INVALID);
+    unsupported_calibration_step(drive, 5u, CAL_REASON_HARMONIC_REDUCER_TORQUE_RIPPLE_INVALID);
 }
 
 __attribute__((weak)) void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
@@ -100,7 +100,7 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
     calibration_settle_alignment(drive_state);
     if (drive_state->command.calibration_kind == 5u ||
         (drive_state->calibration_kind == 5u && !drive_state->command.calibrate)) {
-        torque_ripple_calibration_step(drive_state, elapsed_us);
+        harmonic_reducer_torque_ripple_calibration_step(drive_state, elapsed_us);
         return;
     }
     if (drive_state->command.calibration_kind == 4u ||
@@ -229,9 +229,9 @@ void calibration_step(DriveState *drive_state, uint32_t elapsed_us) {
         const float u = fminf(1.0f, drive_state->calibration_time_s / cal->sweep_s);
         float velocity;
         const float progress = sweep_profile(u, &velocity);
-        angle = (reverse ? 1.0f - progress : progress) * TAU;
+        angle = (reverse ? 1.0f - progress : progress) * MATH_TAU;
         if (drive_state->calibration_time_s < cal->sweep_s)
-            omega = direction * (velocity / cal->sweep_s) * TAU;
+            omega = direction * (velocity / cal->sweep_s) * MATH_TAU;
         if (drive_state->calibration_time_s >= cal->sweep_s + cal->hold_s) {
             const float travel = fabsf(drive_state->calibration_motion) * drive_config->pole_pairs;
             if (!isfinite(travel) || travel <= ANGLE_MIN_TRAVEL) {

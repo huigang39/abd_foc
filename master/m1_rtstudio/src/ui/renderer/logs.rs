@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::widgets::compact_icon_btn_stateful;
 
 pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let rows_path = block["rowsPath"]
@@ -191,38 +192,15 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                         .gap_1p5()
                         .flex_1()
                         .min_w(px(180.0))
-                        .child(
-                            view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .flex_1()
-                                .min_w(px(96.0))
-                                .max_w(px(240.0))
-                                .h(px(28.0))
-                                .px_2()
-                                .gap_1p5()
-                                .rounded(px(7.0))
-                                .bg(pal::field_bg())
-                                .border_1()
-                                .border_color(pal::FIELD_BORDER)
-                                .hover(|h| h.border_color(pal::BORDER_STRONG))
-                                .child(icon_svg("search", 12.5).text_color(pal::TEXT_FAINT))
-                                .child(
-                                    crate::ui::widgets::editable_input(
-                                        search_query,
-                                        nsh_core::element::element_ref(),
-                                    )
-                                    .on_focus(move || search_focused.set(true))
-                                    .on_blur(move || search_focused.set(false))
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .text_xs()
-                                    .text_color(pal::TEXT_PRIMARY)
-                                    .bg(AdaptiveColor::TRANSPARENT)
-                                    .placeholder("搜索来源或消息"),
-                                ),
-                        )
+                        .child(view().flex_1().min_w(px(96.0)).max_w(px(240.0)).child(
+                            search_filter_box(
+                                search_query,
+                                "搜索来源或消息",
+                                28.0,
+                                "logs",
+                                Some(search_focused),
+                            ),
+                        ))
                         .child(dynamic(move || {
                             let sel = selection.get();
                             let rows = filtered_logs.get();
@@ -248,10 +226,10 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                         .child(dynamic(move || {
                             let c_clr = clear_ctx.clone();
                             let empty = logs.get().is_empty();
-                            action_btn(
-                                "清空",
-                                Some("trash"),
-                                BtnTone::Outline,
+                            compact_icon_btn_stateful(
+                                "trash",
+                                "清空日志",
+                                false,
                                 empty,
                                 move || {
                                     selection.set(LogSelection::None);
@@ -276,23 +254,24 @@ pub(super) fn render_log_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .min_h(px(0.0))
                 .overflow_hidden()
                 .on_press_down(move |_: &PressEvent| body_focus.focus())
-                .child(dynamic(move || {
-                    let items = filtered_logs.get();
-                    if items.is_empty() {
-                        let msg = if logs.get().is_empty() {
-                            "暂无日志记录"
-                        } else {
-                            "无匹配的日志记录"
-                        };
-                        return empty_state("logs", msg);
-                    }
+                .child(
                     scroll()
                         .flex_1()
                         .w_full()
                         .min_h(px(0.0))
-                        .child(log_rows(items, selection, focus, &copy_ctx))
-                        .into_element()
-                })),
+                        .child(dynamic(move || {
+                            let items = filtered_logs.get();
+                            if items.is_empty() {
+                                let msg = if logs.get().is_empty() {
+                                    "暂无日志记录"
+                                } else {
+                                    "无匹配的日志记录"
+                                };
+                                return empty_state("logs", msg);
+                            }
+                            log_rows(items, selection, focus, &copy_ctx)
+                        })),
+                ),
         )
         .into_element()
 }
@@ -366,9 +345,11 @@ fn sanitize_tsv_cell(raw: &str) -> String {
 }
 
 fn log_line(row: &Value) -> String {
-    ["date", "timestamp", "level", "source", "message"]
-        .map(|k| sanitize_tsv_cell(row[k].as_str().unwrap_or_default()))
-        .join("\t")
+    let ts = sanitize_tsv_cell(format_log_timestamp(row).trim());
+    let lvl = log_level_label(row["level"].as_str().unwrap_or("info"));
+    let src = sanitize_tsv_cell(log_source_label(row["source"].as_str().unwrap_or("-")));
+    let msg = sanitize_tsv_cell(row["message"].as_str().unwrap_or_default());
+    [ts.as_str(), lvl, src.as_str(), msg.as_str()].join("\t")
 }
 
 fn selected_text(rows: &[Value], selected: &LogSelection) -> (usize, String) {
@@ -489,9 +470,9 @@ pub(crate) fn log_source_label(src: &str) -> &str {
         "backup" => "备份",
         "sound" | "audio" | "acoustic" | "band" => "音效",
         "drive" => "驱动器",
-        "jlink" => "J-Link",
-        "ethercat" => "EtherCAT",
-        "canfd" => "CAN-FD",
+        "debugger" => "调试器",
+        "ethernet" => "以太网",
+        "can" => "CAN",
         "serial" => "串口",
         other => other,
     }
@@ -790,13 +771,15 @@ mod tests {
     #[test]
     fn copy_uses_single_row_drag_range_disjoint_set_or_all_in_display_order() {
         let rows = [
-            json!({"date":"今天","timestamp":"15:51","level":"warn","source":"jlink","message":"中断"}),
+            json!({"date":"2026-12-29","timestamp":"15:06:55.938","level":"info","source":"control","message":"已启动波形激励."}),
+            json!({"date":"今天","timestamp":"15:51","level":"warn","source":"debugger","message":"中断"}),
             json!({"message":"启动 20 °C"}),
-            json!({"level":"info","source":"sdo","message":"完成"}),
+            json!({"timeS":12.5,"level":"info","source":"sdo","message":"完成"}),
         ];
-        let line0 = "今天\t15:51\twarn\tjlink\t中断";
-        let line1 = "\t\t\t\t启动 20 °C";
-        let line2 = "\t\tinfo\tsdo\t完成";
+        let line0 = "2026-12-29 15:06:55.938\t信息\t运动控制\t已启动波形激励.";
+        let line1 = "今天 15:51\t警告\t调试器\t中断";
+        let line2 = "0.00 s\t信息\t-\t启动 20 °C";
+        let line3 = "12.50 s\t信息\t参数\t完成";
         assert_eq!(
             selected_text(&rows, &LogSelection::Range(0, 0)),
             (1, line0.to_owned())
@@ -805,22 +788,24 @@ mod tests {
             selected_text(&rows, &LogSelection::Range(0, 1)),
             (2, format!("{line0}\r\n{line1}"))
         );
-        let set = std::collections::BTreeSet::from([0usize, 2usize]);
+        let set = std::collections::BTreeSet::from([1usize, 3usize]);
         assert_eq!(
             selected_text(&rows, &LogSelection::Set(set)),
-            (2, format!("{line0}\r\n{line2}"))
+            (2, format!("{line1}\r\n{line3}"))
         );
         assert_eq!(
             selected_text(&rows, &LogSelection::All),
-            (3, format!("{line0}\r\n{line1}\r\n{line2}"))
+            (4, format!("{line0}\r\n{line1}\r\n{line2}\r\n{line3}"))
         );
         assert_eq!(
             selected_text(&rows, &LogSelection::None),
             (0, String::new())
         );
         assert_eq!(
-            log_line(&json!({"level":"error","source":"sdo","message":"第一行\n\n详细原因"})),
-            "\t\terror\tsdo\t第一行 详细原因"
+            log_line(
+                &json!({"timeS":1.25,"level":"error","source":"sdo","message":"第一行\n\n详细原因"})
+            ),
+            "1.25 s\t错误\t参数\t第一行 详细原因"
         );
         assert_eq!(row_index_at_y(&[(0.0, 28.0), (28.0, 56.0)], -5.0), Some(0));
         assert_eq!(row_index_at_y(&[(0.0, 28.0), (28.0, 56.0)], 42.0), Some(1));

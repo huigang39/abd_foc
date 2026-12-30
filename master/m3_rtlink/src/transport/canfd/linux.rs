@@ -24,6 +24,17 @@ const ARPHRD_CAN_TYPE: &str = "280";
 static OPEN_SOCKETCAN_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawClassicCanFrame {
+    can_id: u32,
+    can_dlc: u8,
+    pad: u8,
+    res0: u8,
+    res1: u8,
+    data: [u8; 8],
+}
+
+#[repr(C)]
 #[derive(Clone, Copy)]
 struct RawCanFdFrame {
     can_id: u32,
@@ -147,7 +158,25 @@ impl ZlgCanFdChannel {
         adapter_id: &str,
         nominal_bps: u32,
         data_bps: u32,
+        termination: bool,
+    ) -> Result<Self, String> {
+        Self::open_with_mode(adapter_id, nominal_bps, data_bps, termination, false)
+    }
+
+    pub fn open_classic(
+        adapter_id: &str,
+        nominal_bps: u32,
+        termination: bool,
+    ) -> Result<Self, String> {
+        Self::open_with_mode(adapter_id, nominal_bps, nominal_bps, termination, true)
+    }
+
+    fn open_with_mode(
+        adapter_id: &str,
+        nominal_bps: u32,
+        data_bps: u32,
         _termination: bool,
+        classic_only: bool,
     ) -> Result<Self, String> {
         let ifname = resolve_ifname(adapter_id)?;
         if ifname.len() >= libc::IFNAMSIZ {
@@ -179,7 +208,7 @@ impl ZlgCanFdChannel {
                 std::mem::size_of::<libc::c_int>() as libc::socklen_t,
             )
         };
-        if fd_ok < 0 {
+        if fd_ok < 0 && !classic_only {
             unsafe {
                 let _ = libc::close(fd);
             }
@@ -293,6 +322,46 @@ impl ZlgCanFdChannel {
                 break;
             }
         }
+    }
+
+    pub fn send_classic(&self, id: u32, extended: bool, payload: &[u8]) -> Result<(), String> {
+        if self.fd < 0 {
+            return Err("SocketCAN 通道已关闭".into());
+        }
+        if payload.len() > 8 {
+            return Err("经典 CAN 2.0 帧负载长度超过 8 字节".into());
+        }
+        let mut frame = RawClassicCanFrame {
+            can_id: (id & if extended { 0x1FFF_FFFF } else { 0x7FF })
+                | if extended { CAN_EFF_FLAG_VAL } else { 0 },
+            can_dlc: payload.len() as u8,
+            pad: 0,
+            res0: 0,
+            res1: 0,
+            data: [0u8; 8],
+        };
+        frame.data[..payload.len()].copy_from_slice(payload);
+        let frame_size = std::mem::size_of::<RawClassicCanFrame>();
+        let written = unsafe {
+            libc::send(
+                self.fd,
+                (&frame as *const RawClassicCanFrame).cast(),
+                frame_size,
+                libc::MSG_DONTWAIT,
+            )
+        };
+        if written == frame_size as isize {
+            Ok(())
+        } else {
+            Err(format!(
+                "SocketCAN 发送 CAN 2.0 帧失败: {}",
+                std::io::Error::last_os_error()
+            ))
+        }
+    }
+
+    pub fn receive_classic_batch(&mut self, timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
+        self.receive_batch(timeout_ms)
     }
 
     pub fn send_fd(

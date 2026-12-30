@@ -165,6 +165,37 @@ impl WindowFft {
         }
         Some((mean, points))
     }
+
+    pub fn spectrum_precomputed(
+        &mut self,
+        mean: f64,
+        mut fill_segment: impl FnMut(usize, &mut [f64]),
+    ) -> Vec<[f64; 2]> {
+        let size = self.size;
+        let window = self.static_window.unwrap_or(&self.custom_window);
+        let count = window.len();
+        let segments = self.samples.len().div_ceil(size).min(MAX_FFT_SEGMENTS);
+        let mut points = vec![[0., 0.]; size / 2 + 1];
+        points[0][1] = mean.abs();
+        self.real_buf[count..].fill(0.0);
+        for part in 0..segments {
+            let offset =
+                self.samples.start + part * (self.samples.len() - count) / (segments - 1).max(1);
+            fill_segment(offset, &mut self.real_buf[..count]);
+            for (slot, &weight) in self.real_buf[..count].iter_mut().zip(window.iter()) {
+                *slot = (*slot - mean) * weight;
+            }
+            fft::accumulate_real_power(&self.real_buf, &mut self.re, &mut self.im, &mut points);
+        }
+        let inv_seg = 1.0 / segments as f64;
+        let half = size / 2;
+        for (k, point) in points.iter_mut().enumerate().skip(1) {
+            let scale = if k == half { self.gain } else { 2. * self.gain };
+            point[0] = k as f64 * self.bin_hz;
+            point[1] = (point[1] * inv_seg).sqrt() * scale;
+        }
+        points
+    }
 }
 
 #[cfg(test)]

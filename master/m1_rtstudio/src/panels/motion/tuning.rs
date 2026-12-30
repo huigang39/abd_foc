@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::widgets::tuning_slider;
+use crate::ui::widgets::{empty_state_compact, empty_state_compact_warning, tuning_slider};
 use nsh_core::element::blocking;
 
 mod model;
@@ -450,10 +450,12 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
             if let Some(mode) = syncing_mode.get()
                 && current_groups.iter().any(|g| g.matches(mode))
             {
-                let body = text("正在读取设备参数...")
-                    .text_xs()
-                    .text_color(pal::TEXT_MUTED);
-                return section_card("参数", "", None, body.into_element());
+                return section_card(
+                    "参数",
+                    "",
+                    None,
+                    empty_state_compact("loader-circle", "正在读取设备参数..."),
+                );
             }
             return view().into_element();
         };
@@ -497,17 +499,12 @@ pub(super) fn panel(ctx: &StudioCtx, settings: &Value) -> AnyElement {
             });
         let mut body = view().flex().flex_col().gap_3().w_full();
         if read_failed {
-            body = body.child(
-                text("读取失败, 请重新读取 SDO")
-                    .text_xs()
-                    .text_color(pal::DANGER),
-            );
+            body = body.child(empty_state_compact_warning(
+                "triangle-alert",
+                "读取失败, 请重新读取 SDO",
+            ));
         } else if read_pending && visible.is_empty() {
-            body = body.child(
-                text("正在读取设备参数...")
-                    .text_xs()
-                    .text_color(pal::TEXT_MUTED),
-            );
+            body = body.child(empty_state_compact("loader-circle", "正在读取设备参数..."));
         } else {
             let tabs = visible
                 .iter()

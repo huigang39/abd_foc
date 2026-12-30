@@ -60,16 +60,23 @@ except ModuleNotFoundError:
 ')
 fi
 
+RAW_HOST_ARCH=$(uname -m)
+case "$RAW_HOST_ARCH" in
+    arm64|aarch64) HOST_NORM_ARCH="arm64" ;;
+    x86_64) HOST_NORM_ARCH="x64" ;;
+    *)
+        echo "Unsupported macOS host architecture: $RAW_HOST_ARCH" >&2
+        exit 1
+        ;;
+esac
+
 if [ -z "$ARCH" ]; then
-    HOST_ARCH=$(uname -m)
-    case "$HOST_ARCH" in
-        arm64|aarch64) ARCH="arm64" ;;
-        x86_64) ARCH="x64" ;;
-        *)
-            echo "Unsupported macOS architecture: $HOST_ARCH" >&2
-            exit 1
-            ;;
-    esac
+    ARCH="$HOST_NORM_ARCH"
+fi
+
+CAN_EXEC_TARGET=0
+if [ "$HOST_NORM_ARCH" = "$ARCH" ] || { [ "$HOST_NORM_ARCH" = "arm64" ] && [ "$ARCH" = "x64" ]; }; then
+    CAN_EXEC_TARGET=1
 fi
 
 case "$ARCH" in
@@ -96,10 +103,18 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
 fi
 
 if [ "$SKIP_TESTS" -eq 0 ]; then
-    if [ "$CI_MODE" -eq 1 ]; then
-        python3 "$REPO_ROOT/test/run.py" --ci --bin-dir "$BIN_DIR"
+    if [ "$CAN_EXEC_TARGET" -eq 1 ]; then
+        if [ "$CI_MODE" -eq 1 ]; then
+            python3 "$REPO_ROOT/test/run.py" --ci --bin-dir "$BIN_DIR"
+        else
+            python3 "$REPO_ROOT/test/run.py" --bin-dir "$BIN_DIR"
+        fi
     else
-        python3 "$REPO_ROOT/test/run.py" --bin-dir "$BIN_DIR"
+        if [ "$CI_MODE" -eq 1 ]; then
+            python3 "$REPO_ROOT/test/run.py" --ci
+        else
+            python3 "$REPO_ROOT/test/run.py"
+        fi
     fi
 fi
 
@@ -117,10 +132,24 @@ for bin in rtstudio rtcode rtlink rtscope; do
     chmod 755 "$MACOS_DIR/$bin"
 done
 
-REPORTED_VER=$("$MACOS_DIR/rtstudio" --version --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
-if [ "$REPORTED_VER" != "$VERSION" ]; then
-    echo "Executable version mismatch: expected $VERSION, got $REPORTED_VER" >&2
-    exit 1
+if [ "$CAN_EXEC_TARGET" -eq 1 ]; then
+    REPORTED_VER=$("$MACOS_DIR/rtstudio" --version --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
+    if [ "$REPORTED_VER" != "$VERSION" ]; then
+        echo "Executable version mismatch: expected $VERSION, got $REPORTED_VER" >&2
+        exit 1
+    fi
+else
+    EXPECTED_LIPO="x86_64"
+    if [ "$ARCH" = "arm64" ]; then
+        EXPECTED_LIPO="arm64"
+    fi
+    for bin in rtstudio rtcode rtlink rtscope; do
+        ACTUAL_LIPO=$(lipo -archs "$MACOS_DIR/$bin")
+        if [ "$ACTUAL_LIPO" != "$EXPECTED_LIPO" ]; then
+            echo "Executable architecture mismatch for $bin: expected $EXPECTED_LIPO, got $ACTUAL_LIPO" >&2
+            exit 1
+        fi
+    done
 fi
 
 python3 - "$REPO_ROOT" "$RES_DIR" <<'PY'

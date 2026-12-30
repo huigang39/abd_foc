@@ -140,6 +140,9 @@ impl RtlinkDaemonState {
                         }
                         let mut decoded = spec.tx_pdo.decode_entries(&f.data);
                         decode_diagnostics(&f.data, &mut decoded);
+                        if let Some(trq) = decoded.get_mut("rx_torque_nm") {
+                            *trq = self.current_a_to_output_torque_nm(*trq);
+                        }
                         if let Some(bits) = decoded.get_mut("completed_calibrations") {
                             let low = u32::from(*bits as u8 & 0x7f);
                             let high = if f.data[54] & 0x80 == 0 {
@@ -193,6 +196,7 @@ impl RtlinkDaemonState {
                             self.txpdo_values
                                 .insert("electrical_angle_rad".into(), elec);
                         }
+                        let _ = self.update_derived_power_channels(None);
                         let wall_s = self.started.elapsed().as_secs_f64();
                         let raw_sample_t = if let Some(hw_us) = stamp {
                             let scale = spec.tx_pdo.timestamp_scale_sec.unwrap_or(1e-6);
@@ -445,7 +449,10 @@ impl RtlinkDaemonState {
             if routed_off != 16 {
                 crate::canfd::encode_scalar_into(payload, 16, "f32", eff_trq_ff);
             }
-            if desired_mode == 10 && eff_id.is_finite() && eff_id != 0.0 {
+            if self.mode_supports_id_target(i64::from(desired_mode))
+                && eff_id.is_finite()
+                && eff_id != 0.0
+            {
                 crate::canfd::encode_scalar_into(payload, 20, "f32", eff_id);
             }
 

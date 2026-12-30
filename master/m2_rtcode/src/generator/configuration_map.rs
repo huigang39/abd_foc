@@ -49,11 +49,12 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "sliding_mode_observer_enabled" => "algo-observer",
         "torque.friction"
         | "torque.cogging"
-        | "torque.harmonic"
+        | "torque.harmonic_reducer_torque_harmonic"
         | "torque.vibration_damping"
+        | "torque.thermal_gradient"
         | "friction_configured"
         | "cogging_configured"
-        | "harmonic_configured" => "algo-compensator",
+        | "harmonic_reducer_torque_harmonic_configured" => "algo-compensator",
         "torque.zero"
         | "torque.zero_enabled"
         | "torque.residual"
@@ -78,8 +79,8 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "friction_heat_limit_a"
         | "friction_heat_rate"
         | "friction_identification_enabled"
-        | "torque_ripple_identification"
-        | "torque_ripple_identification_enabled"
+        | "harmonic_reducer_torque_ripple_identification"
+        | "harmonic_reducer_torque_ripple_identification_enabled"
         | "cogging_identification"
         | "calibration_current_a"
         | "calibration_enabled"

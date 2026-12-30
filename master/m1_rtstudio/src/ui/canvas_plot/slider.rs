@@ -144,14 +144,11 @@ pub fn paint_value_slider_canvas(
 
     let (val_txt, unit_txt) = if let Some(text) = raw_value_text {
         (text, String::new())
-    } else if val.abs() >= 1000.0 || (!dragging && val != 0.0 && val.abs() <= 0.001) {
-        let (t, u_disp, _) = crate::ui::format::format_si_scaled(Some(val), unit);
-        (t, u_disp)
-    } else {
+    } else if dragging {
         let max_dec = if w < 115.0 {
-            if val.abs() >= 100.0 {
+            if safe_val.abs() >= 100.0 {
                 1usize
-            } else if val.abs() >= 10.0 {
+            } else if safe_val.abs() >= 10.0 {
                 2usize
             } else {
                 3usize
@@ -159,16 +156,24 @@ pub fn paint_value_slider_canvas(
         } else {
             4usize
         };
-        let decimals = ((4.0 - sp.log10().floor()).clamp(1.0, 4.0) as usize).min(max_dec);
-        let raw = format!("{val:.decimals$}");
+        let decimals = ((4.0 - sp.log10().floor()).clamp(0.0, 4.0) as usize).min(max_dec);
+        let raw = format!("{safe_val:.decimals$}");
         let trimmed = raw.trim_end_matches('0').trim_end_matches('.');
         let clean = if trimmed.is_empty() || trimmed == "-0" {
-            "0".to_owned()
+            if safe_val != 0.0 && safe_val.abs() >= 1e-12 {
+                crate::ui::format::format_smart_num(safe_val)
+            } else {
+                "0".to_owned()
+            }
         } else {
             trimmed.to_owned()
         };
-        let norm_u = if unit == "kHz" { "kHz" } else { unit };
-        (clean, norm_u.to_owned())
+        (clean, crate::ui::format::normalize_unit_label(unit))
+    } else {
+        (
+            crate::ui::format::format_smart_num(safe_val),
+            crate::ui::format::normalize_unit_label(unit),
+        )
     };
 
     let arrow_alpha = if dragging || hovered { 0.90 } else { 0.45 };

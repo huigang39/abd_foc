@@ -70,9 +70,9 @@ impl CaseStatus {
 }
 
 pub const COMM_TRANSPORTS: &[(&str, &str)] = &[
-    ("jlink", "J-Link"),
-    ("ethercat", "EtherCAT"),
-    ("canfd", "CAN-FD"),
+    ("debugger", "调试器"),
+    ("ethernet", "以太网"),
+    ("can", "CAN"),
 ];
 
 pub fn transport_label(id: &str) -> &str {
@@ -239,7 +239,7 @@ fn sleep_cancellable(duration: Duration, cancel: &AtomicBool) -> Result<(), Stri
     Ok(())
 }
 
-fn rpc_ok(
+fn call_ok(
     orch: &SharedOrchestrator,
     service: &str,
     method: &str,
@@ -266,7 +266,7 @@ fn call_sdo_retry(
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
         check_cancelled(cancel)?;
-        match rpc_ok(orch, "rtlink", method, params.clone()) {
+        match call_ok(orch, "rtlink", method, params.clone()) {
             Ok(v) => return Ok(v),
             Err(err)
                 if (err.contains(rt_shared::diagnostics::SDO_BUSY)
@@ -281,7 +281,7 @@ fn call_sdo_retry(
 }
 
 fn ensure_connected(orch: &SharedOrchestrator) -> Result<Value, String> {
-    let fast = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+    let fast = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
     if fast["connected"] != true {
         return Err("尚未连接设备, 请先在顶部连接设备".into());
     }
@@ -498,7 +498,7 @@ fn ensure_transport_connected(
     cancel: &AtomicBool,
 ) -> Result<Value, String> {
     check_cancelled(cancel)?;
-    let fast = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+    let fast = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
     let cur_transport = fast["transport"].as_str().unwrap_or("");
     let connected = fast["connected"] == true;
     if connected && cur_transport == target_transport {
@@ -506,11 +506,11 @@ fn ensure_transport_connected(
     }
     if connected {
         ensure_disabled(orch, cancel)?;
-        rpc_ok(orch, "rtlink", "device.disconnect", json!({}))?;
+        call_ok(orch, "rtlink", "device.disconnect", json!({}))?;
         sleep_cancellable(Duration::from_millis(120), cancel)?;
     }
     if cur_transport != target_transport {
-        rpc_ok(
+        call_ok(
             orch,
             "rtlink",
             "device.configure",
@@ -532,7 +532,7 @@ fn ensure_transport_connected(
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
         check_cancelled(cancel)?;
-        let st = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+        let st = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
         if st["connected"] == true && st["transport"].as_str() == Some(target_transport) {
             return Ok(st);
         }
@@ -1109,7 +1109,7 @@ mod tests {
             &empty_criteria,
             "NEO_75H_LD",
             "STM32H745",
-            "jlink",
+            "debugger",
             "SN-01",
         );
         assert_eq!(j["suiteKind"], "release");
@@ -1126,7 +1126,7 @@ mod tests {
             &empty_criteria,
             "NEO_75H_LD",
             "STM32H745",
-            "jlink",
+            "debugger",
             "SN-01",
         );
         assert!(md.contains("发版测试报告 — NEO_75H_LD (FAIL)"));
@@ -1176,7 +1176,7 @@ mod tests {
             &empty_criteria,
             "NEO_75H_LD",
             "STM32H745",
-            "jlink",
+            "debugger",
             "SN-03",
         );
         let item = j["items"]
@@ -1195,7 +1195,7 @@ mod tests {
             &empty_criteria,
             "NEO_75H_LD",
             "STM32H745",
-            "jlink",
+            "debugger",
             "SN-03",
         );
         assert!(md.contains("出厂测试报告"));
@@ -1229,7 +1229,7 @@ mod tests {
             &empty_criteria,
             "NEO_75H_LD",
             "STM32H745",
-            "jlink",
+            "debugger",
             "SN-02",
         );
         assert_eq!(j["summary"]["requiredPending"], 0);
@@ -1257,21 +1257,21 @@ mod tests {
         let suite: TestSuiteSpec = serde_json::from_str(DEFAULT_CATALOG_JSON).unwrap();
         let mut tr = BTreeMap::new();
         tr.insert(
-            "jlink".into(),
+            "debugger".into(),
             TransportResult {
                 status: CaseStatus::Pass,
                 seconds: 0.3,
-                detail: "jlink, 996 Hz, TxPDO 24 通道".into(),
-                metrics: json!({"transport": "jlink", "sampleHz": 996.0}),
+                detail: "debugger, 996 Hz, TxPDO 24 通道".into(),
+                metrics: json!({"transport": "debugger", "sampleHz": 996.0}),
             },
         );
         tr.insert(
-            "canfd".into(),
+            "can".into(),
             TransportResult {
                 status: CaseStatus::Fail,
                 seconds: 0.2,
-                detail: "CAN-FD 连接失败".into(),
-                metrics: json!({"transport": "canfd"}),
+                detail: "CAN 连接失败".into(),
+                metrics: json!({"transport": "can"}),
             },
         );
         let mut recs = BTreeMap::new();
@@ -1280,7 +1280,7 @@ mod tests {
             CaseRecord {
                 status: CaseStatus::Fail,
                 seconds: 0.2,
-                detail: "CAN-FD 连接失败".into(),
+                detail: "CAN 连接失败".into(),
                 transport_results: tr,
                 ..Default::default()
             },
@@ -1295,7 +1295,7 @@ mod tests {
             &empty,
             "NEO_75H_LD",
             "STM32H745",
-            "canfd",
+            "can",
             "SN-03",
         );
         let pdo = j["items"]
@@ -1304,8 +1304,8 @@ mod tests {
             .iter()
             .find(|i| i["id"] == "comm_pdo_link")
             .unwrap();
-        assert_eq!(pdo["transports"]["jlink"]["status"], "pass");
-        assert_eq!(pdo["transports"]["canfd"]["status"], "fail");
+        assert_eq!(pdo["transports"]["debugger"]["status"], "pass");
+        assert_eq!(pdo["transports"]["can"]["status"], "fail");
     }
 
     #[test]

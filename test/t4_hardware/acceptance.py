@@ -25,9 +25,11 @@ def validate_options(args, board):
         raise ValueError(f"采样率必须为 {board.min_sample_hz:g} 至 50000 Hz")
     if not 0.1 <= args.motion_s <= 60:
         raise ValueError("单次限时试转时长必须为 0.1 至 60 s")
-    if args.transport == "canfd" and not 1 <= args.node_id <= 31:
-        raise ValueError("CAN-FD 节点号必须为 1 至 31")
-    if args.transport == "ethercat" and not 1 <= args.slave <= 255:
+    if args.transport == "can":
+        max_node = 127 if getattr(args, "protocol", "canfd") == "canopen" else 31
+        if not 1 <= args.node_id <= max_node:
+            raise ValueError(f"CAN 节点号必须为 1 至 {max_node}")
+    if args.transport == "ethernet" and getattr(args, "protocol", "ethercat") == "ethercat" and not 1 <= args.slave <= 255:
         raise ValueError("EtherCAT 从站序号必须为 1 至 255")
     if args.manual_power_cycle and (args.transport == "virtual" or not args.device_sn):
         raise ValueError("人工掉电验证需要指定实机通信方式和 --device-sn")

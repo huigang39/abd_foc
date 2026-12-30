@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::widgets::compact_icon_btn_stateful;
 
 pub(super) fn render_device_status(ctx: &StudioCtx) -> AnyElement {
     let c = ctx.clone();
@@ -90,13 +91,14 @@ fn diagnostic_card(
     let is_faults_card = card["id"] == "faults";
     let can_clear = can_clear_faults(card, connected);
 
-    let card_border = match c_badge_tone {
-        "danger" => pal::DANGER_BORDER,
-        "warning" => pal::WARNING_BORDER,
-        _ => pal::BORDER,
+    let (card_border, hover_border) = match c_badge_tone {
+        "danger" => (pal::DANGER_BORDER, pal::DANGER),
+        "warning" => (pal::WARNING_BORDER, pal::WARNING),
+        _ => (pal::BORDER, pal::brand_border()),
     };
 
     let mut card_el = view()
+        .app_class(crate::ui::theme::CARD_HOVER_CLASS)
         .flex()
         .flex_col()
         .w_full()
@@ -106,6 +108,7 @@ fn diagnostic_card(
         .bg(pal::card_bg())
         .border_1()
         .border_color(card_border)
+        .hover(move |h| h.border_color(hover_border).bg(pal::CARD_HOVER_BG))
         .child(diagnostic_card_header(
             title,
             frequency,
@@ -124,6 +127,7 @@ fn diagnostic_card(
                 let prob = m["problem"].as_bool() == Some(true);
                 row = row.child(
                     view()
+                        .app_class(crate::ui::theme::SUBCARD_HOVER_CLASS)
                         .flex()
                         .flex_col()
                         .flex_1()
@@ -141,6 +145,13 @@ fn diagnostic_card(
                             pal::DANGER_BORDER
                         } else {
                             pal::BORDER
+                        })
+                        .hover(move |h| {
+                            h.border_color(if prob {
+                                pal::DANGER
+                            } else {
+                                pal::brand_border()
+                            })
                         })
                         .child(text(m_lbl).text_xs().text_color(pal::TEXT_MUTED))
                         .child(
@@ -268,21 +279,32 @@ fn diagnostic_card(
             let success_msg = act["successMessage"].as_str().map(str::to_owned);
             let disabled = !connected || act["disabled"].as_bool() == Some(true);
             let owner = c.clone();
-            act_row = act_row.child(action_btn_flex(
-                label,
-                icon.as_deref(),
-                BtnTone::Outline,
-                disabled,
-                false,
-                true,
-                move || {
+            let btn_el = if icon.as_deref() == Some("trash") {
+                compact_icon_btn_stateful("trash", label, false, disabled, move || {
                     owner.call_rtlink(
                         &action_method,
                         action_params.clone(),
                         success_msg.as_deref(),
                     );
-                },
-            ));
+                })
+            } else {
+                action_btn_flex(
+                    label,
+                    icon.as_deref(),
+                    BtnTone::Outline,
+                    disabled,
+                    false,
+                    true,
+                    move || {
+                        owner.call_rtlink(
+                            &action_method,
+                            action_params.clone(),
+                            success_msg.as_deref(),
+                        );
+                    },
+                )
+            };
+            act_row = act_row.child(btn_el);
         }
         card_el = card_el.child(act_row);
     }

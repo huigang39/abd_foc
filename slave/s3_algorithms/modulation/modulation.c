@@ -12,7 +12,7 @@ static bool valid(const ModulationConfig *config) {
 FAST_FUNC float modulation_voltage_limit(const ModulationConfig *config, float bus_v) {
     if (!valid(config) || !isfinite(bus_v) || bus_v <= 0.0f)
         return 0.0f;
-    const float scale = config->method == MODULATION_SPWM ? 0.5f : 0.5773502691896258f;
+    const float scale = config->method == MODULATION_SPWM ? 0.5f : MATH_INV_SQRT3;
     return bus_v * (config->duty_max - config->duty_min) * scale;
 }
 
@@ -26,8 +26,8 @@ FAST_FUNC bool modulation_step(
         return false;
     const float phase[3] = {
         alpha_v,
-        -0.5f * alpha_v + 0.8660254037844386f * beta_v,
-        -0.5f * alpha_v - 0.8660254037844386f * beta_v,
+        -0.5f * alpha_v + MATH_HALF_SQRT3 * beta_v,
+        -0.5f * alpha_v - MATH_HALF_SQRT3 * beta_v,
     };
     const float common = config->method == MODULATION_SPWM
                              ? 0.0f

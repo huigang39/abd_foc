@@ -1,6 +1,6 @@
 #include "vibration_damping.h"
+#include "math_constants.h"
 #include <math.h>
-#define TAU 6.28318530717958647692f
 
 bool vibration_damping_step(const VibrationDampingConfig *config,
                             VibrationDampingState *state,
@@ -30,9 +30,9 @@ bool vibration_damping_step(const VibrationDampingConfig *config,
         return true;
     }
 
-    const float k_hp = TAU * config->highpass_hz * dt;
+    const float k_hp = MATH_TAU * config->highpass_hz * dt;
     const float a_hp = k_hp / (1.0f + k_hp);
-    const float k_lp = TAU * config->lowpass_hz * dt;
+    const float k_lp = MATH_TAU * config->lowpass_hz * dt;
     const float a_lp = k_lp / (1.0f + k_lp);
 
     state->torque_lp_hp += a_hp * (load_torque_nm - state->torque_lp_hp);

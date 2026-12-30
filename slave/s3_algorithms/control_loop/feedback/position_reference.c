@@ -1,15 +1,13 @@
 #include "position_reference.h"
 #include "drive.h"
 #include "fault.h"
+#include "math_constants.h"
 #include <math.h>
 
-static const double position_period_rad = 6.28318530717958647692;
-
 static double origin_offset(double measured_rad, double absolute_rad, double zero_rad) {
-    const double pi = 3.14159265358979323846;
-    double initial = remainder(absolute_rad + zero_rad, position_period_rad);
-    if (initial >= pi)
-        initial -= position_period_rad;
+    double initial = remainder(absolute_rad + zero_rad, MATH_TAU_F64);
+    if (initial >= MATH_PI_F64)
+        initial -= MATH_TAU_F64;
     return initial - measured_rad - zero_rad;
 }
 
@@ -36,7 +34,7 @@ void position_reference_update(DriveState *drive_state, uint32_t elapsed_us) {
         } else if (drive_state->previous_output.position_valid) {
             drive_state->position_zero_requested = false;
             const double offset = drive_config->position_offset_rad - drive_state->position_rad;
-            drive_state->config.position_offset_rad = (float)remainder(offset, position_period_rad);
+            drive_state->config.position_offset_rad = (float)remainder(offset, MATH_TAU_F64);
             drive_state->position_turn_offset_rad += offset - drive_config->position_offset_rad;
             drive_state->position_rad = drive_state->previous_output.position_rad = 0;
             drive_state->motion_requested = false;

@@ -1,7 +1,6 @@
 #include "cogging.h"
+#include "math_constants.h"
 #include <math.h>
-
-#define TAU 6.28318530717958647692f
 
 bool cogging_step(const CoggingConfig *config,
                   float phase_rad,
@@ -17,10 +16,10 @@ bool cogging_step(const CoggingConfig *config,
         return true;
     if (!isfinite(phase_rad))
         return false;
-    float wrapped = fmodf(phase_rad, TAU);
+    float wrapped = fmodf(phase_rad, MATH_TAU);
     if (wrapped < 0.0f)
-        wrapped += TAU;
-    float pos = wrapped * ((float)COGGING_MAP_SIZE / TAU) - 0.5f;
+        wrapped += MATH_TAU;
+    float pos = wrapped * ((float)COGGING_MAP_SIZE / MATH_TAU) - 0.5f;
     if (pos < 0.0f)
         pos += (float)COGGING_MAP_SIZE;
     unsigned idx0 = (unsigned)pos;

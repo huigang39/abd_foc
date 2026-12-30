@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "kind": "actuator",
+  "asset": {
+    "id": "yita_68p",
+    "name": "YITA_68P",
+    "motor": {
+      "polePairs": 10,
+      "statorSlots": null,
+      "resistanceOhm": 0.154283333,
+      "inductanceDH": 7.46866667e-05,
+      "inductanceQH": 9.14216667e-05,
+      "fluxWb": 0.005081,
+      "torqueConstantNmA": null,
+      "ratedCurrentA": 15.0,
+      "maxCurrentA": 50.0,
+      "ratedVelocityRpm": 1000.0,
+      "maxVelocityRpm": 4800.0,
+      "inertiaKgM2": null,
+      "ratedTorqueNm": 1.8916,
+      "maxTorqueNm": 3.7833,
+      "warningTemperatureC": 85.0,
+      "maxTemperatureC": 105.0,
+      "ntcModel": "B3900_100K"
+    },
+    "reducer": {
+      "ratio": 21.5686,
+      "efficiency": null,
+      "backlashArcmin": null,
+      "ratedOutputTorqueNm": 40.8,
+      "maxOutputTorqueNm": 81.6,
+      "peakTorqueMargin": 1.2
+    },
+    "torqueCalibration": [],
+    "sensors": {
+      "torque": "NONE"
+    },
+    "torqueCalibrationEnabled": false,
+    "boardConfig": {
+      "shuntResistanceOhm": 0.003,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 33.333333333333336,
+      "gateDriver": "discrete",
+      "motorNtcDividerOhm": 10000
+    }
+  }
+}

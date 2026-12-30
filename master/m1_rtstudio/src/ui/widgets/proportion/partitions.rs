@@ -71,14 +71,19 @@ fn legend_item(seg: &Value, title: &str, size: f64, color: AdaptiveColor) -> Any
     item.into_element()
 }
 
-pub fn render_proportion_bar(plan: &Value) -> AnyElement {
-    let segments = plan["segments"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let total = plan["totalKib"].as_f64().unwrap_or_default();
-    let mut rows = std::collections::BTreeMap::<u64, Vec<AnyElement>>::new();
-    let mut legend = view()
+fn is_storage_legend_segment(seg: &Value, title: &str) -> bool {
+    matches!(
+        seg["region"].as_str(),
+        Some("parameters" | "motion-calibration" | "fault-records")
+    ) || matches!(title, "参数区" | "校准区" | "日志区" | "故障日志区")
+}
+
+fn legend_row(
+    items: Vec<AnyElement>,
+    notice: Option<AnyElement>,
+    total: Option<AnyElement>,
+) -> View {
+    let mut row = view()
         .flex()
         .flex_row()
         .flex_wrap()
@@ -86,7 +91,27 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
         .w_full()
         .gap_x_3()
         .gap_y_1p5();
-    let mut has_legend = false;
+    for item in items {
+        row = row.child(item);
+    }
+    if let Some(notice) = notice {
+        row = row.child(notice);
+    }
+    if let Some(total) = total {
+        row = row.child(total);
+    }
+    row
+}
+
+pub fn render_proportion_bar(plan: &Value) -> AnyElement {
+    let segments = plan["segments"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let total = plan["totalKib"].as_f64().unwrap_or_default();
+    let mut rows = std::collections::BTreeMap::<u64, Vec<AnyElement>>::new();
+    let mut upgrade_legend = Vec::new();
+    let mut storage_legend = Vec::new();
     for seg in segments {
         let Some(size) = seg["kib"].as_f64().filter(|&v| v > 0.0) else {
             continue;
@@ -128,20 +153,27 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
             ));
             continue;
         }
-        legend = legend.child(legend_item(seg, title, size, color));
-        has_legend = true;
+        let entry = legend_item(seg, title, size, color);
+        if is_storage_legend_segment(seg, title) {
+            storage_legend.push(entry);
+        } else {
+            upgrade_legend.push(entry);
+        }
     }
-    if let Some(message) = plan["notice"].as_str().filter(|s| !s.is_empty()) {
-        legend = legend.child(text(message.to_owned()).text_xs().text_color(
-            if plan["valid"] == false {
-                pal::DANGER
-            } else {
-                pal::WARNING
-            },
-        ));
-        has_legend = true;
-    }
-    if total > 0.0 {
+    let notice_el = plan["notice"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(|message| {
+            text(message.to_owned())
+                .text_xs()
+                .text_color(if plan["valid"] == false {
+                    pal::DANGER
+                } else {
+                    pal::WARNING
+                })
+                .into_element()
+        });
+    let total_el = (total > 0.0).then(|| {
         let label = match plan["freeKib"].as_f64() {
             Some(free) if free > 0.0 => format!(
                 "未分配 {} / {}",
@@ -150,16 +182,23 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
             ),
             _ => format!("共 {}", capacity_label(total)),
         };
-        legend = legend.child(
-            view().flex().flex_row().flex_auto().justify_end().child(
+        view()
+            .flex()
+            .flex_row()
+            .flex_auto()
+            .justify_end()
+            .child(
                 text(label)
                     .text_xs()
                     .app_class("tabular-nums")
                     .text_color(pal::TEXT_MUTED),
-            ),
-        );
-        has_legend = true;
-    }
+            )
+            .into_element()
+    });
+    let has_legend = !upgrade_legend.is_empty()
+        || !storage_legend.is_empty()
+        || notice_el.is_some()
+        || total_el.is_some();
     let has_meters = !rows.is_empty();
     let mut body = view().flex().flex_col().w_full().min_w(px(0.0)).gap_3p5();
     for (idx, meters) in rows.into_values().enumerate() {
@@ -173,8 +212,18 @@ pub fn render_proportion_bar(plan: &Value) -> AnyElement {
         body = body.child(group);
     }
     if has_legend {
+        let mut legend = view().flex().flex_col().w_full().gap_y_1p5();
         if has_meters {
             legend = legend.border_t_1().border_color(pal::BORDER).pt_3();
+        }
+        if !upgrade_legend.is_empty() && !storage_legend.is_empty() {
+            legend = legend
+                .child(legend_row(upgrade_legend, None, None))
+                .child(legend_row(storage_legend, notice_el, total_el));
+        } else if !upgrade_legend.is_empty() {
+            legend = legend.child(legend_row(upgrade_legend, notice_el, total_el));
+        } else {
+            legend = legend.child(legend_row(storage_legend, notice_el, total_el));
         }
         body = body.child(legend);
     }

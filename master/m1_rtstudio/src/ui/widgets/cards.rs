@@ -48,7 +48,7 @@ pub fn kpi_tile(
     let sub = sub.filter(|s| !s.is_empty());
     view()
         .relative()
-        .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out")
+        .app_class(crate::ui::theme::SUBCARD_HOVER_CLASS)
         .flex()
         .flex_col()
         .flex_1()
@@ -59,18 +59,21 @@ pub fn kpi_tile(
         .bg(pal::card_bg())
         .border_1()
         .border_color(pal::BORDER)
-        .hover(|h| h.border_color(pal::BORDER_STRONG))
+        .hover(|h| h.border_color(pal::brand_border()).bg(pal::CARD_HOVER_BG))
         .overflow_hidden()
         .gap_1()
         .child(
             view()
                 .pointer_events(PointerEvents::None)
+                .app_class(
+                    "transition-opacity duration-200 ease-out opacity-50 group-hover:opacity-100",
+                )
                 .absolute()
                 .top_0()
                 .left_0()
                 .right_0()
                 .h(px(2.0))
-                .bg(pal::brand_border().opacity(0.45)),
+                .bg(pal::brand_ink()),
         )
         .child(
             text(lbl)
@@ -160,13 +163,16 @@ pub fn section_card_with_toc(
 
     let en_bg = card_enabled.clone();
     let en_bd = card_enabled.clone();
+    let en_hov_bd = card_enabled.clone();
+    let en_hov_bg = card_enabled.clone();
     let en_hdr_bg = card_enabled.clone();
     let en_txt = card_enabled.clone();
     let en_body_op = card_enabled.clone();
     let en_body_pe = card_enabled;
 
     let mut card = view()
-        .app_class("shadow-2xs hover:shadow-xs transition-all duration-200 ease-out")
+        .relative()
+        .app_class(crate::ui::theme::CARD_HOVER_CLASS)
         .flex()
         .flex_col()
         .w_full()
@@ -179,7 +185,20 @@ pub fn section_card_with_toc(
             }
         })
         .border_1()
-        .overflow_hidden();
+        .overflow_hidden()
+        .child(
+            view()
+                .pointer_events(PointerEvents::None)
+                .app_class(
+                    "opacity-0 group-hover:opacity-100 transition-opacity duration-200 ease-out",
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(2.0))
+                .bg(pal::brand_ink()),
+        );
 
     let toc_group = toc_group.filter(|s| !s.trim().is_empty());
     let toc_title_override = toc_title_override.filter(|s| !s.trim().is_empty());
@@ -213,14 +232,31 @@ pub fn section_card_with_toc(
         );
     }
 
-    card = card.border_color(move || {
-        let border = if en_bd() {
-            pal::control_border()
-        } else {
-            pal::BORDER
-        };
-        highlight.map_or(border, |h| h.tint(border, pal::primary_border(), 1.))
-    });
+    card = card
+        .border_color(move || {
+            let border = if en_bd() {
+                pal::control_border()
+            } else {
+                pal::BORDER
+            };
+            highlight.map_or(border, |h| h.tint(border, pal::primary_border(), 1.))
+        })
+        .hover(move |h| {
+            h.border_color(move || {
+                if en_hov_bd() {
+                    pal::brand_border()
+                } else {
+                    pal::BORDER_STRONG
+                }
+            })
+            .bg(move || {
+                if en_hov_bg() {
+                    pal::CARD_HOVER_BG
+                } else {
+                    pal::MUTED_BG
+                }
+            })
+        });
 
     if !initial_title.is_empty() || header_right.is_some() {
         let mut hdr = view()
@@ -308,8 +344,38 @@ pub fn field_cell(
     col.into_element()
 }
 
+fn empty_state_badge(icon: &str, badge_px: f32, icon_px: f32, warning: bool) -> AnyElement {
+    let spin = icon == "loader-circle" && !nsh_core::element::reduce_motion();
+    let (bg, border, fg) = if warning {
+        (pal::WARNING_SOFT, pal::WARNING_BORDER, pal::WARNING)
+    } else if icon == "loader-circle" {
+        (pal::card_subtle(), pal::BORDER, pal::TEXT_MUTED)
+    } else {
+        (pal::card_subtle(), pal::BORDER, pal::TEXT_FAINT)
+    };
+    view()
+        .size(px(badge_px))
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            icon_svg(icon, icon_px)
+                .when(spin, |svg| svg.animate_spin())
+                .text_color(fg),
+        )
+        .into_element()
+}
+
 pub fn empty_state(icon: &str, title: impl Into<String>) -> AnyElement {
-    empty_state_inner(icon, title.into(), None)
+    empty_state_inner(icon, title.into(), None, false, None)
+}
+
+pub fn empty_state_warning(icon: &str, title: impl Into<String>) -> AnyElement {
+    empty_state_inner(icon, title.into(), None, true, None)
 }
 
 pub fn empty_state_with_hint(
@@ -317,10 +383,34 @@ pub fn empty_state_with_hint(
     title: impl Into<String>,
     hint: impl Into<String>,
 ) -> AnyElement {
-    empty_state_inner(icon, title.into(), Some(hint.into()))
+    empty_state_inner(icon, title.into(), Some(hint.into()), false, None)
+}
+
+pub fn empty_state_with_action(
+    icon: &str,
+    title: impl Into<String>,
+    hint: Option<&str>,
+    warning: bool,
+    action: AnyElement,
+) -> AnyElement {
+    empty_state_inner(
+        icon,
+        title.into(),
+        hint.map(str::to_owned),
+        warning,
+        Some(action),
+    )
 }
 
 pub fn empty_state_compact(icon: &str, title: impl Into<String>) -> AnyElement {
+    empty_state_compact_inner(icon, title.into(), false)
+}
+
+pub fn empty_state_compact_warning(icon: &str, title: impl Into<String>) -> AnyElement {
+    empty_state_compact_inner(icon, title.into(), true)
+}
+
+fn empty_state_compact_inner(icon: &str, title: String, warning: bool) -> AnyElement {
     view()
         .app_class("transition duration-200 ease-out starting:opacity-0")
         .flex()
@@ -331,19 +421,8 @@ pub fn empty_state_compact(icon: &str, title: impl Into<String>) -> AnyElement {
         .px_3()
         .py_4()
         .gap_1p5()
-        .child(
-            view()
-                .size(px(30.0))
-                .rounded_full()
-                .bg(pal::card_subtle())
-                .border_1()
-                .border_color(pal::BORDER)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon_svg(icon, 15.0).text_color(pal::TEXT_FAINT)),
-        )
-        .child(text(title.into()).text_xs().text_color(pal::TEXT_MUTED))
+        .child(empty_state_badge(icon, 30.0, 15.0, warning))
+        .child(text(title).text_xs().text_color(pal::TEXT_MUTED))
         .into_element()
 }
 
@@ -359,18 +438,7 @@ pub fn empty_state_overlay(icon: &str, title: impl Into<String>) -> AnyElement {
         .justify_center()
         .px_4()
         .gap_2()
-        .child(
-            view()
-                .size(px(40.0))
-                .rounded_full()
-                .bg(pal::card_subtle())
-                .border_1()
-                .border_color(pal::BORDER)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon_svg(icon, 20.0).text_color(pal::TEXT_FAINT)),
-        )
+        .child(empty_state_badge(icon, 40.0, 20.0, false))
         .child(
             text(title.into())
                 .text_sm()
@@ -380,7 +448,13 @@ pub fn empty_state_overlay(icon: &str, title: impl Into<String>) -> AnyElement {
         .into_element()
 }
 
-fn empty_state_inner(icon: &str, title: String, hint: Option<String>) -> AnyElement {
+fn empty_state_inner(
+    icon: &str,
+    title: String,
+    hint: Option<String>,
+    warning: bool,
+    action: Option<AnyElement>,
+) -> AnyElement {
     let hint = hint.filter(|s| !s.trim().is_empty());
     view()
         .app_class("transition duration-200 ease-out starting:opacity-0 starting:scale-95")
@@ -395,18 +469,7 @@ fn empty_state_inner(icon: &str, title: String, hint: Option<String>) -> AnyElem
         .px_4()
         .py_8()
         .gap_2()
-        .child(
-            view()
-                .size(px(40.0))
-                .rounded_full()
-                .bg(pal::card_subtle())
-                .border_1()
-                .border_color(pal::BORDER)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon_svg(icon, 20.0).text_color(pal::TEXT_FAINT)),
-        )
+        .child(empty_state_badge(icon, 40.0, 20.0, warning))
         .child(
             text(title)
                 .text_sm()
@@ -416,6 +479,7 @@ fn empty_state_inner(icon: &str, title: String, hint: Option<String>) -> AnyElem
         .when_some(hint, |v, note| {
             v.child(text(note).text_xs().text_color(pal::TEXT_MUTED))
         })
+        .when_some(action, |v, act| v.child(act))
         .into_element()
 }
 
@@ -528,5 +592,70 @@ mod tests {
             (actuator_val_y - encoder_val_y).abs() < 0.5,
             "expected '弓望' ({encoder_val_y}) to align vertically with 'NEO_75H' ({actuator_val_y})"
         );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct EmptyStateVariantsProps {}
+
+    #[test]
+    fn empty_state_variants_share_badge_geometry_and_alignment() {
+        #[component]
+        fn EmptyStateVariantsDemo(
+            _props: EmptyStateVariantsProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            view()
+                .flex()
+                .flex_row()
+                .size_full()
+                .child(
+                    view()
+                        .flex()
+                        .flex_1()
+                        .h_full()
+                        .child(empty_state("database", "当前连接不支持设备备份")),
+                )
+                .child(
+                    view()
+                        .flex()
+                        .flex_1()
+                        .h_full()
+                        .child(empty_state("sdo", "当前连接不支持在线调参")),
+                )
+                .child(
+                    view()
+                        .flex()
+                        .flex_1()
+                        .h_full()
+                        .child(empty_state_warning("triangle-alert", "读取 SDO 失败")),
+                )
+        }
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1200.0), px(400.0)));
+        core.mount_root(&Root::new::<EmptyStateVariantsDemo>(
+            EmptyStateVariantsProps::default,
+        ));
+        let commit = core.commit().unwrap();
+        let badges: Vec<(f32, f32)> = commit
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create { id, .. } => core.measure(*id).and_then(|b| {
+                    let s = b.frame.size;
+                    ((s.width.0 - 40.0).abs() < 0.5 && (s.height.0 - 40.0).abs() < 0.5)
+                        .then_some((b.page.x.0 + s.width.0 * 0.5, b.page.y.0))
+                }),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            badges.len(),
+            3,
+            "expected three 40px badges, got {badges:?}"
+        );
+        assert!((badges[0].0 - 200.0).abs() < 2.0);
+        assert!((badges[1].0 - 600.0).abs() < 2.0);
+        assert!((badges[2].0 - 1000.0).abs() < 2.0);
+        assert!((badges[0].1 - badges[1].1).abs() < 0.5);
+        assert!((badges[1].1 - badges[2].1).abs() < 0.5);
     }
 }

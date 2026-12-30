@@ -145,7 +145,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
     assert_eq!(
         fields("calibration_050f")
             .iter()
-            .find(|f| f["key"] == "rippleVelocityLimitRadS")
+            .find(|f| f["key"] == "harmonicReducerTorqueRippleVelocityLimitRadS")
             .map(|f| (f["value"].as_f64(), f["readonly"].as_bool())),
         Some((Some(0.25), Some(true)))
     );
@@ -163,7 +163,11 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         ("calibration_0408", "encoderQueryMs", 750.),
         ("calibration_0506", "zeroStd", 0.014),
         ("calibration_0607", "frictionResidualA", 0.12),
-        ("calibration_0511", "rippleResidualNm", 0.2),
+        (
+            "calibration_0511",
+            "harmonicReducerTorqueRippleResidualNm",
+            0.2,
+        ),
         ("calibration_angle", "calibrationRepeatDeg", 18.),
         ("calibration_060e", "frictionBandC", 8.),
     ] {
@@ -180,7 +184,10 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
     assert_eq!(cfg["adc_rail"], 0.0025);
     assert_eq!(cfg["torque"]["zero"]["max_std_nm"], 0.014);
     assert_eq!(cfg["friction_identification"]["residual_a"], 0.12);
-    assert_eq!(cfg["torque_ripple_identification"]["residual_nm"], 0.2);
+    assert_eq!(
+        cfg["harmonic_reducer_torque_ripple_identification"]["residual_nm"],
+        0.2
+    );
     assert_eq!(
         cfg["calibration"]["repeat_tolerance_rad"],
         18f64.to_radians()
@@ -201,7 +208,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         ("calibration_0408", "encoderQueryMs"),
         ("calibration_0506", "zeroStd"),
         ("calibration_0607", "frictionResidualA"),
-        ("calibration_0511", "rippleResidualNm"),
+        ("calibration_0511", "harmonicReducerTorqueRippleResidualNm"),
         ("calibration_angle", "calibrationRepeatDeg"),
         ("calibration_060e", "frictionBandC"),
     ] {

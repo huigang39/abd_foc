@@ -5,9 +5,6 @@
 #include <math.h>
 #include <string.h>
 
-#define PI 3.14159265358979323846f
-#define TAU (2.0f * PI)
-
 static bool fault_enabled(const DriveConfig *drive_config, uint32_t fault) {
     return (drive_config->fault_enabled_mask & fault) != 0;
 }

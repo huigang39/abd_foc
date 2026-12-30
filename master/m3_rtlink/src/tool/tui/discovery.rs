@@ -71,8 +71,8 @@ impl AppState {
             return;
         };
         self.disconnect();
-        if sess.identity.transport == "ethercat" {
-            self.transport = Some(TransportKind::Ethercat);
+        if sess.identity.transport == "ethernet" {
+            self.transport = Some(TransportKind::Ethernet);
             if let Some(nic) = extract_ethercat_interface(&sess) {
                 self.ethercat_interface = Some(nic);
             }
@@ -84,13 +84,13 @@ impl AppState {
             self.paused = self.watches.is_empty();
             self.set_status(
                 format!(
-                    "已接入 EtherCAT 共享会话: {} (PID {}, 从站 #{})",
+                    "已接入以太网 (EtherCAT) 共享会话: {} (PID {}, 从站 #{})",
                     sess.owner, sess.pid, self.slave
                 ),
                 false,
             );
         } else {
-            self.transport = Some(TransportKind::Jlink);
+            self.transport = Some(TransportKind::Debugger);
             if let Some(p) = sess.identity.probe {
                 self.probe = Some(p);
             }
@@ -173,7 +173,7 @@ impl AppState {
             ];
             match crate::tool::cli::ethercat_cli::run_connect(&conn_args) {
                 Ok(_) => {
-                    self.transport = Some(TransportKind::Ethercat);
+                    self.transport = Some(TransportKind::Ethernet);
                     self.ethercat_interface = Some(nic.clone());
                     self.refresh_discovery();
                     if let Ok(Some(active)) = find_ethercat_session_any(Some(&nic)) {
@@ -205,12 +205,12 @@ impl AppState {
                     .and_then(|i| self.discover_probes.get(i).copied())
                 {
                     if let Some(sess_idx) = self.discover_sessions.iter().position(|s| {
-                        s.identity.transport == "jlink" && s.identity.probe == Some(sel)
+                        s.identity.transport == "debugger" && s.identity.probe == Some(sel)
                     }) {
                         self.attach_shared_session_at(sess_idx);
                     } else {
                         self.disconnect();
-                        self.transport = Some(TransportKind::Jlink);
+                        self.transport = Some(TransportKind::Debugger);
                         self.probe = Some(sel);
                         self.rebind_watches_for_transport();
                         let dev_hint = self.device.as_deref().unwrap_or("<芯片型号>");
@@ -230,7 +230,7 @@ impl AppState {
                     .and_then(|i| self.discover_adapters.get(i).cloned())
                 {
                     self.disconnect();
-                    self.transport = Some(TransportKind::Ethercat);
+                    self.transport = Some(TransportKind::Ethernet);
                     self.ethercat_interface = Some(nic.clone());
                     if let Ok(Some(active)) = find_ethercat_session_any(Some(&nic)) {
                         self.shared_ethercat = Some(active);

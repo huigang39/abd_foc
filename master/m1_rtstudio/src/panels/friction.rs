@@ -1,5 +1,7 @@
 use super::*;
-use crate::ui::widgets::{choice_bar_reactive, empty_state_with_hint};
+use crate::ui::widgets::{
+    choice_bar_reactive, empty_state, empty_state_warning, empty_state_with_hint,
+};
 use crate::ui::{
     canvas_plot::{CurvePattern, ScopeCurve, ScopePlot, characteristic_view},
     theme::pal,
@@ -8,12 +10,17 @@ use nsh_core::element::blocking;
 use rt_shared::friction::curve;
 
 const FRICTION_RESULT: &str = "op::friction_result";
+const RIPPLE_RESULT: &str = "op::harmonic_reducer_torque_ripple_result";
+const ZERO_RESULT: &str = "op::zero_result";
 
 pub(super) fn panel(id: &str) -> Option<Value> {
     let (title, kind) = match id {
         FRICTION_RESULT => ("摩擦特性", "friction_result"),
-        "op::ripple_result" => ("倍频特性", "ripple_result"),
-        "op::zero_result" => ("零位与滞回", "zero_result"),
+        RIPPLE_RESULT => (
+            "谐波减速机力矩倍频特性",
+            "harmonic_reducer_torque_ripple_result",
+        ),
+        ZERO_RESULT => ("力矩传感器零位与滞回特性", "zero_result"),
         _ => return None,
     };
     Some(json!({
@@ -51,6 +58,44 @@ fn saved_friction(state: &Value) -> Option<Value> {
     }))
 }
 
+fn open_result_panel(ctx: &StudioCtx, kind: &str, panel_id: &str) {
+    let doc = ctx.workbench.get_untracked();
+    let active = ctx.active_workspace.get_untracked();
+    if active == super::hardware_test::TEST_WORKSPACE_ID {
+        ctx.focus_or_open_dock_panel(Some(&active), panel_id);
+    } else if let Some(target) = crate::ui::workbench::panels::find(&doc, kind, &active) {
+        ctx.focus_or_open_dock_panel(Some(target.workspace), target.id);
+    } else if let Some((workspace, _)) = ctx.scope_target() {
+        ctx.focus_or_open_dock_panel(Some(&workspace), panel_id);
+    }
+}
+
+fn completed_torque_results(
+    prev: &mut [Option<String>; 2],
+    connected: bool,
+    phases: &[Option<String>; 2],
+) -> Vec<(&'static str, &'static str)> {
+    if !connected {
+        *prev = [None, None];
+        return Vec::new();
+    }
+    let mut opened = Vec::new();
+    for (slot, (kind, panel_id)) in [
+        ("harmonic_reducer_torque_ripple_result", RIPPLE_RESULT),
+        ("zero_result", ZERO_RESULT),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let next = phases[slot].clone();
+        let last = std::mem::replace(&mut prev[slot], next.clone());
+        if last.as_deref() == Some("running") && next.as_deref() == Some("pending_confirm") {
+            opened.push((kind, panel_id));
+        }
+    }
+    opened
+}
+
 pub(super) fn bind(ctx: &StudioCtx) {
     let full = ctx.link_full;
     let result = computed(move || {
@@ -67,17 +112,40 @@ pub(super) fn bind(ctx: &StudioCtx) {
             result["error"].as_str().map(str::to_owned),
         ))
     });
-    let ctx = ctx.clone();
+    let ctx_friction = ctx.clone();
     effect(move || {
         if result.get().is_none() {
             return;
         }
-        let doc = ctx.workbench.get_untracked();
-        let active = ctx.active_workspace.get_untracked();
-        if let Some(target) = crate::ui::workbench::panels::find(&doc, "friction_result", &active) {
-            ctx.focus_or_open_dock_panel(Some(target.workspace), target.id);
-        } else if let Some((workspace, _)) = ctx.scope_target() {
-            ctx.focus_or_open_dock_panel(Some(&workspace), FRICTION_RESULT);
+        open_result_panel(&ctx_friction, "friction_result", FRICTION_RESULT);
+    });
+
+    let fast = ctx.link_fast;
+    let torque_phases = computed(move || {
+        let state = fast.get();
+        let connected = state["connected"] == true;
+        let phase_of = |id: &str| {
+            state["workflows"]
+                .as_array()
+                .and_then(|list| list.iter().find(|w| w["id"] == id))
+                .and_then(|w| w["phase"].as_str())
+                .map(str::to_owned)
+        };
+        (
+            connected,
+            [
+                phase_of("harmonic_reducer_torque_ripple"),
+                phase_of("load_torque_zero"),
+            ],
+        )
+    });
+    let ctx_torque = ctx.clone();
+    let prev = std::cell::RefCell::new([None, None]);
+    effect(move || {
+        let (connected, phases) = torque_phases.get();
+        for (kind, panel_id) in completed_torque_results(&mut prev.borrow_mut(), connected, &phases)
+        {
+            open_result_panel(&ctx_torque, kind, panel_id);
         }
     });
 }
@@ -209,22 +277,13 @@ fn transient_view(
             .as_ref()
             .and_then(|s| trace_plot(&s["traces"][index]))
         else {
-            let message = match &source {
-                None => "正在读取启动录波...",
-                Some(value) => value["error"].as_str().unwrap_or("没有匹配的六次启动录波"),
+            return match &source {
+                None => empty_state("loader-circle", "正在读取启动录波..."),
+                Some(value) => match value["error"].as_str() {
+                    Some(err) => empty_state_warning("triangle-alert", err),
+                    None => empty_state("scope", "没有匹配的六次启动录波"),
+                },
             };
-            return view()
-                .flex()
-                .flex_col()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .child(
-                    text(message.to_owned())
-                        .text_sm()
-                        .text_color(pal::TEXT_SECONDARY),
-                )
-                .into_element();
         };
         view()
             .flex()
@@ -316,17 +375,12 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         if avail.is_empty() {
                             return view().into_element();
                         }
-                        let options = [
-                            ("20", "20 °C"),
-                            ("40", "40 °C"),
-                            ("60", "60 °C"),
-                            ("80", "80 °C"),
-                        ]
-                        .into_iter()
-                        .filter(|(id, _)| {
-                            id.parse::<u64>().ok().is_some_and(|t| avail.contains(&t))
-                        })
-                        .collect::<Vec<_>>();
+                        let options = [("30", "30 °C"), ("50", "50 °C"), ("70", "70 °C")]
+                            .into_iter()
+                            .filter(|(id, _)| {
+                                id.parse::<u64>().ok().is_some_and(|t| avail.contains(&t))
+                            })
+                            .collect::<Vec<_>>();
                         if options.is_empty() {
                             return view().into_element();
                         }
@@ -503,17 +557,10 @@ fn curve_caption(data: &Value, dynamic: bool, trial: Signal<String>) -> AnyEleme
 
 fn steady_view(data: &Value) -> AnyElement {
     let Some(plot) = fit(data) else {
-        let msg = data["error"]
-            .as_str()
-            .unwrap_or("暂无摩擦辨识结果")
-            .to_owned();
-        return view()
-            .flex()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .child(text(msg).text_sm().text_color(pal::TEXT_SECONDARY))
-            .into_element();
+        return match data["error"].as_str() {
+            Some(err) => empty_state_warning("triangle-alert", err),
+            None => empty_state("scope", "暂无摩擦辨识结果"),
+        };
     };
     view()
         .flex()
@@ -543,47 +590,57 @@ fn torque_characteristic(state: &Value, zero: bool) -> Option<(String, ScopePlot
     let orange = [244, 125, 48];
     if zero {
         let offset = p("sdo.E401")?;
-        let peak = p("sdo.E402")?;
-        let k = p("sdo.E403")?;
-        let mode = match p("sdo.1404")? as u32 {
-            1 => "方向记忆",
-            2 => "动态滞回",
-            _ => "补偿关闭",
-        };
-        let span = if k > 0. && peak != 0. {
-            2. * peak.abs() / k
+        if let (Some(peak), Some(k), Some(raw_mode)) = (p("sdo.E402"), p("sdo.E403"), p("sdo.1404"))
+        {
+            let mode = match raw_mode as u32 {
+                1 => "方向记忆",
+                2 => "动态滞回",
+                _ => "补偿关闭",
+            };
+            let span = if k > 0. && peak != 0. {
+                2. * peak.abs() / k
+            } else {
+                0.
+            };
+            let bound = if span > 0. { 1.5 * span } else { 0.1 };
+            let branch = |sign: f64| {
+                (0..=400)
+                    .map(|i| {
+                        let x = bound * (i as f64 / 200. - 1.);
+                        let fraction = if span > 0. {
+                            ((bound + sign * x) / span).min(1.)
+                        } else {
+                            1.
+                        };
+                        [x, sign * peak * (2. * fraction - 1.)]
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let model = if span > 0. {
+                format!("滞回模型 · 刚度 {k:.2} N·m/rad")
+            } else {
+                "双向残余 · 未辨识出刚度".into()
+            };
+            Some((
+                format!("零位结果 {offset:.5} N·m · 正向残余 {peak:+.4} N·m · {model} · {mode}"),
+                ScopePlot {
+                    axes: json!({"compact":true,"xMin":-bound,"xMax":bound,"xUnit":"rad","xSymbol":"Δθ"}),
+                    curves: vec![
+                        series("正向回位", blue, branch(1.)),
+                        series("反向回位", orange, branch(-1.)),
+                    ],
+                },
+            ))
         } else {
-            0.
-        };
-        let bound = if span > 0. { 1.5 * span } else { 0.1 };
-        let branch = |sign: f64| {
-            (0..=400)
-                .map(|i| {
-                    let x = bound * (i as f64 / 200. - 1.);
-                    let fraction = if span > 0. {
-                        ((bound + sign * x) / span).min(1.)
-                    } else {
-                        1.
-                    };
-                    [x, sign * peak * (2. * fraction - 1.)]
-                })
-                .collect::<Vec<_>>()
-        };
-        let model = if span > 0. {
-            format!("滞回模型 · 刚度 {k:.2} N·m/rad")
-        } else {
-            "双向残余 · 未辨识出刚度".into()
-        };
-        Some((
-            format!("零位结果 {offset:.5} N·m · 正向残余 {peak:+.4} N·m · {model} · {mode}"),
-            ScopePlot {
-                axes: json!({"compact":true,"xMin":-bound,"xMax":bound,"xUnit":"rad","xSymbol":"Δθ"}),
-                curves: vec![
-                    series("正向回位", blue, branch(1.)),
-                    series("反向回位", orange, branch(-1.)),
-                ],
-            },
-        ))
+            let bound = 0.1;
+            Some((
+                format!("零位结果 {offset:.5} N·m"),
+                ScopePlot {
+                    axes: json!({"compact":true,"xMin":-bound,"xMax":bound,"xUnit":"rad","xSymbol":"Δθ"}),
+                    curves: vec![series("标零基准", blue, vec![[-bound, 0.], [bound, 0.]])],
+                },
+            ))
+        }
     } else {
         let mut terms = Vec::new();
         for (i, order) in [1., 2., 4., 8., 20.].into_iter().enumerate() {
@@ -716,7 +773,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
     let kind = if zero {
         "load_torque_zero"
     } else {
-        "torque_ripple"
+        "harmonic_reducer_torque_ripple"
     };
     let entries = computed(move || {
         let state = full.get();
@@ -740,7 +797,7 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
                     if zero {
                         "连接设备并完成标零后将在此显示残余力矩曲线"
                     } else {
-                        "连接设备并完成力矩脉动辨识后将在此显示特性曲线"
+                        "连接设备并完成谐波减速机力矩倍频辨识后将在此显示特性曲线"
                     },
                 ))
                 .into_element();
@@ -909,35 +966,22 @@ pub(super) fn render_torque(ctx: &StudioCtx, zero: bool) -> AnyElement {
                         },
                     ),
                     None => {
-                        let note = if data.is_none() {
-                            "正在读取录波..."
+                        if data.is_none() {
+                            empty_state("loader-circle", "正在读取录波...")
                         } else {
-                            "缺少该阶系数或完整的正反向录波"
-                        };
-                        view()
-                            .flex()
-                            .flex_1()
-                            .w_full()
-                            .items_center()
-                            .justify_center()
-                            .child(text(note).text_xs().text_color(pal::TEXT_SECONDARY))
-                            .into_element()
+                            empty_state("scope", "缺少该阶系数或完整的正反向录波")
+                        }
                     }
                 };
             }
             let Some((_, mut plot)) = torque_characteristic(&state_body, zero) else {
                 return view()
                     .flex()
+                    .flex_col()
                     .flex_1()
                     .size_full()
-                    .items_center()
-                    .justify_center()
                     .bg(pal::app_bg())
-                    .child(
-                        text("暂未读取到设备标定参数")
-                            .text_sm()
-                            .text_color(pal::TEXT_SECONDARY),
-                    )
+                    .child(empty_state("scope", "暂未读取到设备标定参数"))
                     .into_element();
             };
             if let Some(v) = data.as_ref() {
@@ -1093,5 +1137,52 @@ mod tests {
         assert!((cv_plot.curves[0].points.first().unwrap()[1] + 0.308).abs() < 1e-6);
         assert!((cv_plot.curves[0].points.last().unwrap()[1] - 0.332).abs() < 1e-6);
         assert!(fit(&Value::Null).is_none());
+    }
+
+    #[test]
+    fn torque_result_panels_auto_open_only_when_active_run_reaches_pending_confirm() {
+        let mut prev = [None, None];
+        let step = |prev: &mut [Option<String>; 2],
+                    connected,
+                    ripple: Option<&str>,
+                    zero: Option<&str>| {
+            completed_torque_results(
+                prev,
+                connected,
+                &[ripple.map(str::to_owned), zero.map(str::to_owned)],
+            )
+        };
+        assert!(step(&mut prev, true, Some("committed"), Some("committed")).is_empty());
+        assert!(step(&mut prev, true, Some("committed"), Some("running")).is_empty());
+        assert_eq!(
+            step(&mut prev, true, Some("committed"), Some("pending_confirm")),
+            vec![("zero_result", ZERO_RESULT)]
+        );
+        assert!(step(&mut prev, true, Some("committed"), Some("committed")).is_empty());
+        assert!(step(&mut prev, true, Some("committed"), Some("running")).is_empty());
+        assert!(step(&mut prev, true, Some("committed"), Some("committed")).is_empty());
+        assert!(step(&mut prev, true, Some("running"), Some("committed")).is_empty());
+        assert_eq!(
+            step(&mut prev, true, Some("pending_confirm"), Some("committed")),
+            vec![("harmonic_reducer_torque_ripple_result", RIPPLE_RESULT)]
+        );
+        assert!(step(&mut prev, false, Some("running"), Some("running")).is_empty());
+        assert!(
+            step(
+                &mut prev,
+                true,
+                Some("pending_confirm"),
+                Some("pending_confirm")
+            )
+            .is_empty()
+        );
+
+        let direct_zero = json!({
+            "connected": true,
+            "sdoEntries": [{"id": "sdo.E401", "activeValue": -0.125}]
+        });
+        let (caption, plot) = torque_characteristic(&direct_zero, true).unwrap();
+        assert_eq!(caption, "零位结果 -0.12500 N·m");
+        assert_eq!(plot.curves.len(), 1);
     }
 }

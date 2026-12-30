@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "kind": "actuator",
+  "asset": {
+    "id": "yita_122p_c",
+    "name": "YITA_122P_C",
+    "motor": {
+      "polePairs": 16,
+      "statorSlots": null,
+      "resistanceOhm": 0.08505,
+      "inductanceDH": 5.08416667e-05,
+      "inductanceQH": 5.78e-05,
+      "fluxWb": 0.006867,
+      "torqueConstantNmA": null,
+      "ratedCurrentA": 35.0,
+      "maxCurrentA": 110.0,
+      "ratedVelocityRpm": 1000.0,
+      "maxVelocityRpm": 2500.0,
+      "inertiaKgM2": 1e-05,
+      "ratedTorqueNm": 7.9546,
+      "maxTorqueNm": 15.9091,
+      "warningTemperatureC": 85.0,
+      "maxTemperatureC": 105.0,
+      "ntcModel": "B3900_100K"
+    },
+    "reducer": {
+      "ratio": 25.1428,
+      "efficiency": null,
+      "backlashArcmin": null,
+      "ratedOutputTorqueNm": 200.0,
+      "maxOutputTorqueNm": 400.0,
+      "peakTorqueMargin": 1.2
+    },
+    "torqueCalibration": [],
+    "sensors": {
+      "torque": "NONE"
+    },
+    "torqueCalibrationEnabled": false,
+    "boardConfig": {
+      "shuntResistanceOhm": 0.0015,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 66.66666666666667,
+      "gateDriver": "discrete",
+      "motorNtcDividerOhm": 10000
+    }
+  }
+}

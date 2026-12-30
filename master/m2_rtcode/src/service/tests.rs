@@ -170,7 +170,7 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
             "编码器校准",
             "电角度零位校准",
             "力矩传感器零位校准",
-            "负载力矩倍频辨识",
+            "谐波减速机力矩倍频辨识",
             "摩擦与齿槽辨识"
         ]
     );
@@ -447,7 +447,7 @@ fn cli_export_preserves_blank_read_only_entries_and_preset_configuration() {
 fn studio_without_a_project_does_not_load_the_cli_default() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     assert!(
-        root.join("projects/YITA_100P/YITA_100P.rtcode.json")
+        root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json")
             .is_file()
     );
     let state = ProjectService::initialize(root, None, true).unwrap();
@@ -458,7 +458,7 @@ fn studio_without_a_project_does_not_load_the_cli_default() {
 #[test]
 fn external_boot_validates_the_library_independently_of_project_settings() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let project = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+    let project = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
     let mut state = ProjectService::initialize(root, Some(&project), true).unwrap();
     deployment::set_boot_mode(&mut state.configuration, deployment::BootMode::External).unwrap();
     state.normalize_current();
@@ -481,11 +481,11 @@ fn serve_emits_pure_project_data_without_subnormal_floats_or_ui_bloat() {
         .parent()
         .unwrap()
         .to_path_buf();
-    let proj = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+    let proj = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
     let mut state = ProjectService::new(root, Some(&proj)).expect("init serve state");
     let st = state.build_project_state();
     assert_eq!(st["tool"], "rtcode");
-    assert_eq!(st["projectName"], "YITA_100P");
+    assert_eq!(st["projectName"], "YITA_100P_C");
     assert_eq!(st["dirty"], false);
     assert_eq!(st["validation"]["totalErrors"], 0);
     assert_eq!(st["project"]["board"]["mcu"], "HPM5E3Y");
@@ -505,11 +505,11 @@ fn serve_emits_pure_project_data_without_subnormal_floats_or_ui_bloat() {
     let mutated = state
         .execute(
             "project.mutate",
-            &json!({ "op": "set_pointer", "pointer": "/name", "value": "YITA_100P_V2" }),
+            &json!({ "op": "set_pointer", "pointer": "/name", "value": "YITA_100P_C_V2" }),
         )
         .unwrap();
     assert_eq!(mutated["dirty"], true);
-    assert_eq!(mutated["projectName"], "YITA_100P_V2");
+    assert_eq!(mutated["projectName"], "YITA_100P_C_V2");
 }
 
 #[test]
@@ -812,7 +812,7 @@ fn configuration_rows_and_firmware_use_the_same_sdo_indices() {
 #[test]
 fn planning_options_follow_profile_modes_and_survive_project_reload() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let project = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+    let project = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
     let mut service = ProjectService::new(root, Some(&project)).unwrap();
     let fields = |doc: &Value| {
         configuration::items(&doc["moduleCatalog"])
@@ -884,7 +884,7 @@ fn planning_options_follow_profile_modes_and_survive_project_reload() {
 #[test]
 fn temperature_filter_inputs_round_trip_to_independent_firmware_parameters() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let project = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+    let project = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
     let mut state = ProjectService::new(root, Some(&project)).unwrap();
     let doc = state.build_project_state();
     let module = configuration::items(&doc["moduleCatalog"])
@@ -898,8 +898,8 @@ fn temperature_filter_inputs_round_trip_to_independent_firmware_parameters() {
     let fields = configuration::items(&filter["fields"]);
     assert_eq!(fields.len(), 2);
     for (field, key, label, index, hz) in [
-        (&fields[0], "motorCutoffHz", "电机", "0x8301", 1.0),
-        (&fields[1], "boardCutoffHz", "驱动板", "0x8302", 2.0),
+        (&fields[0], "motorCutoffHz", "电机", "0x8101", 1.0),
+        (&fields[1], "boardCutoffHz", "驱动板", "0x8102", 2.0),
     ] {
         assert_eq!(field["key"], key);
         assert_eq!(field["label"], label);
@@ -917,7 +917,7 @@ fn temperature_filter_inputs_round_trip_to_independent_firmware_parameters() {
     assert_eq!(generated["config"]["inverter_temperature_filter_us"], 79577);
     let preview = rtlink_profile::runtime_preview(&view);
     let profile = rtlink_profile::build_rtlink_profile(&view, None);
-    for (index, hz) in [("0x8301", 1.0), ("0x8302", 2.0)] {
+    for (index, hz) in [("0x8101", 1.0), ("0x8102", 2.0)] {
         let row = preview.iter().find(|row| row["index"] == index).unwrap();
         assert!((row["value"].as_f64().unwrap() - hz).abs() < 0.0001);
         let binding = format!("{index}:0x00");
@@ -949,7 +949,7 @@ fn profile_objects_follow_the_device_indices_and_configuration_pages() {
         "故障",
     ];
     for (name, velocity, pd) in [
-        ("YITA_100P", "0x4402", "0x4302"),
+        ("YITA_100P_C", "0x4402", "0x4302"),
         ("NEO_75H_LD", "0x4404", "0x4304"),
     ] {
         let project = root.join(format!("projects/{name}/{name}.rtcode.json"));
@@ -985,11 +985,11 @@ fn profile_objects_follow_the_device_indices_and_configuration_pages() {
         assert_eq!(by_id["board.maxCurrentA"], "0x2102");
         assert_eq!(
             by_id["algo-filter.temperature_low_pass.motorCutoffHz"],
-            "0x8301"
+            "0x8101"
         );
         assert_eq!(
             by_id["algo-filter.temperature_low_pass.boardCutoffHz"],
-            "0x8302"
+            "0x8102"
         );
         assert_eq!(by_id["algo-control.pdKp"], pd);
         assert_eq!(by_id["algo-control.velocityKp"], velocity);
@@ -1005,7 +1005,7 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
         .parent()
         .unwrap()
         .to_path_buf();
-    let proj = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+    let proj = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
     let mut state = ProjectService::new(root.clone(), Some(&proj)).expect("init serve state");
     let st = state.build_project_state();
 
@@ -1055,9 +1055,9 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
     assert_eq!(enc_cal["label"], "编码器校准");
     let rip_cal = cal_opts
         .iter()
-        .find(|o| o["value"] == "torque_ripple")
+        .find(|o| o["value"] == "harmonic_reducer_torque_ripple")
         .unwrap();
-    assert_eq!(rip_cal["label"], "负载力矩倍频辨识");
+    assert_eq!(rip_cal["label"], "谐波减速机力矩倍频辨识");
     assert_eq!(rip_cal["disabled"], true);
     let fric_cal = cal_opts.iter().find(|o| o["value"] == "friction").unwrap();
     assert_eq!(fric_cal["label"], "摩擦与齿槽辨识");
@@ -1301,7 +1301,7 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
 }
 
 #[test]
-fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
+fn blank_project_configures_yita_100p_c_field_by_field_with_zero_errors() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -1312,9 +1312,9 @@ fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
     state.execute("project.new", &Value::Null).unwrap();
 
     let steps = vec![
-        json!({"op": "set_pointer", "pointer": "/name", "value": "YITA_100P_LIVE"}),
+        json!({"op": "set_pointer", "pointer": "/name", "value": "YITA_100P_C_LIVE"}),
         json!({"op": "apply_board_preset", "presetId": "ytd-hpm5e3y"}),
-        json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/name", "value": "YITA_100P"}),
+        json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/name", "value": "YITA_100P_C"}),
         json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/ratedCurrentA", "value": 8.0}),
         json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/maxCurrentA", "value": 10.0}),
         json!({"op": "set_pointer", "pointer": "/catalog/drivers/0/shuntResistanceOhm", "value": 0.002}),
@@ -1329,7 +1329,7 @@ fn blank_project_configures_yita_100p_field_by_field_with_zero_errors() {
         json!({"op": "apply_driver_device", "role": "gate", "deviceId": "discrete"}),
         json!({"op": "set_pointer", "pointer": "/instances/hw-drivers/parameters/gateDriverEnablePin", "value": "PF06"}),
         json!({"op": "set_pointer", "pointer": "/instances/hw-drivers/parameters/gateDriverEnableLevel", "value": "low"}),
-        json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/name", "value": "YITA_100P"}),
+        json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/name", "value": "YITA_100P_C"}),
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/polePairs", "value": 14}),
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/resistanceOhm", "value": 0.095833333}),
         json!({"op": "set_pointer", "pointer": "/catalog/actuators/0/motor/inductanceDH", "value": 0.000089633333333}),
@@ -1599,7 +1599,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
         .parent()
         .unwrap();
     for (name, torque) in [
-        ("YITA_100P", false),
+        ("YITA_100P_C", false),
         ("NEO_125E", false),
         ("NEO_75H_KW", true),
     ] {
@@ -1625,7 +1625,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
                 }
             }
         }
-        if name == "YITA_100P" {
+        if name == "YITA_100P_C" {
             for id in [
                 0x5102, 0x4401, 0x4502, 0x4301, 0xD101, 0xD102, 0xD201, 0xD202, 0xD203, 0xD204,
                 0xD205, 0xD206,
@@ -1651,13 +1651,25 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
                 assert_eq!(row["integer"], true);
                 assert!(!row["label"].as_str().unwrap().contains("保存重启"));
             }
-            for id in (0x8201..=0x8209).step_by(16) {
+            for id in 0x8301..=0x8309 {
                 assert!(
-                    rows.iter().any(|e| e["sdoId"] == id),
-                    "{name} missing notch SDO {id:#x}"
+                    !rows.iter().any(|e| e["sdoId"] == id),
+                    "{name} unexpected notch SDO {id:#x}"
                 );
             }
-            let filter_mod = doc["moduleCatalog"]
+            let mut notch_state = ProjectService::new(root.to_path_buf(), Some(&proj)).unwrap();
+            let notch_doc = notch_state
+                .apply_mutation(&json!({
+                    "op": "set_compiled_children",
+                    "moduleId": "algo-filter",
+                    "types": [
+                        "temperature_low_pass",
+                        "load_torque_low_pass",
+                        "harmonic_reducer_load_torque_motor_velocity_notch"
+                    ]
+                }))
+                .unwrap();
+            let filter_mod = notch_doc["moduleCatalog"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -1667,7 +1679,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|c| c["type"] == "load_torque_motor_velocity_notch")
+                .find(|c| c["type"] == "harmonic_reducer_load_torque_motor_velocity_notch")
                 .unwrap();
             let notch_indices: Vec<&str> = notch["fields"]
                 .as_array()
@@ -1678,8 +1690,8 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
             assert_eq!(
                 notch_indices,
                 [
-                    "0x8201", "0x8202", "0x8203", "0x8204", "0x8205", "0x8206", "0x8207", "0x8208",
-                    "0x8209"
+                    "0x8301", "0x8302", "0x8303", "0x8304", "0x8305", "0x8306", "0x8307", "0x8308",
+                    "0x8309"
                 ]
             );
             assert_eq!(
@@ -1688,7 +1700,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
             );
         }
         for needed in [
-            0x9202, 0x8301, 0x8302, 0x1101, 0x1102, 0x1103, 0x1104, 0x1105, 0x1106, 0x1107, 0x1108,
+            0x9202, 0x8101, 0x8102, 0x1101, 0x1102, 0x1103, 0x1104, 0x1105, 0x1106, 0x1107, 0x1108,
             0x1109, 0x110A, 0x1201, 0x1202, 0x1203, 0x1501, 0x1601, 0x2101, 0x2102,
         ] {
             assert!(
@@ -1751,7 +1763,7 @@ fn opening_an_unrelated_document_preserves_the_current_project() {
 #[test]
 fn external_jump_mutation_relinks_and_survives_project_reload() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let project = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+    let project = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("project.json");
     std::fs::copy(project, &path).unwrap();
@@ -1816,7 +1828,7 @@ fn external_stm32_jump_is_the_application_vector_table() {
 #[test]
 fn programming_profile_matches_the_compiler_input_and_tracks_unsaved_edits() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for name in ["NEO_75H_LD", "NEO_75H_KW", "YITA_100P"] {
+    for name in ["NEO_75H_LD", "NEO_75H_KW", "YITA_100P_C"] {
         let path = root.join(format!("projects/{name}/{name}.rtcode.json"));
         let mut state = ProjectService::new(root.clone(), Some(&path)).unwrap();
         let config = configuration::Configuration::parse(state.configuration.clone()).unwrap();
@@ -3116,7 +3128,7 @@ fn position_full_closed_loop_tracks_output_encoder_capability_and_sdo() {
 
     let single_path = sandbox.path().join("single.json");
     std::fs::copy(
-        root.join("projects/YITA_100P/YITA_100P.rtcode.json"),
+        root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json"),
         &single_path,
     )
     .unwrap();
@@ -3302,17 +3314,17 @@ fn bundled_projects_seed_without_overwriting_existing_files() {
     let bundled = root.join("catalog/projects/NEO_75H_LD");
     std::fs::create_dir_all(&bundled).unwrap();
     std::fs::write(bundled.join("NEO_75H_LD.rtcode.json"), &src_bytes).unwrap();
-    let custom_bundled = root.join("catalog/projects/YITA_100P");
+    let custom_bundled = root.join("catalog/projects/YITA_100P_C");
     std::fs::create_dir_all(&custom_bundled).unwrap();
-    std::fs::write(custom_bundled.join("YITA_100P.rtcode.json"), &src_bytes).unwrap();
+    std::fs::write(custom_bundled.join("YITA_100P_C.rtcode.json"), &src_bytes).unwrap();
 
-    let existing_dir = root.join("projects/YITA_100P");
+    let existing_dir = root.join("projects/YITA_100P_C");
     std::fs::create_dir_all(&existing_dir).unwrap();
-    let existing_file = existing_dir.join("YITA_100P.rtcode.json");
+    let existing_file = existing_dir.join("YITA_100P_C.rtcode.json");
     let custom_doc = json!({
         "schema": crate::project_schema::SCHEMA_V1,
         "schemaVersion": 1,
-        "name": "YITA_100P",
+        "name": "YITA_100P_C",
         "board": {"mcu": "HPM5E3Y"},
         "firmware": {},
         "actuator": {}
@@ -3329,13 +3341,13 @@ fn bundled_projects_seed_without_overwriting_existing_files() {
     );
     let listed = state.discover_workspace_projects();
     assert!(listed.iter().any(|p| p["value"] == "NEO_75H_LD"));
-    assert!(listed.iter().any(|p| p["value"] == "YITA_100P"));
+    assert!(listed.iter().any(|p| p["value"] == "YITA_100P_C"));
 }
 
 #[test]
 fn yita_board_exposes_full_sdo_parity_with_neo_and_switches_encoder_uart() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let project = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+    let project = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("project.json");
     std::fs::copy(project, &path).unwrap();
@@ -3615,11 +3627,11 @@ fn neo_80e_gan_flyroun_5010_sensorless_direct_drive_validates_and_generates() {
     );
     let cog_sdo = sdo_preview
         .iter()
-        .find(|row| row["sdoId"] == 0x9501)
-        .expect("0x9501 cogging q-axis current limit SDO");
+        .find(|row| row["sdoId"] == 0x9305)
+        .expect("0x9305 cogging q-axis current limit SDO");
     assert_eq!(cog_sdo["group"], "摩擦与齿槽辨识");
     assert_eq!(cog_sdo["label"], "q 轴电流限幅");
-    assert!(!sdo_preview.iter().any(|row| row["sdoId"] == 0x9502));
+    assert!(!sdo_preview.iter().any(|row| row["sdoId"] == 0x9501));
     let ctrl_mod = state["moduleCatalog"]
         .as_array()
         .unwrap()
@@ -3668,7 +3680,7 @@ fn neo_80e_gan_flyroun_5010_sensorless_direct_drive_validates_and_generates() {
             if mid == "algo-calibration"
                 && (key.starts_with("electricalZero")
                     || key.starts_with("nonlinear")
-                    || key.starts_with("ripple"))
+                    || key.starts_with("harmonicReducerTorqueRipple"))
             {
                 assert!(
                     param["sdoIndex"].is_null(),
@@ -3762,4 +3774,303 @@ fn neo_80e_gan_flyroun_5010_sensorless_direct_drive_validates_and_generates() {
     )
     .unwrap();
     assert!(board_cfg.contains(".temperature_models = {2, 0},"));
+}
+
+#[test]
+fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for stem in [
+        "NEO_55H_KW",
+        "NEO_55H_LD",
+        "NEO_55H_SMH",
+        "NEO_65H_KW",
+        "NEO_65H_LD",
+        "NEO_65H_SMH",
+        "NEO_75H_KW",
+        "NEO_75H_LD",
+        "NEO_75H_SMH",
+    ] {
+        let p = root.join(format!("projects/{stem}/{stem}.rtcode.json"));
+        let svc = ProjectService::new(root.clone(), Some(&p)).unwrap();
+        let st = svc.build_project_state();
+        let filt = st["compiledChildren"]["algo-filter"].as_array().unwrap();
+        assert!(
+            !filt.contains(&json!("harmonic_reducer_load_torque_motor_velocity_notch")),
+            "{stem} should have dynamic notch disabled"
+        );
+    }
+
+    let path = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
+    let mut state = ProjectService::initialize(root.clone(), Some(&path), true).unwrap();
+    let initial = state.build_project_state();
+    assert_eq!(initial["dirty"], false);
+    assert_eq!(initial["rebuildPending"], false);
+
+    let orig_comp = initial["compiledChildren"]["algo-compensator"].clone();
+    let mut with_cog = orig_comp.as_array().unwrap().clone();
+    with_cog.push(json!("cogging"));
+    let s1 = state
+        .apply_mutation(&json!({
+            "op": "set_compiled_children",
+            "moduleId": "algo-compensator",
+            "types": with_cog
+        }))
+        .unwrap();
+    assert_eq!(s1["dirty"], true);
+    let preview = s1["sdoPreview"].as_array().unwrap();
+    let sdo_group = |id: u64| {
+        preview
+            .iter()
+            .find(|r| r["sdoId"] == id)
+            .and_then(|r| r["group"].as_str())
+            .unwrap()
+    };
+    assert_eq!(sdo_group(0x7101), "摩擦补偿");
+    assert_eq!(sdo_group(0x7102), "摩擦补偿");
+    assert_eq!(sdo_group(0x7103), "齿槽转矩补偿");
+    assert_eq!(sdo_group(0x7104), "齿槽转矩补偿");
+    assert_eq!(sdo_group(0x7201), "谐波减速机力矩倍频补偿");
+    assert_eq!(sdo_group(0x7301), "力矩传感器热梯度补偿");
+    assert_eq!(sdo_group(0x7401), "振动抑制");
+    assert_eq!(sdo_group(0x8101), "温度低通滤波器");
+    assert_eq!(sdo_group(0x8201), "负载力矩低通滤波器");
+
+    let s2 = state
+        .apply_mutation(&json!({
+            "op": "set_compiled_children",
+            "moduleId": "algo-compensator",
+            "types": orig_comp
+        }))
+        .unwrap();
+    assert_eq!(s2["dirty"], false);
+    assert_eq!(s2["rebuildPending"], false);
+
+    let without_fric: Vec<Value> = orig_comp
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v.as_str() != Some("friction"))
+        .cloned()
+        .collect();
+    let s3 = state
+        .apply_mutation(&json!({
+            "op": "set_compiled_children",
+            "moduleId": "algo-compensator",
+            "types": without_fric
+        }))
+        .unwrap();
+    assert_eq!(s3["dirty"], true);
+    let s4 = state
+        .apply_mutation(&json!({
+            "op": "set_compiled_children",
+            "moduleId": "algo-compensator",
+            "types": orig_comp
+        }))
+        .unwrap();
+    assert_eq!(s4["dirty"], false);
+    assert_eq!(s4["rebuildPending"], false);
+
+    let orig_filt = initial["compiledChildren"]["algo-filter"].clone();
+    let s_f1 = state
+        .apply_mutation(&json!({
+            "op": "set_compiled_children",
+            "moduleId": "algo-filter",
+            "types": [
+                "temperature_low_pass",
+                "load_torque_low_pass",
+                "harmonic_reducer_load_torque_motor_velocity_notch"
+            ]
+        }))
+        .unwrap();
+    assert_eq!(s_f1["dirty"], true);
+    let s_f2 = state
+        .apply_mutation(&json!({
+            "op": "set_compiled_children",
+            "moduleId": "algo-filter",
+            "types": orig_filt
+        }))
+        .unwrap();
+    assert_eq!(s_f2["dirty"], false);
+    assert_eq!(s_f2["rebuildPending"], false);
+
+    let orig_obs = initial["observerSelections"].clone();
+    let s_o1 = state
+        .apply_mutation(&json!({
+            "op": "set_observer_selections",
+            "selections": []
+        }))
+        .unwrap();
+    assert_eq!(s_o1["dirty"], true);
+    let s_o2 = state
+        .apply_mutation(&json!({
+            "op": "set_observer_selections",
+            "selections": orig_obs
+        }))
+        .unwrap();
+    assert_eq!(s_o2["dirty"], false);
+    assert_eq!(s_o2["rebuildPending"], false);
+
+    let s_cc1 = state
+        .apply_mutation(&json!({
+            "op": "set_current_offset_cal",
+            "captureOnEnable": true
+        }))
+        .unwrap();
+    assert_eq!(s_cc1["dirty"], true);
+    let s_cc2 = state
+        .apply_mutation(&json!({
+            "op": "set_current_offset_cal",
+            "captureOnEnable": false
+        }))
+        .unwrap();
+    assert_eq!(s_cc2["dirty"], false);
+    assert_eq!(s_cc2["rebuildPending"], false);
+
+    let orig_comm = initial["communicationSelection"].clone();
+    let s_cm1 = state
+        .apply_mutation(&json!({
+            "op": "set_communication_selection",
+            "buses": []
+        }))
+        .unwrap();
+    assert_eq!(s_cm1["dirty"], true);
+    let s_cm2 = state
+        .apply_mutation(&json!({
+            "op": "set_communication_selection",
+            "buses": orig_comm
+        }))
+        .unwrap();
+    assert_eq!(s_cm2["dirty"], false);
+    assert_eq!(s_cm2["rebuildPending"], false);
+
+    let orig_faults = initial["selectedFaultKinds"].clone();
+    let fewer_faults: Vec<Value> = orig_faults
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v.as_str() != Some("overvelocity"))
+        .cloned()
+        .collect();
+    let s_fl1 = state
+        .apply_mutation(&json!({
+            "op": "set_selected_faults",
+            "kinds": fewer_faults
+        }))
+        .unwrap();
+    assert_eq!(s_fl1["dirty"], true);
+    let s_fl2 = state
+        .apply_mutation(&json!({
+            "op": "set_selected_faults",
+            "kinds": orig_faults
+        }))
+        .unwrap();
+    assert_eq!(s_fl2["dirty"], false);
+
+    let orig_sensors = initial["actuatorSensors"].clone();
+    let s_sn1 = state
+        .apply_mutation(&json!({
+            "op": "set_actuator_sensors",
+            "sensors": ["encoder"]
+        }))
+        .unwrap();
+    assert_eq!(s_sn1["dirty"], true);
+    let s_sn2 = state
+        .apply_mutation(&json!({
+            "op": "set_actuator_sensors",
+            "sensors": orig_sensors
+        }))
+        .unwrap();
+    assert_eq!(s_sn2["dirty"], false);
+    assert_eq!(s_sn2["rebuildPending"], false);
+
+    let s_p1 = state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/instances/algo-control/parameters/velocityKp",
+            "value": 8.5
+        }))
+        .unwrap();
+    assert_eq!(s_p1["dirty"], true);
+    let s_p2 = state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/instances/algo-control/parameters/velocityKp",
+            "value": 5.0
+        }))
+        .unwrap();
+    assert_eq!(s_p2["dirty"], false);
+    assert_eq!(s_p2["rebuildPending"], false);
+
+    let s_t1 = state
+        .apply_mutation(&json!({
+            "op": "set_schedule_task_freq",
+            "taskId": "control",
+            "frequencyHz": 2000.0
+        }))
+        .unwrap();
+    assert_eq!(s_t1["dirty"], true);
+    let s_t2 = state
+        .apply_mutation(&json!({
+            "op": "set_schedule_task_freq",
+            "taskId": "control",
+            "frequencyHz": 1000.0
+        }))
+        .unwrap();
+    assert_eq!(s_t2["dirty"], false);
+    assert_eq!(s_t2["rebuildPending"], false);
+}
+
+#[test]
+fn boot_mode_round_trip_clears_dirty_and_preserves_layered_external_collab() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let project = root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json");
+    let mut state = ProjectService::initialize(root, Some(&project), true).unwrap();
+    let initial = state.build_project_state();
+    assert_eq!(initial["dirty"], false);
+    assert_eq!(initial["rebuildPending"], false);
+    assert_eq!(initial["buildEnv"]["bootMode"], "external");
+
+    let managed = state
+        .apply_mutation(&json!({"op": "set_boot_mode", "mode": "managed"}))
+        .unwrap();
+    assert_eq!(managed["dirty"], true);
+    assert_eq!(managed["rebuildPending"], true);
+    assert_eq!(managed["buildEnv"]["bootMode"], "managed");
+
+    let back_direct = state
+        .apply_mutation(&json!({"op": "set_boot_mode", "mode": "external"}))
+        .unwrap();
+    assert_eq!(back_direct["dirty"], false);
+    assert_eq!(back_direct["rebuildPending"], false);
+    assert_eq!(back_direct["buildEnv"]["bootMode"], "external");
+
+    state
+        .apply_mutation(&json!({"op": "set_boot_mode", "mode": "managed"}))
+        .unwrap();
+    let disabled = state
+        .apply_mutation(&json!({"op": "set_boot_mode", "mode": "none"}))
+        .unwrap();
+    assert_eq!(disabled["dirty"], true);
+    assert_eq!(disabled["buildEnv"]["bootMode"], "none");
+    assert_eq!(disabled["flashPlan"]["freeKib"], 0.0);
+    assert_eq!(disabled["flashPlan"]["totalKib"], 2048.0);
+    let fw_labels: Vec<&str> = configuration::items(&disabled["flashPlan"]["segments"])
+        .iter()
+        .filter(|s| s["isFirmware"] == true)
+        .filter_map(|s| s["label"].as_str())
+        .collect();
+    assert_eq!(fw_labels, vec!["硬件层", "算法层", "应用层"]);
+    assert!(
+        configuration::items(&disabled["flashPlan"]["segments"])
+            .iter()
+            .any(|s| s["label"] == "外部 CM4" && s["kib"] == 1024.0)
+    );
+
+    let back_multi = state
+        .apply_mutation(&json!({"op": "set_boot_mode", "mode": "external"}))
+        .unwrap();
+    assert_eq!(back_multi["dirty"], false);
+    assert_eq!(back_multi["rebuildPending"], false);
+    assert_eq!(back_multi["buildEnv"]["bootMode"], "external");
+    assert_eq!(back_multi["flashPlan"], initial["flashPlan"]);
 }

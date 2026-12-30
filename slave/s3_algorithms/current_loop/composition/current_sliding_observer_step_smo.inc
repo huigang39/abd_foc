@@ -22,10 +22,10 @@ if (run_sliding && enabled) {
                 float pred = realtime->sample.sliding_mode_observer.angle_rad +
                              realtime->sample.sliding_mode_observer.velocity_rad_s *
                                  ((float)control_elapsed * 1e-6f);
-                if (pred >= 6.28318530717958647692f)
-                    pred -= 6.28318530717958647692f;
+                if (pred >= MATH_TAU)
+                    pred -= MATH_TAU;
                 else if (pred < 0.0f)
-                    pred += 6.28318530717958647692f;
+                    pred += MATH_TAU;
                 realtime->sample.sliding_mode_observer.angle_rad = pred;
                 step_now = false;
             } else {

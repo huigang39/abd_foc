@@ -118,12 +118,43 @@ fn visit_visible_panels(layout: &DockAreaLayout, mut select: impl FnMut(&str)) {
     }
 }
 
-pub(crate) fn collect_visible_scope_panels(layout: &DockAreaLayout, out: &mut Vec<String>) {
-    visit_visible_panels(layout, |id| {
-        if id.starts_with("op::scope") && !out.iter().any(|existing| existing == id) {
+pub(crate) fn collect_all_scope_panels(layout: &DockAreaLayout, out: &mut Vec<String>) {
+    visit_all_tabs(&layout.center, &mut |id| {
+        if id.starts_with("op::scope")
+            && !crate::ui::state::is_history_scope_id(id)
+            && !out.iter().any(|existing| existing == id)
+        {
             out.push(id.to_owned());
         }
     });
+    for region in [&layout.left, &layout.right, &layout.bottom]
+        .into_iter()
+        .flatten()
+    {
+        visit_all_tabs(&region.layout, &mut |id| {
+            if id.starts_with("op::scope")
+                && !crate::ui::state::is_history_scope_id(id)
+                && !out.iter().any(|existing| existing == id)
+            {
+                out.push(id.to_owned());
+            }
+        });
+    }
+}
+
+fn visit_all_tabs(node: &DockNode, visit: &mut impl FnMut(&str)) {
+    match node {
+        DockNode::Tabs { panels, .. } => {
+            for id in panels {
+                visit(id.as_str());
+            }
+        }
+        DockNode::Split { children, .. } => {
+            for child in children {
+                visit_all_tabs(child, visit);
+            }
+        }
+    }
 }
 
 fn visit_active_tabs(node: &DockNode, visit: &mut impl FnMut(&str)) {
@@ -377,6 +408,20 @@ mod tests {
         );
         assert!(is_scope_panel(&doc, "operate", "op::scope:2"));
         assert!(!is_scope_panel(&doc, "operate", "op::sdo"));
+
+        let sdo_active_with_bg_scope = build_dock_layout_from_json(&json!({
+            "center": {
+                "kind": "tabs",
+                "panels": ["op::sdo", "op::scope", "op::backup", "op::scope:hist-1"]
+            }
+        }));
+        assert_eq!(
+            main_window_clear_target(&doc, "operate", &sdo_active_with_bg_scope, "", &empty),
+            None
+        );
+        let mut all_open = Vec::new();
+        collect_all_scope_panels(&sdo_active_with_bg_scope, &mut all_open);
+        assert_eq!(all_open, vec!["op::scope".to_owned()]);
     }
 
     #[test]

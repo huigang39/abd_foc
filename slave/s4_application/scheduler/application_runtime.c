@@ -445,6 +445,7 @@ static void background_tasks_run(uint32_t now, uint32_t ready) {
             service_communication();
         DriveOutput feedback = drive.previous_output;
         feedback.gate_enabled = sample.output.gate_enabled;
+        feedback.input_power_w = sample.output.gate_enabled ? sample.output.input_power_w : 0.0f;
         host.completed_calibrations = sdo.completed_calibrations;
         if (!host.tuning_sequence)
             host.tuning_values[5] = calibration_telemetry_angle(&drive);

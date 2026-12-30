@@ -42,7 +42,7 @@ jobs:
       draft: ${{ steps.resolve.outputs.draft }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Resolve version and flags
         id: resolve
@@ -87,7 +87,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -98,7 +98,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -175,75 +175,9 @@ jobs:
           Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'abd-release-secrets') -ErrorAction SilentlyContinue
 
       - name: Upload Windows release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-windows
-          path: dist/ABD-FOC/v${{ needs.meta.outputs.version }}/*
-          if-no-files-found: error
-
-  build-macos:
-    name: Build & Package (macOS arm64)
-    needs: [meta, build-windows]
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Download signed components.json from Windows job
-        uses: actions/download-artifact@v4
-        with:
-          name: release-windows
-          path: target/ci-components
-          pattern: components.json
-
-      - name: Prepare developer verifier
-        shell: bash
-        env:
-          RTSTUDIO_VERIFIER_B64: ${{ secrets.RTSTUDIO_VERIFIER_B64 }}
-        run: |
-          if [ -z "$RTSTUDIO_VERIFIER_B64" ]; then
-            echo "Missing RTSTUDIO_VERIFIER_B64 secret" >&2
-            exit 1
-          fi
-          SEC_DIR="$RUNNER_TEMP/abd-release-secrets"
-          mkdir -p "$SEC_DIR"
-          OUT="$SEC_DIR/developer.verifier" python3 -c 'import base64, os, pathlib; pathlib.Path(os.environ["OUT"]).write_bytes(base64.b64decode(os.environ["RTSTUDIO_VERIFIER_B64"].strip()))'
-          echo "RTSTUDIO_VERIFIER_FILE=$SEC_DIR/developer.verifier" >> "$GITHUB_ENV"
-
-      - name: Build, test, and package macOS release
-        shell: bash
-        run: |
-          chmod +x ./master/packaging/package_macos.sh
-          ./master/packaging/package_macos.sh \
-            --version "${{ needs.meta.outputs.version }}" \
-            --arch arm64 \
-            --components-manifest target/ci-components/components.json \
-            --ci
-
-      - name: Clean up temporary secrets
-        if: always()
-        shell: bash
-        run: |
-          rm -rf "$RUNNER_TEMP/abd-release-secrets"
-
-      - name: Upload macOS release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-macos
           path: dist/ABD-FOC/v${{ needs.meta.outputs.version }}/*
           if-no-files-found: error
 
@@ -254,7 +188,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install Linux GTK4 build dependencies
         shell: bash
@@ -278,12 +212,12 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Download signed components.json from Windows job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-windows
           path: target/ci-components
@@ -320,37 +254,36 @@ jobs:
           rm -rf "$RUNNER_TEMP/abd-release-secrets"
 
       - name: Upload Linux release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: dist/ABD-FOC/v${{ needs.meta.outputs.version }}/*
           if-no-files-found: error
 
   publish:
-    name: Publish to ABD-FOC-Releases
-    needs: [meta, build-windows, build-macos, build-linux]
+    name: Publish Windows & Linux to ABD-FOC-Releases
+    needs: [meta, build-windows, build-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      codebase: ${{ steps.publish_core.outputs.codebase }}
+      stm32_sdk: ${{ steps.publish_core.outputs.stm32_sdk }}
+      hpm_sdk: ${{ steps.publish_core.outputs.hpm_sdk }}
     steps:
       - name: Download Windows artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-windows
           path: release-assets
 
-      - name: Download macOS artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: release-macos
-          path: release-assets
-
       - name: Download Linux artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-linux
           path: release-assets
 
-      - name: Inspect assets and publish GitHub Release
+      - name: Publish Windows, Linux, and online components
+        id: publish_core
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
@@ -370,6 +303,12 @@ jobs:
           STM32_SDK=$(component_asset SDK-stm32h7)
           HPM_SDK=$(component_asset SDK-hpm5e)
 
+          {
+            echo "codebase=${CODEBASE}"
+            echo "stm32_sdk=${STM32_SDK}"
+            echo "hpm_sdk=${HPM_SDK}"
+          } >> "$GITHUB_OUTPUT"
+
           if gh release view "$TAG" -R "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release delete "$TAG" -R "$RELEASES_REPO" --yes --cleanup-tag
           fi
@@ -386,10 +325,9 @@ jobs:
           ## ABD-FOC ${TAG}
 
           - **Windows x64**：安装程序 \`ABD-FOC-${VERSION}-windows-x64-setup.exe\`、应用更新包 \`ABD-FOC-${VERSION}-windows-x64.zip\` 及签名清单 \`app-update.json\`
-          - **macOS (Apple Silicon)**：镜像 \`ABD-FOC-${VERSION}-macos-arm64.dmg\` 与压缩包 \`ABD-FOC-${VERSION}-macos-arm64.zip\`
           - **Linux x64**：便携压缩包 \`ABD-FOC-${VERSION}-linux-x64.tar.gz\`（含桌面入口安装脚本 \`install-desktop.sh\`）
           - **在线组件包**：源码库 \`${CODEBASE}\`、STM32H7 SDK \`${STM32_SDK}\`、HPM5E SDK \`${HPM_SDK}\` 与签名清单 \`components.json\`
-          - 校验文件：\`SHA256SUMS.txt\`、\`SHA256SUMS-macos-arm64.txt\`、\`SHA256SUMS-linux-x64.txt\`
+          - 校验文件：\`SHA256SUMS.txt\`、\`SHA256SUMS-linux-x64.txt\`
           EOF
           )
 
@@ -399,4 +337,129 @@ jobs:
             --notes "$NOTES" \
             "${FLAGS[@]}"
 
-          echo "Published ${RELEASES_REPO} ${TAG}"
+          echo "Published Windows & Linux release ${RELEASES_REPO} ${TAG}"
+
+  build-macos:
+    name: Build & Package (macOS arm64)
+    needs: [meta, build-windows]
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+          components: rustfmt
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Download signed components.json from Windows job
+        uses: actions/download-artifact@v8
+        with:
+          name: release-windows
+          path: target/ci-components
+          pattern: components.json
+
+      - name: Run macOS host validation and firmware unit tests
+        shell: bash
+        run: |
+          python3 test/run.py --only architecture design-spec firmware-unit
+
+      - name: Prepare developer verifier
+        shell: bash
+        env:
+          RTSTUDIO_VERIFIER_B64: ${{ secrets.RTSTUDIO_VERIFIER_B64 }}
+        run: |
+          if [ -z "$RTSTUDIO_VERIFIER_B64" ]; then
+            echo "Missing RTSTUDIO_VERIFIER_B64 secret" >&2
+            exit 1
+          fi
+          SEC_DIR="$RUNNER_TEMP/abd-release-secrets"
+          mkdir -p "$SEC_DIR"
+          OUT="$SEC_DIR/developer.verifier" python3 -c 'import base64, os, pathlib; pathlib.Path(os.environ["OUT"]).write_bytes(base64.b64decode(os.environ["RTSTUDIO_VERIFIER_B64"].strip()))'
+          echo "RTSTUDIO_VERIFIER_FILE=$SEC_DIR/developer.verifier" >> "$GITHUB_ENV"
+
+      - name: Build and package macOS arm64 release
+        shell: bash
+        run: |
+          chmod +x ./master/packaging/package_macos.sh
+          ./master/packaging/package_macos.sh \
+            --version "${{ needs.meta.outputs.version }}" \
+            --arch arm64 \
+            --components-manifest target/ci-components/components.json \
+            --skip-tests \
+            --ci
+
+      - name: Clean up temporary secrets
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$RUNNER_TEMP/abd-release-secrets"
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos
+          path: dist/ABD-FOC/v${{ needs.meta.outputs.version }}/*
+          if-no-files-found: error
+
+  publish-macos:
+    name: Attach macOS Assets to ABD-FOC-Releases
+    needs: [meta, publish, build-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: release-macos
+          path: release-macos
+
+      - name: Upload macOS assets and update release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          CODEBASE: ${{ needs.publish.outputs.codebase }}
+          STM32_SDK: ${{ needs.publish.outputs.stm32_sdk }}
+          HPM_SDK: ${{ needs.publish.outputs.hpm_sdk }}
+        run: |
+          ls -lh release-macos
+
+          gh release upload "$TAG" release-macos/* \
+            --clobber \
+            -R "$RELEASES_REPO"
+
+          if [ -z "$CODEBASE" ] || [ -z "$STM32_SDK" ] || [ -z "$HPM_SDK" ]; then
+            ASSETS=$(gh release view "$TAG" -R "$RELEASES_REPO" --json assets --jq '.assets[].name')
+            CODEBASE=$(printf '%s\n' "$ASSETS" | grep -E '^ABD-FOC-Codebase-.*\.zip$' | head -n1)
+            STM32_SDK=$(printf '%s\n' "$ASSETS" | grep -E '^ABD-FOC-SDK-stm32h7-.*\.zip$' | head -n1)
+            HPM_SDK=$(printf '%s\n' "$ASSETS" | grep -E '^ABD-FOC-SDK-hpm5e-.*\.zip$' | head -n1)
+          fi
+
+          NOTES=$(cat <<EOF
+          ## ABD-FOC ${TAG}
+
+          - **Windows x64**：安装程序 \`ABD-FOC-${VERSION}-windows-x64-setup.exe\`、应用更新包 \`ABD-FOC-${VERSION}-windows-x64.zip\` 及签名清单 \`app-update.json\`
+          - **macOS (Apple Silicon)**：镜像 \`ABD-FOC-${VERSION}-macos-arm64.dmg\` 与压缩包 \`ABD-FOC-${VERSION}-macos-arm64.zip\`
+          - **Linux x64**：便携压缩包 \`ABD-FOC-${VERSION}-linux-x64.tar.gz\`（含桌面入口安装脚本 \`install-desktop.sh\`）
+          - **在线组件包**：源码库 \`${CODEBASE}\`、STM32H7 SDK \`${STM32_SDK}\`、HPM5E SDK \`${HPM_SDK}\` 与签名清单 \`components.json\`
+          - 校验文件：\`SHA256SUMS.txt\`、\`SHA256SUMS-macos-arm64.txt\`、\`SHA256SUMS-linux-x64.txt\`
+          EOF
+          )
+
+          gh release edit "$TAG" \
+            -R "$RELEASES_REPO" \
+            --notes "$NOTES"
+
+          echo "Attached macOS assets to ${RELEASES_REPO} ${TAG}"

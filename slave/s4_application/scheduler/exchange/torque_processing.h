@@ -3,14 +3,14 @@
 
 #include "core_call.h"
 #include "torque_dob.h"
-#include "torque_harmonic.h"
+#include "harmonic_reducer_torque_harmonic.h"
 #include "friction.h"
 
 typedef enum {
     TORQUE_PROCESS_FILTER = 1,
     TORQUE_PROCESS_DOB,
     TORQUE_PROCESS_FRICTION,
-    TORQUE_PROCESS_HARMONIC
+    TORQUE_PROCESS_HARMONIC_REDUCER_TORQUE_HARMONIC
 } TorqueProcessingOperation;
 
 typedef struct {
@@ -51,9 +51,9 @@ typedef struct {
 } TorqueFrictionResponse;
 
 typedef struct {
-    TorqueHarmonicConfig config;
+    HarmonicReducerTorqueHarmonicConfig config;
     float phase, velocity, output_phase, output_velocity, dt;
-} TorqueHarmonicRequest;
+} HarmonicReducerTorqueHarmonicRequest;
 
 bool torque_processing_execute(void *context,
                                uint32_t operation,

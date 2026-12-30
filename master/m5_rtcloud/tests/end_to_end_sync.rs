@@ -776,3 +776,149 @@ async fn concurrent_first_user_registration_assigns_single_admin_and_rejects_dup
     assert_eq!(list.users.len(), 5);
     assert_eq!(list.users.iter().filter(|u| u.role == "admin").count(), 1);
 }
+
+#[tokio::test]
+async fn collab_lobby_publishes_resolves_enforces_ownership_and_unpublishes() {
+    let (_srv_dir, url) = spawn_test_server(None).await;
+    let pc_a = TempDir::new().unwrap();
+    let pc_b = TempDir::new().unwrap();
+    let pc_c = TempDir::new().unwrap();
+    let db_a = pc_a.path().join("data").join("abd_foc.sqlite3");
+    let db_b = pc_b.path().join("data").join("abd_foc.sqlite3");
+    let db_c = pc_c.path().join("data").join("abd_foc.sqlite3");
+
+    let client = http_client();
+    let unauth = client
+        .get(format!("{url}/api/v1/collab/sessions"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth.status().as_u16(), 401);
+
+    let url_a = url.clone();
+    let db_a_reg = db_a.clone();
+    let cfg_admin = tokio::task::spawn_blocking(move || {
+        register_account(
+            &db_a_reg,
+            &url_a,
+            "admin_lead",
+            "password123",
+            Some("AdminLead"),
+            None,
+            false,
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(cfg_admin.user_role, "admin");
+
+    let url_b = url.clone();
+    let db_b_reg = db_b.clone();
+    let cfg_host = tokio::task::spawn_blocking(move || {
+        register_account(
+            &db_b_reg,
+            &url_b,
+            "host_eng",
+            "password123",
+            Some("HostEngineer"),
+            None,
+            false,
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(cfg_host.user_role, "member");
+
+    let url_c = url.clone();
+    let db_c_reg = db_c.clone();
+    let cfg_guest = tokio::task::spawn_blocking(move || {
+        register_account(
+            &db_c_reg,
+            &url_c,
+            "guest_eng",
+            "password123",
+            Some("GuestEngineer"),
+            None,
+            false,
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(cfg_guest.user_role, "member");
+
+    let demo_ticket = "rtlink1:eJyrVkrLzClJLSpWsoqOrQUAJusF6Q".to_owned();
+    let cfg_host_pub = cfg_host.clone();
+    let ticket_pub = demo_ticket.clone();
+    let published = tokio::task::spawn_blocking(move || {
+        rt_shared::cloud_sync::publish_collab_session(
+            &cfg_host_pub,
+            &rt_shared::cloud_sync::CollabPublishRequest {
+                short_code: None,
+                ticket: ticket_pub,
+                host_label: "LAB-BENCH-01".into(),
+                device_summary: "YITA-88P · J-Link HSS".into(),
+                permission: "control".into(),
+                peer_count: 1,
+                machine_id: "machine-host-b".into(),
+            },
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(published.short_code.len(), 6);
+    assert_eq!(published.display_code.len(), 7);
+    assert_eq!(published.owner_username, "host_eng");
+
+    let cfg_guest_list = cfg_guest.clone();
+    let active_list = tokio::task::spawn_blocking(move || {
+        rt_shared::cloud_sync::list_collab_sessions(&cfg_guest_list)
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(active_list.len(), 1);
+    assert_eq!(active_list[0].short_code, published.short_code);
+    assert!(active_list[0].ticket.is_none());
+
+    let cfg_guest_res = cfg_guest.clone();
+    let display_code = published.display_code.clone();
+    let resolved = tokio::task::spawn_blocking(move || {
+        rt_shared::cloud_sync::resolve_collab_session(&cfg_guest_res, &display_code)
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(resolved.ticket.as_deref(), Some(demo_ticket.as_str()));
+
+    let cfg_guest_del = cfg_guest.clone();
+    let code_for_forbidden = published.short_code.clone();
+    let forbidden_del = tokio::task::spawn_blocking(move || {
+        rt_shared::cloud_sync::unpublish_collab_session(&cfg_guest_del, &code_for_forbidden)
+    })
+    .await
+    .unwrap();
+    assert!(forbidden_del.is_err());
+
+    let cfg_host_del = cfg_host.clone();
+    let code_for_owner = published.short_code.clone();
+    let removed = tokio::task::spawn_blocking(move || {
+        rt_shared::cloud_sync::unpublish_collab_session(&cfg_host_del, &code_for_owner)
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(removed);
+
+    let cfg_guest_after = cfg_guest.clone();
+    let code_after = published.short_code.clone();
+    let not_found = tokio::task::spawn_blocking(move || {
+        rt_shared::cloud_sync::resolve_collab_session(&cfg_guest_after, &code_after)
+    })
+    .await
+    .unwrap();
+    assert!(not_found.is_err());
+}

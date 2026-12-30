@@ -30,7 +30,7 @@ impl ObjectIo {
             e.effective_symbol().is_some()
                 && e.effective_address().is_none()
                 && (e.effective_mailbox_offset().is_none() || mailbox_base.is_none())
-                && transport != Some(TransportKind::Ethercat)
+                && transport != Some(TransportKind::Ethernet)
         });
         let loaded_symbols = if let Some(path) = &elf_path
             && path.is_file()
@@ -45,8 +45,8 @@ impl ObjectIo {
             None
         };
 
-        let mut needs_memory = entries.is_empty() && transport == Some(TransportKind::Jlink);
-        let mut needs_bus = entries.is_empty() && transport == Some(TransportKind::Ethercat);
+        let mut needs_memory = entries.is_empty() && transport == Some(TransportKind::Debugger);
+        let mut needs_bus = entries.is_empty() && transport == Some(TransportKind::Ethernet);
         for entry in entries {
             match entry.resolve_for_transport_with_mailbox(
                 transport,

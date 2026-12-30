@@ -244,18 +244,27 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
             )
 
             hw_action({"op": "set_suite", "suite": "characteristic"})
-            hw_action({"op": "set_bench_rig", "loadMode": "dual_motor", "torqueSource": "builtin", "powerSource": "board_estimate"})
+            hw_action({"op": "set_bench_rig", "preset": "and_dual_motor", "controlInterface": "none"})
             for k, v in (
+                ("velRampMs", 24),
                 ("noLoadSpeedSteps", 4),
-                ("ktPointCount", 5),
-                ("ktDwellMs", 150),
-                ("ktCooldownMs", 50),
+                ("speedStepDwellMs", 80),
+                ("rippleWindowS", 0.20),
+                ("breakawayTrials", 3),
+                ("ktPointCount", 4),
+                ("ktDwellMs", 80),
+                ("ktCooldownMs", 20),
                 ("tnSpeedSteps", 3),
-                ("tnLoadSteps", 3),
-                ("tnPointDwellMs", 150),
-                ("ratedDurationS", 1.2),
-                ("peakPulseMs", 150),
-                ("peakCooldownMs", 100),
+                ("tnLoadSteps", 2),
+                ("tnPointDwellMs", 80),
+                ("ratedDurationS", 0.5),
+                ("sensorDriftDurationS", 0.45),
+                ("peakPulseMs", 80),
+                ("peakCooldownMs", 30),
+                ("rippleSamplePoints", 5),
+                ("transientWindowMs", 80),
+                ("bandwidthPoints", 5),
+                ("bandwidthDwellMs", 45),
             ):
                 hw_action({"op": "set_char_param", "key": k, "value": v})
 
@@ -265,20 +274,23 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
                 and htc.get("suiteKind") == "characteristic"
                 and htc.get("batchRunning") is False
                 and htc.get("runningId") is None
-                and (htc.get("passed", 0) + htc.get("failed", 0)) == 5,
-                timeout=90.0,
-                desc="all 5 characteristic sweeps finish",
+                and (htc.get("passed", 0) + htc.get("failed", 0)) == 22,
+                timeout=120.0,
+                desc="all 22 characteristic sweeps finish",
             )
             htc = char_state["hardwareTest"]
             char_failed = [c for c in htc["characteristicCases"] if c["status"] != "pass"]
-            assert htc["passed"] == 5 and not char_failed, htc["characteristicCases"]
+            assert htc["passed"] == 22 and not char_failed, htc["characteristicCases"]
+            assert [c["stage"] for c in htc["characteristicCases"]] == (
+                ["no_load"] * 7 + ["bench"] * 14 + ["pendulum"] * 1
+            ), htc["characteristicCases"]
             for item in htc["characteristicCases"]:
                 assert item["pointCount"] >= 3 and len(item["kpis"]) >= 2, item
 
-            hw_action({"op": "writeback_characteristic", "id": "char_kt_linearity"})
+            hw_action({"op": "writeback_characteristic", "id": "char_kt"})
             until(
                 lambda s: next(
-                    c for c in s["hardwareTest"]["characteristicCases"] if c["id"] == "char_kt_linearity"
+                    c for c in s["hardwareTest"]["characteristicCases"] if c["id"] == "char_kt"
                 )["writebackApplied"]
                 is True,
                 timeout=10.0,
@@ -291,7 +303,7 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
             char_exp = hw_action({"op": "export", "path": str(char_md)})
             assert Path(char_exp["mdPath"]).is_file() and Path(char_exp["jsonPath"]).is_file()
             print(
-                "PASS [7/8] 特性测试 (characteristic) 5/5 项全自动测功扫点 + Kt 标定表一键回填工程 + 报告导出通过",
+                "PASS [7/8] 特性测试 (characteristic) 22/22 项全自动测功扫点 + Kt 标定表一键回填工程 + 报告导出通过",
                 flush=True,
             )
 

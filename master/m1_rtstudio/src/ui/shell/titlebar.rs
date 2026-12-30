@@ -1,6 +1,24 @@
 use super::*;
+use std::cell::Cell;
 
 const TITLEBAR_OUTER_INSET_X: f32 = 8.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct TopbarCompact {
+    pub search_icon: bool,
+    pub transport_dropdown: bool,
+    pub settings_icon: bool,
+}
+
+impl TopbarCompact {
+    pub(super) fn for_width(usable_w: f32) -> Self {
+        Self {
+            search_icon: usable_w < 1180.0,
+            transport_dropdown: usable_w < 1040.0,
+            settings_icon: usable_w < 920.0,
+        }
+    }
+}
 
 fn titlebar_control_insets(
     area: nsh_core::geometry::Edges<nsh_core::geometry::Points>,
@@ -14,6 +32,7 @@ fn titlebar_control_insets(
 fn render_titlebar_shell(
     insets: impl Fn() -> (f32, f32) + Copy + 'static,
     compact_search: Signal<bool>,
+    compact: Signal<TopbarCompact>,
     left: AnyElement,
     right: AnyElement,
 ) -> View {
@@ -31,6 +50,7 @@ fn render_titlebar_shell(
         .bg(pal::card_bg())
         .border_1()
         .border_color(pal::BORDER)
+        .overflow_hidden()
         .window_drag(true)
         .child(
             view()
@@ -41,11 +61,15 @@ fn render_titlebar_shell(
                 .flex_1()
                 .min_w(px(0.0))
                 .h_full()
+                .overflow_hidden()
                 .on_layout(
                     move |bounds: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
-                        let narrow = bounds.size.width.0 < 1160.;
-                        if compact_search.get_untracked() != narrow {
-                            compact_search.set(narrow);
+                        let next = TopbarCompact::for_width(bounds.size.width.0);
+                        if compact.get_untracked() != next {
+                            compact.set(next);
+                        }
+                        if compact_search.get_untracked() != next.search_icon {
+                            compact_search.set(next.search_icon);
                         }
                     },
                 )
@@ -60,14 +84,16 @@ pub(super) fn render_top_titlebar(ctx: &StudioCtx) -> AnyElement {
     let c_left = ctx.clone();
     let c_right = ctx.clone();
     let compact_search = signal(false);
+    let compact = signal(TopbarCompact::default());
     let win = desktop::current_window();
     let insets = computed(move || titlebar_control_insets(win.title_bar()));
 
     render_titlebar_shell(
         move || insets.get(),
         compact_search,
+        compact,
         render_inline_menubar_and_title(&c_left),
-        render_right_toolbar_strip(&c_right, compact_search),
+        render_right_toolbar_strip(&c_right, compact_search, compact),
     )
     .into_element()
 }
@@ -80,9 +106,12 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
     view()
         .flex()
         .flex_row()
+        .flex_grow(0.0)
+        .flex_shrink(1.0)
         .items_center()
         .gap_2p5()
         .min_w(px(0.0))
+        .overflow_hidden()
         .window_drag(false)
         .child(dynamic(move || {
             let wb = c_menus.workbench.get();
@@ -188,7 +217,13 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
             }
             menubar.into_element()
         }))
-        .child(view().w(px(1.0)).h(px(18.0)).bg(pal::BORDER))
+        .child(
+            view()
+                .w(px(1.0))
+                .h(px(18.0))
+                .flex_shrink_0()
+                .bg(pal::BORDER),
+        )
         .child(dynamic(move || {
             let wb = c_title.workbench.get();
             let topbar = &wb["topbar"];
@@ -206,8 +241,12 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                 ui: &ui,
                 aliases: &wb["aliases"],
             };
-            let external_operate = active_ws == "operate" && lf["deviceProjectBound"] == false;
-            let disp_title = if external_operate {
+            let show_device_target = active_ws == "operate"
+                && (lf["deviceProjectBound"] == false || lfast["connected"] == true)
+                && lf["deviceTargetName"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty());
+            let disp_title = if show_device_target {
                 lf["deviceTargetName"]
                     .as_str()
                     .filter(|s| !s.is_empty())
@@ -219,7 +258,7 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                     .unwrap_or("{{$code/projectName}}");
                 dc.interpolate(label_tpl)
             };
-            let dirty = !external_operate
+            let dirty = !show_device_target
                 && c_title.developer_mode.get()
                 && topbar["dirtyPath"]
                     .as_str()
@@ -229,12 +268,16 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
             view()
                 .flex()
                 .flex_row()
+                .flex_grow(0.0)
+                .flex_shrink(1.0)
                 .min_w(px(0.0))
+                .overflow_hidden()
                 .items_center()
                 .gap_2()
                 .window_drag(false)
                 .child(
                     text(disp_title)
+                        .flex_shrink(1.0)
                         .min_w(px(0.0))
                         .truncate()
                         .text_sm()
@@ -242,13 +285,13 @@ fn render_inline_menubar_and_title(ctx: &StudioCtx) -> AnyElement {
                         .text_color(pal::TEXT_PRIMARY),
                 )
                 .when(dirty, |r| {
-                    r.child(action_btn(
+                    r.child(view().flex_shrink_0().child(action_btn(
                         "保存",
                         None,
                         BtnTone::Primary,
                         false,
                         move || c_qsave.save_project(false),
-                    ))
+                    )))
                 })
                 .into_element()
         }))
@@ -263,6 +306,13 @@ fn render_declarative_menu_popover_reactive(
 ) -> AnyElement {
     let c = ctx.clone();
     let items_vec = items.to_vec();
+    let active_submenu = signal(None::<String>);
+    let hover_seq = Rc::new(Cell::new(0u64));
+    effect(move || {
+        if open_sig.get().is_none() && active_submenu.get_untracked().is_some() {
+            active_submenu.set(None);
+        }
+    });
     dynamic(move || {
         let st = c.code_state.get();
         let _ = c.appearance_pref.get();
@@ -284,9 +334,108 @@ fn render_declarative_menu_popover_reactive(
             .as_deref()
             .map(|p| dc.rows(p))
             .unwrap_or_default();
-        render_declarative_menu_popover(&c, &items_vec, ws_projects, open_sig)
+        render_declarative_menu_popover(
+            &c,
+            &items_vec,
+            ws_projects,
+            open_sig,
+            active_submenu,
+            &hover_seq,
+        )
     })
     .into_element()
+}
+
+fn natural_project_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0, 0);
+    while i < ab.len() && j < bb.len() {
+        if ab[i].is_ascii_digit() && bb[j].is_ascii_digit() {
+            let i_start = i;
+            while i < ab.len() && ab[i] == b'0' {
+                i += 1;
+            }
+            let i_nz = i;
+            while i < ab.len() && ab[i].is_ascii_digit() {
+                i += 1;
+            }
+            let j_start = j;
+            while j < bb.len() && bb[j] == b'0' {
+                j += 1;
+            }
+            let j_nz = j;
+            while j < bb.len() && bb[j].is_ascii_digit() {
+                j += 1;
+            }
+            let ord = (i - i_nz)
+                .cmp(&(j - j_nz))
+                .then_with(|| ab[i_nz..i].cmp(&bb[j_nz..j]))
+                .then_with(|| (i - i_start).cmp(&(j - j_start)));
+            if !ord.is_eq() {
+                return ord;
+            }
+        } else {
+            let ord = ab[i].to_ascii_uppercase().cmp(&bb[j].to_ascii_uppercase());
+            if !ord.is_eq() {
+                return ord;
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    ab.len().cmp(&bb.len()).then_with(|| a.cmp(b))
+}
+
+fn project_category(stem: &str) -> Option<&'static str> {
+    let upper = stem.trim().to_ascii_uppercase();
+    if upper == "NEO" || upper.starts_with("NEO_") || upper.starts_with("NEO-") {
+        Some("NEO")
+    } else if upper == "YITA" || upper.starts_with("YITA_") || upper.starts_with("YITA-") {
+        Some("YITA")
+    } else {
+        None
+    }
+}
+
+fn group_workspace_projects(
+    ws_projects: &[Value],
+) -> (Vec<(&'static str, Vec<Value>)>, Vec<Value>) {
+    let mut neo = Vec::new();
+    let mut yita = Vec::new();
+    let mut others = Vec::new();
+    for item in ws_projects {
+        let stem = item["value"].as_str().unwrap_or("");
+        match project_category(stem) {
+            Some("NEO") => neo.push(item.clone()),
+            Some("YITA") => yita.push(item.clone()),
+            _ => others.push(item.clone()),
+        }
+    }
+    let sort_bucket = |bucket: &mut Vec<Value>| {
+        bucket.sort_by(|lhs, rhs| {
+            natural_project_cmp(
+                lhs["value"].as_str().unwrap_or(""),
+                rhs["value"].as_str().unwrap_or(""),
+            )
+        });
+    };
+    sort_bucket(&mut neo);
+    sort_bucket(&mut yita);
+    sort_bucket(&mut others);
+    if neo.is_empty() && yita.is_empty() {
+        return (Vec::new(), others);
+    }
+    let mut groups = Vec::new();
+    if !neo.is_empty() {
+        groups.push(("NEO", neo));
+    }
+    if !yita.is_empty() {
+        groups.push(("YITA", yita));
+    }
+    if !others.is_empty() {
+        groups.push(("其他", others));
+    }
+    (groups, Vec::new())
 }
 
 fn estimate_menu_text_width(text: &str) -> f32 {
@@ -327,14 +476,232 @@ fn declarative_menu_popover_width(items: &[Value], ws_projects: &[Value]) -> f32
     width.clamp(228.0, 360.0)
 }
 
+fn schedule_submenu_close(
+    active_submenu: Signal<Option<String>>,
+    hover_seq: &Rc<Cell<u64>>,
+    ms: u64,
+) {
+    let seq = hover_seq.get().wrapping_add(1);
+    hover_seq.set(seq);
+    let seq_chk = Rc::clone(hover_seq);
+    spawn(async move {
+        nsh_core::element::timer(std::time::Duration::from_millis(ms)).await;
+        if seq_chk.get() == seq {
+            active_submenu.set(None);
+        }
+    });
+}
+
+fn workspace_project_row(
+    ctx: &StudioCtx,
+    p: &Value,
+    cur_name: &str,
+    open_sig: Signal<Option<String>>,
+    active_submenu: Signal<Option<String>>,
+) -> AnyElement {
+    let stem = p["value"].as_str().unwrap_or("").to_owned();
+    let note = p["note"].as_str().unwrap_or("").to_owned();
+    let is_cur = stem == cur_name;
+    let c_sw = ctx.clone();
+    let s_cp = stem.clone();
+    menu_row(&stem, &note, is_cur, true, move || {
+        active_submenu.set(None);
+        open_sig.set(None);
+        if c_sw.has_unsaved_changes() {
+            c_sw.push_toast("warning", "请先保存当前工程", "");
+            return;
+        }
+        c_sw.call_rtcode(
+            "project.mutate",
+            json!({"op": "open_workspace_project", "stem": s_cp}),
+            None,
+        );
+    })
+}
+
+fn workspace_category_submenu_row(
+    ctx: &StudioCtx,
+    menu_ref: ElementRef,
+    category: &'static str,
+    projects: Vec<Value>,
+    cur_name: &str,
+    open_sig: Signal<Option<String>>,
+    active_submenu: Signal<Option<String>>,
+    hover_seq: &Rc<Cell<u64>>,
+) -> AnyElement {
+    let row_ref = element_ref();
+    let has_current = projects
+        .iter()
+        .any(|p| p["value"].as_str() == Some(cur_name));
+    let count_label = projects.len().to_string();
+    let cat_open = category.to_owned();
+    let cat_enter = category.to_owned();
+    let cat_press = category.to_owned();
+    let seq_enter = Rc::clone(hover_seq);
+    let seq_leave = Rc::clone(hover_seq);
+    let seq_press = Rc::clone(hover_seq);
+    let seq_card_enter = Rc::clone(hover_seq);
+    let seq_card_leave = Rc::clone(hover_seq);
+    let cur_owned = cur_name.to_owned();
+    let ctx_sub = ctx.clone();
+
+    let trigger = button()
+        .element_ref(&row_ref)
+        .role(AccessibilityRole::Menuitem)
+        .app_class("transition-colors duration-100 ease-out")
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_1p5()
+        .w_full()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .px(px(6.0))
+        .py(px(6.0))
+        .rounded(px(6.5))
+        .cursor(Cursor::Pointer)
+        .bg(move || {
+            if has_current {
+                pal::brand_soft()
+            } else if active_submenu.get().as_deref() == Some(category) {
+                pal::HOVER_SURFACE
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .hover(move |h| {
+            h.bg(if has_current {
+                pal::brand_soft()
+            } else {
+                pal::HOVER_SURFACE
+            })
+        })
+        .on_mouse_enter(move |_: &MouseEvent| {
+            seq_enter.set(seq_enter.get().wrapping_add(1));
+            active_submenu.set(Some(cat_enter.clone()));
+        })
+        .on_mouse_leave(move |_: &MouseEvent| {
+            schedule_submenu_close(active_submenu, &seq_leave, 160);
+        })
+        .on_press(move || {
+            seq_press.set(seq_press.get().wrapping_add(1));
+            active_submenu.set(Some(cat_press.clone()));
+        })
+        .child(
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_2()
+                .child(
+                    text(category.to_owned())
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_left()
+                        .text_xs()
+                        .font_weight(if has_current {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(pal::TEXT_PRIMARY),
+                )
+                .child(
+                    text(count_label)
+                        .flex_shrink_0()
+                        .text_right()
+                        .text_size(px(11.0))
+                        .app_class("tabular-nums")
+                        .text_color(pal::TEXT_FAINT),
+                ),
+        )
+        .child(
+            view()
+                .w(px(15.0))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon_svg("chevron-right", 12.5).text_color(if has_current {
+                    pal::brand_ink()
+                } else {
+                    pal::TEXT_MUTED
+                })),
+        )
+        .into_element();
+
+    view()
+        .w_full()
+        .child(trigger)
+        .child(when(
+            move || active_submenu.get().as_deref() == Some(cat_open.as_str()),
+            move || {
+                let sub_w = declarative_menu_popover_width(&[], &projects);
+                let mut list = view()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .gap(px(2.0));
+                for p in &projects {
+                    list = list.child(workspace_project_row(
+                        &ctx_sub,
+                        p,
+                        &cur_owned,
+                        open_sig,
+                        active_submenu,
+                    ));
+                }
+                let seq_in = Rc::clone(&seq_card_enter);
+                let seq_out = Rc::clone(&seq_card_leave);
+                overlay()
+                    .anchor_beside(&row_ref, &menu_ref)
+                    .placement(Placement::Right)
+                    .align(Align::Start)
+                    .offset(px(4.0))
+                    .role(AccessibilityRole::Menu)
+                    .on_cancel(move || active_submenu.set(None))
+                    .on_mouse_enter(move |_: &MouseEvent| {
+                        seq_in.set(seq_in.get().wrapping_add(1));
+                    })
+                    .on_mouse_leave(move |_: &MouseEvent| {
+                        schedule_submenu_close(active_submenu, &seq_out, 160);
+                    })
+                    .child(
+                        view()
+                            .app_class(crate::ui::theme::POPOVER_CLASS)
+                            .flex()
+                            .flex_col()
+                            .w(px(sub_w))
+                            .p(px(4.0))
+                            .rounded(px(10.0))
+                            .bg(pal::POPOVER_BG)
+                            .border_1()
+                            .border_color(pal::control_border())
+                            .child(scroll().w_full().max_h(px(340.0)).child(list)),
+                    )
+            },
+        ))
+        .into_element()
+}
+
 fn render_declarative_menu_popover(
     ctx: &StudioCtx,
     items: &[Value],
     ws_projects: &[Value],
     open_sig: Signal<Option<String>>,
+    active_submenu: Signal<Option<String>>,
+    hover_seq: &Rc<Cell<u64>>,
 ) -> AnyElement {
-    let popover_w = declarative_menu_popover_width(items, ws_projects);
+    let (grouped_projects, ungrouped_projects) = group_workspace_projects(ws_projects);
+    let popover_w = declarative_menu_popover_width(items, &ungrouped_projects);
+    let menu_ref = element_ref();
     let mut col = view()
+        .element_ref(&menu_ref)
         .app_class(crate::ui::theme::POPOVER_CLASS)
         .flex()
         .flex_col()
@@ -409,16 +776,27 @@ fn render_declarative_menu_popover(
             _ => false,
         };
         let c_act = ctx.clone();
-        col = col.child(menu_row(
-            &lbl,
-            &sc,
-            selected,
-            has_selectable_item,
-            move || {
-                open_sig.set(None);
-                c_act.execute_action(&on_clk, Value::Null, None);
-            },
-        ));
+        let seq_item = Rc::clone(hover_seq);
+        col = col.child(
+            view()
+                .w_full()
+                .on_mouse_enter(move |_: &MouseEvent| {
+                    if active_submenu.get_untracked().is_some() {
+                        schedule_submenu_close(active_submenu, &seq_item, 140);
+                    }
+                })
+                .child(menu_row(
+                    &lbl,
+                    &sc,
+                    selected,
+                    has_selectable_item,
+                    move || {
+                        active_submenu.set(None);
+                        open_sig.set(None);
+                        c_act.execute_action(&on_clk, Value::Null, None);
+                    },
+                )),
+        );
     }
 
     if !ws_projects.is_empty() {
@@ -434,32 +812,44 @@ fn render_declarative_menu_popover(
             .as_str()
             .unwrap_or("")
             .to_owned();
-        let mut proj_list = view()
-            .flex()
-            .flex_col()
-            .w_full()
-            .min_w(px(0.0))
-            .gap(px(2.0));
-        for p in ws_projects {
-            let stem = p["value"].as_str().unwrap_or("").to_owned();
-            let note = p["note"].as_str().unwrap_or("").to_owned();
-            let is_cur = stem == cur_name;
-            let c_sw = ctx.clone();
-            let s_cp = stem.clone();
-            proj_list = proj_list.child(menu_row(&stem, &note, is_cur, true, move || {
-                open_sig.set(None);
-                if c_sw.has_unsaved_changes() {
-                    c_sw.push_toast("warning", "请先保存当前工程", "");
-                    return;
-                }
-                c_sw.call_rtcode(
-                    "project.mutate",
-                    json!({"op": "open_workspace_project", "stem": s_cp}),
-                    None,
-                );
-            }));
+        if !grouped_projects.is_empty() {
+            let mut cat_list = view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w(px(0.0))
+                .gap(px(2.0));
+            for (category, projects) in grouped_projects {
+                cat_list = cat_list.child(workspace_category_submenu_row(
+                    ctx,
+                    menu_ref,
+                    category,
+                    projects,
+                    &cur_name,
+                    open_sig,
+                    active_submenu,
+                    hover_seq,
+                ));
+            }
+            col = col.child(cat_list);
+        } else {
+            let mut proj_list = view()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w(px(0.0))
+                .gap(px(2.0));
+            for p in &ungrouped_projects {
+                proj_list = proj_list.child(workspace_project_row(
+                    ctx,
+                    p,
+                    &cur_name,
+                    open_sig,
+                    active_submenu,
+                ));
+            }
+            col = col.child(scroll().w_full().max_h(px(180.0)).child(proj_list));
         }
-        col = col.child(scroll().w_full().max_h(px(180.0)).child(proj_list));
     }
 
     col.into_element()
@@ -778,13 +1168,15 @@ mod tests {
         element::Root,
         geometry::{Edges, Points},
     };
+    use std::cell::Cell;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
     struct TitlebarLayoutProps {}
 
     #[component]
     fn TitlebarLayoutTest(_props: TitlebarLayoutProps, _cx: Scope<NoEvent>) -> impl IntoElement {
-        let compact = signal(false);
+        let compact_search = signal(false);
+        let compact = signal(TopbarCompact::default());
         let win_area = Edges {
             top: Points(62.0),
             right: Points(147.0),
@@ -800,6 +1192,7 @@ mod tests {
             .px_2()
             .child(render_titlebar_shell(
                 move || insets,
+                compact_search,
                 compact,
                 view()
                     .flex()
@@ -868,6 +1261,146 @@ mod tests {
             (right_edge - expected_right).abs() < 4.0,
             "right toolbar should align flush to right inset (~{expected_right}), got {right_edge}"
         );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct NarrowFullTitlebarProps {}
+
+    #[component]
+    fn NarrowFullTitlebarTest(
+        _props: NarrowFullTitlebarProps,
+        _cx: Scope<NoEvent>,
+    ) -> impl IntoElement {
+        let wb = json!({
+            "aliases": {},
+            "topbar": {
+                "projectLabel": "{{$code/projectName}}",
+                "menus": [
+                    {"id": "project", "title": "工程", "items": []},
+                    {"id": "build", "title": "构建", "items": []},
+                    {"id": "appearance", "title": "外观", "items": []},
+                    {"id": "settings", "title": "设置", "items": []},
+                    {"id": "help", "title": "帮助", "items": []}
+                ],
+                "transport": {
+                    "valuePath": "$link/transport",
+                    "options": [
+                        {"value": "debugger", "label": "调试器"},
+                        {"value": "ethernet", "label": "以太网"},
+                        {"value": "can", "label": "CAN"},
+                        {"value": "serial", "label": "串口"}
+                    ],
+                    "onChange": {}
+                },
+                "connectButton": {
+                    "connectedPath": "$link/connected",
+                    "connectLabel": "连接设备",
+                    "disconnectLabel": "断开设备",
+                    "onClick": {}
+                },
+                "settingsButton": {
+                    "label": "连接设置",
+                    "icon": "settings",
+                    "popover": {}
+                }
+            },
+            "workspaces": []
+        });
+        let ctx = StudioCtx::new_headless(wb, true);
+        ctx.code_state
+            .set(Rc::new(json!({"projectName": "NEO_80E_GaN_FLYROUN_5010"})));
+        ctx.link_fast.set(Rc::new(
+            json!({"transport": "debugger", "connected": false}),
+        ));
+        let compact_search = signal(false);
+        let compact = signal(TopbarCompact::default());
+        let insets = titlebar_control_insets(Edges {
+            top: Points(62.0),
+            right: Points(147.0),
+            bottom: Points::ZERO,
+            left: Points::ZERO,
+        });
+        view()
+            .flex()
+            .flex_col()
+            .size_full()
+            .pt_2()
+            .px_2()
+            .child(render_titlebar_shell(
+                move || insets,
+                compact_search,
+                compact,
+                render_inline_menubar_and_title(&ctx),
+                render_right_toolbar_strip(&ctx, compact_search, compact),
+            ))
+    }
+
+    #[test]
+    fn narrow_titlebar_collapses_controls_and_clears_window_caption_inset() {
+        for viewport_w in [1020.0_f32, 920.0] {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(viewport_w), px(120.0)));
+            core.mount_root(&Root::new::<NarrowFullTitlebarTest>(
+                NarrowFullTitlebarProps::default,
+            ));
+            let mut all_items = core.commit().unwrap().items;
+            for _ in 0..4 {
+                let mut events = Vec::new();
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                if let Some(batch) = core.commit() {
+                    all_items.extend(batch.items);
+                }
+            }
+
+            let caption_guard_x = viewport_w - 8.0 - 139.0;
+            let mut saw_jlink = false;
+            let mut saw_connect = false;
+            let mut title_right = None;
+            let mut connect_left = None;
+            for item in &all_items {
+                if let MountItem::Text { id, text, .. } = item
+                    && let Some(b) = core.measure(*id)
+                {
+                    let right = b.page.x.0 + b.frame.size.width.0;
+                    assert!(
+                        right <= caption_guard_x + 1.0,
+                        "width={viewport_w}: text {:?} right {right} intrudes on window caption area (> {caption_guard_x})",
+                        text.text
+                    );
+                    assert!(
+                        !matches!(text.text.as_str(), "以太网" | "CAN" | "串口" | "连接设置"),
+                        "width={viewport_w}: {:?} should have collapsed in narrow titlebar",
+                        text.text
+                    );
+                    match text.text.as_str() {
+                        "调试器" => saw_jlink = true,
+                        "连接设备" => {
+                            saw_connect = true;
+                            connect_left = Some(b.page.x.0);
+                        }
+                        s if s.starts_with("NEO_80E") => title_right = Some(right),
+                        _ => {}
+                    }
+                }
+            }
+            assert!(
+                saw_jlink && saw_connect,
+                "width={viewport_w}: missing core controls"
+            );
+            if let (Some(tr), Some(cl)) = (title_right, connect_left) {
+                assert!(
+                    tr < cl - 80.0,
+                    "width={viewport_w}: project title right {tr} overlaps right toolbar (connect_left={cl})"
+                );
+            }
+        }
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
@@ -956,5 +1489,104 @@ mod tests {
             (sel_right - unsel_right).abs() < 1.0,
             "right note should align across selected ({sel_right}) and unselected ({unsel_right}) rows"
         );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct GroupedMenuProps {}
+
+    #[component]
+    fn GroupedMenuTest(_props: GroupedMenuProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let ctx = StudioCtx::new_headless(json!({}), true);
+        ctx.code_state
+            .set(Rc::new(json!({"projectName": "YITA_100P_C"})));
+        let items = vec![
+            json!({"label": "打开工程...", "shortcut": "⌘O", "onClick": {}}),
+            json!({"label": "保存工程", "shortcut": "⌘S", "onClick": {}}),
+        ];
+        let projects = vec![
+            json!({"value": "NEO_125E", "note": "STM32H745"}),
+            json!({"value": "NEO_45E", "note": "STM32H745"}),
+            json!({"value": "YITA_122P_C", "note": "HPM5E3Y"}),
+            json!({"value": "YITA_100P_C", "note": "HPM5E3Y"}),
+            json!({"value": "YITA_50P_C", "note": "HPM5E3Y"}),
+        ];
+        let open_sig = signal(Some("project".to_owned()));
+        let active_sub = signal(Some("YITA".to_owned()));
+        let hover_seq = Rc::new(Cell::new(0u64));
+        view()
+            .flex()
+            .flex_row()
+            .items_start()
+            .p(px(16.0))
+            .child(render_declarative_menu_popover(
+                &ctx, &items, &projects, open_sig, active_sub, &hover_seq,
+            ))
+    }
+
+    #[test]
+    fn workspace_projects_group_into_neo_and_yita_and_flyout_to_the_right() {
+        let projects = vec![
+            json!({"value": "NEO_125E", "note": "STM32H745"}),
+            json!({"value": "NEO_45E", "note": "STM32H745"}),
+            json!({"value": "YITA_122P_C", "note": "HPM5E3Y"}),
+            json!({"value": "YITA_100P_C", "note": "HPM5E3Y"}),
+            json!({"value": "YITA_50P_C", "note": "HPM5E3Y"}),
+        ];
+        let (groups, ungrouped) = group_workspace_projects(&projects);
+        assert!(ungrouped.is_empty());
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].0, "NEO");
+        assert_eq!(groups[0].1[0]["value"], "NEO_45E");
+        assert_eq!(groups[0].1[1]["value"], "NEO_125E");
+        assert_eq!(groups[1].0, "YITA");
+        assert_eq!(groups[1].1[0]["value"], "YITA_50P_C");
+        assert_eq!(groups[1].1[1]["value"], "YITA_100P_C");
+        assert_eq!(groups[1].1[2]["value"], "YITA_122P_C");
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(900.0), px(500.0)));
+        core.mount_root(&Root::new::<GroupedMenuTest>(GroupedMenuProps::default));
+        let mut all_items = core.commit().unwrap().items;
+        for _ in 0..4 {
+            let mut events = Vec::new();
+            core.take_events(&mut events);
+            if events.is_empty() {
+                break;
+            }
+            for ev in events {
+                if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                    core.component_event(id, kind, &payload);
+                }
+            }
+            if let Some(batch) = core.commit() {
+                all_items.extend(batch.items);
+            }
+        }
+
+        let bounds_for = |needle: &str| {
+            all_items
+                .iter()
+                .find_map(|item| match item {
+                    MountItem::Text { id, text, .. } if text.text == needle => core.measure(*id),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing text {needle}"))
+        };
+        assert!(
+            !all_items
+                .iter()
+                .any(|item| matches!(item, MountItem::Text { text, .. } if text.text == "NEO_45E")),
+            "unhovered NEO submenu items must remain collapsed"
+        );
+        let yita_cat = bounds_for("YITA");
+        let yita_50 = bounds_for("YITA_50P_C");
+        let yita_100 = bounds_for("YITA_100P_C");
+        let yita_122 = bounds_for("YITA_122P_C");
+        assert!(
+            yita_50.page.x.0 > yita_cat.page.x.0 + 180.0,
+            "YITA submenu should fly out to the right of main menu: cat_x={}, sub_x={}",
+            yita_cat.page.x.0,
+            yita_50.page.x.0
+        );
+        assert!(yita_50.page.y.0 < yita_100.page.y.0 && yita_100.page.y.0 < yita_122.page.y.0);
     }
 }

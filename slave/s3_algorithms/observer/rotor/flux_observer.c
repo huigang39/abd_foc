@@ -3,8 +3,6 @@
 #include <stddef.h>
 #include <string.h>
 
-static const float tau = 6.28318530717958647692f;
-
 COLD_FUNC bool flux_observer_validate(const FluxObserverConfig *config) {
     if (!config || !isfinite(config->resistance_ohm) || config->resistance_ohm < 0 ||
         !isfinite(config->inductance_d_h) || config->inductance_d_h <= 0 ||
@@ -75,6 +73,7 @@ COLD_FUNC bool flux_observer_seed(const FluxObserverConfig *config,
     state->previous_alpha_a = alpha_a;
     state->previous_beta_a = beta_a;
     state->previous_angle_rad = state->angle_rad = angle_rad;
+    state->magnitude_mean_wb = active;
     state->initialized = state->have_angle = true;
     if (!config_cached) {
         state->configuration = *config;
@@ -108,10 +107,10 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
     }
     const float dt = (float)input->elapsed_us * 1e-6f;
     if (state->coefficients_period_us != input->elapsed_us) {
-        const float drift = tau * config->drift_cutoff_hz;
+        const float drift = MATH_TAU * config->drift_cutoff_hz;
         const float bandwidth =
-            tau * (config->extraction == FLUX_EXTRACTION_PLL ? config->pll_bandwidth_hz
-                                                             : config->velocity_filter_hz);
+            MATH_TAU * (config->extraction == FLUX_EXTRACTION_PLL ? config->pll_bandwidth_hz
+                                                                  : config->velocity_filter_hz);
         if (drift * dt > 0.2f || bandwidth * dt > 0.25f)
             return invalid(state, output);
         state->inverse_dt = 1 / dt;
@@ -130,14 +129,19 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
         state->previous_beta_a = input->current_beta_a;
         state->stator_alpha_wb = config->inductance_q_h * input->current_alpha_a;
         state->stator_beta_wb = config->inductance_q_h * input->current_beta_a;
+        state->bias_alpha_v = 0.0f;
+        state->bias_beta_v = 0.0f;
+        state->magnitude_mean_wb = config->magnet_flux_wb;
         state->initialized = true;
     }
     const float voltage_alpha =
         input->voltage_alpha_v -
-        config->resistance_ohm * (input->current_alpha_a + state->previous_alpha_a) * 0.5f;
+        config->resistance_ohm * (input->current_alpha_a + state->previous_alpha_a) * 0.5f -
+        state->bias_alpha_v;
     const float voltage_beta =
         input->voltage_beta_v -
-        config->resistance_ohm * (input->current_beta_a + state->previous_beta_a) * 0.5f;
+        config->resistance_ohm * (input->current_beta_a + state->previous_beta_a) * 0.5f -
+        state->bias_beta_v;
     const float emf_alpha =
         voltage_alpha - state->inductance_step * (input->current_alpha_a - state->previous_alpha_a);
     const float emf_beta =
@@ -167,12 +171,36 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
     }
     if (!isfinite(active) || active <= config->signal_floor_wb)
         return invalid(state, output);
+    const float vel_abs = fabsf(state->velocity_rad_s);
+    if (state->magnitude_mean_wb <= 0.0f || !isfinite(state->magnitude_mean_wb))
+        state->magnitude_mean_wb = active;
+    const float mag_w = fminf(0.05f, state->drift_step + 0.06f * vel_abs * dt);
+    if (magnitude >= config->signal_floor_wb * 0.5f)
+        state->magnitude_mean_wb += mag_w * (magnitude - state->magnitude_mean_wb);
+    const float ref_mag = fmaxf(active * 0.60f, fminf(active * 1.40f, state->magnitude_mean_wb));
     const float ratio = magnitude / active;
-    const float drift_gain =
-        fmaxf(state->drift_step, fminf(0.15f, 0.10f * fabsf(state->velocity_rad_s) * dt));
-    const float correction = fmaxf(-0.2f, fminf(0.2f, drift_gain * (1.0f - ratio * ratio)));
+    const float ecc_ratio = magnitude / ref_mag;
+    const float ecc_err = fmaxf(-1.5f, fminf(1.5f, 1.0f - ecc_ratio * ecc_ratio));
+    const float anchor_gain = fmaxf(state->drift_step, fminf(0.10f, 0.22f * vel_abs * dt));
+    const float center_gain = fminf(0.16f, 0.50f * vel_abs * dt);
+    const float correction =
+        fmaxf(-0.24f, fminf(0.24f, anchor_gain * (1.0f - ratio * ratio) + center_gain * ecc_err));
     state->stator_alpha_wb += correction * alpha;
     state->stator_beta_wb += correction * beta;
+    const float bias_gate = fminf(1.0f, fmaxf(0.0f, (vel_abs - 20.0f) * 0.025f));
+    if (bias_gate > 0.0f && magnitude >= config->signal_floor_wb) {
+        const float vel_eff = fminf(vel_abs, 600.0f);
+        const float bias_ki = bias_gate * 0.022f * vel_eff * vel_eff * dt;
+        const float bias_lim = fmaxf(0.35f, fminf(2.5f, 0.45f * active * vel_abs));
+        state->bias_alpha_v =
+            fmaxf(-bias_lim, fminf(bias_lim, state->bias_alpha_v - bias_ki * ecc_err * alpha));
+        state->bias_beta_v =
+            fmaxf(-bias_lim, fminf(bias_lim, state->bias_beta_v - bias_ki * ecc_err * beta));
+    } else if (vel_abs < 10.0f) {
+        const float leak = fmaxf(0.0f, 1.0f - 0.5f * dt);
+        state->bias_alpha_v *= leak;
+        state->bias_beta_v *= leak;
+    }
     state->emf_v +=
         (sqrtf(emf_alpha * emf_alpha + emf_beta * emf_beta) - state->emf_v) * state->drift_weight;
     float phase_error = 0;
@@ -191,7 +219,8 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
         state->angle_rad = observer_wrap_angle(angle);
     }
     state->previous_angle_rad = angle;
-    if (!isfinite(state->angle_rad) || !isfinite(state->velocity_rad_s) || !isfinite(state->emf_v))
+    if (!isfinite(state->angle_rad) || !isfinite(state->velocity_rad_s) ||
+        !isfinite(state->emf_v) || !isfinite(state->bias_alpha_v) || !isfinite(state->bias_beta_v))
         return invalid(state, output);
     const bool qualified = magnitude >= config->signal_floor_wb && ratio >= 0.55f &&
                            ratio <= 1.45f && fabsf(phase_error) <= 0.75f &&

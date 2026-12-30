@@ -213,11 +213,11 @@ fn calibration_cases_render_unified_card_strips_across_lifecycle() {
         .unwrap()
         .parent()
         .unwrap();
-    let yita_wb = crate::project_profiles::yita_dir().join("YITA_100P.rtstudio.json");
+    let yita_wb = crate::project_profiles::yita_dir().join("YITA_100P_C.rtstudio.json");
     let loaded = workbench::load_workbench(Some(&yita_wb), None, None);
-    let project_path = loaded.project_path.as_ref().expect("YITA_100P project");
+    let project_path = loaded.project_path.as_ref().expect("YITA_100P_C project");
     let service = rtcode::service::ProjectService::new(root_dir.into(), Some(project_path))
-        .expect("ProjectService for YITA_100P");
+        .expect("ProjectService for YITA_100P_C");
     let mut code_state = service.build_project_state();
     code_state["driverDevices"]["hasTorque"] = json!(true);
 
@@ -277,7 +277,7 @@ fn calibration_cases_render_unified_card_strips_across_lifecycle() {
             );
         }),
     );
-    for expected in ["全部辨识", "20 °C", "40 °C", "60 °C", "80 °C", "测试"] {
+    for expected in ["全部辨识", "30 °C", "50 °C", "70 °C", "测试"] {
         assert!(
             fric_texts.iter().any(|t| t == expected),
             "cal_friction_id missing {expected}: {fric_texts:?}"
@@ -334,7 +334,7 @@ fn calibration_cases_render_unified_card_strips_across_lifecycle() {
                 "connected": true,
                 "txpdoValues": {"load_torque_nm": 0.125},
                 "workflows": [{
-                    "id": "torque_ripple",
+                    "id": "harmonic_reducer_torque_ripple",
                     "phase": "pending_confirm",
                     "requiresConfirm": true,
                     "hasResult": true,
@@ -343,14 +343,20 @@ fn calibration_cases_render_unified_card_strips_across_lifecycle() {
             })));
             let _ = dispatch_sync(
                 ctx,
-                json!({"cmd": "action", "spec": {"action": "hw_test", "op": "expand", "id": "cal_torque_ripple"}}),
+                json!({"cmd": "action", "spec": {"action": "hw_test", "op": "expand", "id": "cal_harmonic_reducer_torque_ripple"}}),
             );
         }),
     );
-    for expected in ["倍频辨识", "待确认", "查看", "确认写入", "放弃"] {
+    for expected in [
+        "谐波减速机力矩倍频辨识",
+        "待确认",
+        "查看",
+        "确认写入",
+        "放弃",
+    ] {
         assert!(
             rip_pending.iter().any(|t| t == expected),
-            "pending torque_ripple missing {expected}: {rip_pending:?}"
+            "pending harmonic_reducer_torque_ripple missing {expected}: {rip_pending:?}"
         );
     }
 

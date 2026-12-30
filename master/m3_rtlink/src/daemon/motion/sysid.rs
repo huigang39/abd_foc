@@ -9,6 +9,7 @@ use rt_shared::sysid::{SysIdPreset, SysIdStepEvent};
 pub(in crate::daemon) struct SysIdLink {
     saved_mode: Option<i8>,
     enable_wait_s: Option<f64>,
+    post_enable_hold_s: f64,
     base_target: f64,
     base_id_a: f64,
 }
@@ -48,13 +49,22 @@ impl RtlinkDaemonState {
 
     pub(in crate::daemon) fn sysid_id_command(&self, now_s: f64) -> f64 {
         if !self.sysid.running() || self.sysid.config.preset != SysIdPreset::IdClosed {
-            if self.motion_mode() == 10 && self.is_drive_enabled() {
-                return self
-                    .rxpdo_values
-                    .get("id_target")
-                    .and_then(as_f64)
-                    .filter(|v| v.is_finite())
-                    .unwrap_or(0.0);
+            let mode = self.motion_mode();
+            if self.mode_supports_id_target(mode) && self.is_drive_enabled() {
+                let mut id_a = self
+                    .manual_ramp
+                    .eval_id_at(Instant::now())
+                    .unwrap_or_else(|| {
+                        self.rxpdo_values
+                            .get("id_target")
+                            .and_then(as_f64)
+                            .filter(|v| v.is_finite())
+                            .unwrap_or(0.0)
+                    });
+                if let Some((lo, hi)) = self.motion_id_bounds() {
+                    id_a = id_a.clamp(lo, hi);
+                }
+                return id_a;
             }
             return 0.0;
         }
@@ -118,7 +128,7 @@ impl RtlinkDaemonState {
         } else {
             let neutral = if self.active_motion_catalog().position_target(mode) {
                 self.neutral_target(mode)
-                    .unwrap_or(self.sysid_link.base_target)
+                    .unwrap_or_else(|_| self.sysid_link.base_target * self.target_shaft_scale(mode))
             } else {
                 0.0
             };
@@ -171,12 +181,15 @@ impl RtlinkDaemonState {
         if key == "excitation" {
             return Ok(());
         }
-        let exists = self.txpdo_values.contains_key(key)
-            || self.rxpdo_actual_values.contains_key(key)
-            || self.profile.pdo.txpdo.iter().any(|e| e.key() == key)
-            || self.profile.pdo.rxpdo.iter().any(|e| e.key() == key);
+        let live_loaded = !self.txpdo_values.is_empty() || !self.rxpdo_actual_values.is_empty();
+        let exists = if live_loaded {
+            self.txpdo_values.contains_key(key) || self.rxpdo_actual_values.contains_key(key)
+        } else {
+            self.profile.pdo.txpdo.iter().any(|e| e.key() == key)
+                || self.profile.pdo.rxpdo.iter().any(|e| e.key() == key)
+        };
         if !exists {
-            return Err(format!("当前设备未提供{role}信号 {key}"));
+            return Err(format!("当前设备或通信模式未提供{role}信号 {key}"));
         }
         Ok(())
     }
@@ -192,6 +205,8 @@ impl RtlinkDaemonState {
             || self.gravity_running()
             || self.sound_injection_busy()
             || self.waveform_running
+            || self.manual_ramp.running
+            || self.trajectory.running
             || !self.pending_ctrl_pulses.is_empty()
             || !self.pending_flag_pulses.is_empty()
             || self
@@ -249,18 +264,24 @@ impl RtlinkDaemonState {
             base_target = cfg.offset;
         }
 
+        let post_enable_hold_s = if self.is_drive_enabled() { 0.0 } else { 0.32 };
         self.sysid_link = SysIdLink {
             saved_mode: Some(self.motion_mode().clamp(-128, 127) as i8),
             enable_wait_s: Some(0.0),
+            post_enable_hold_s,
             base_target,
             base_id_a,
         };
         self.waveform_running = false;
+        self.manual_ramp.stop();
+        self.trajectory.running = false;
         self.excitation_shape = "none".into();
         self.rxpdo_values.insert("mode".into(), json!(cfg.mode));
         self.rxpdo_values.insert("controlword".into(), json!(15));
-        self.rxpdo_values
-            .insert("target".into(), json!(base_target));
+        self.rxpdo_values.insert(
+            "target".into(),
+            json!(base_target * self.target_shaft_scale(i64::from(cfg.mode))),
+        );
         self.rxpdo_values.insert("velocity_ff".into(), json!(0.0));
         self.rxpdo_values.insert("torque_ff".into(), json!(0.0));
         self.sysid.start();
@@ -290,11 +311,18 @@ impl RtlinkDaemonState {
                 .is_none_or(|m| m.round() as i8 == mode);
         if let Some(wait_s) = self.sysid_link.enable_wait_s.as_mut() {
             *wait_s += dt_s;
-            if *wait_s > 1.5 {
+            if *wait_s > 2.0 {
                 return Err("等待使能或模式切换超时, 已中止系统辨识".into());
             }
             if !ready {
                 return Ok(());
+            }
+            if self.sysid_link.post_enable_hold_s > 0.0 {
+                self.sysid_link.post_enable_hold_s =
+                    (self.sysid_link.post_enable_hold_s - dt_s).max(0.0);
+                if self.sysid_link.post_enable_hold_s > 0.0 {
+                    return Ok(());
+                }
             }
             self.sysid_link.enable_wait_s = None;
             let now_s = self.started.elapsed().as_secs_f64();

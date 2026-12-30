@@ -1,13 +1,13 @@
 #include "encoder.h"
 
 #include "uart.h"
+#include "math_constants.h"
 #include "platform.h"
 
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
 
-#define ENCODER_TAU 6.28318530717958647692f
 #define ENCODER_TIME_HALF UINT32_C(0x80000000)
 
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "encoder snapshot publication must be lock-free");
@@ -234,17 +234,17 @@ PLATFORM_RAMFUNC static float angle(uint32_t count, float scale, float offset) {
     float phase = (float)count * scale + offset;
     if (!isfinite(phase))
         return NAN;
-    if (phase < 0.0f || phase >= ENCODER_TAU) {
+    if (phase < 0.0f || phase >= MATH_TAU) {
         if (fabsf(phase) < 131072.0f) {
-            const int32_t turns = (int32_t)(phase * (1.0f / ENCODER_TAU));
+            const int32_t turns = (int32_t)(phase * MATH_INV_TAU);
             const float tf = (float)turns;
             phase = (phase - tf * tau_hi) - tf * tau_lo;
         } else {
-            phase = fmodf(phase, ENCODER_TAU);
+            phase = fmodf(phase, MATH_TAU);
         }
         if (phase < 0.0f)
-            phase += ENCODER_TAU;
-        if (phase >= ENCODER_TAU || phase < 0.0f)
+            phase += MATH_TAU;
+        if (phase >= MATH_TAU || phase < 0.0f)
             phase = 0.0f;
     }
     return phase;

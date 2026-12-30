@@ -65,13 +65,13 @@
           ]
         },
         {
-          "title": "负载力矩倍频辨识",
+          "title": "谐波减速机力矩倍频辨识",
           "when": {
             "path": "$code/calibrationFeatures",
-            "contains": "torque_ripple"
+            "contains": "harmonic_reducer_torque_ripple"
           },
           "prefixes": [
-            "ripple"
+            "harmonicReducerTorqueRipple"
           ]
         }
       ]

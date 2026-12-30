@@ -1649,7 +1649,7 @@ pub fn execute_stream(
                 if out_dirty {
                     let _ = master.write_outputs(cfg.ethercat_slave, &ecat_outputs);
                 }
-                if master.exchange_cycle(ecat_cycle_us).is_ok()
+                if matches!(master.exchange_periodic(ecat_cycle_us), Ok(true))
                     && let Ok(inputs) = master.inputs(cfg.ethercat_slave)
                 {
                     for rx in &mut ecat_pdo_rxs {

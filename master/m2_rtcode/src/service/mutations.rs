@@ -157,13 +157,50 @@ impl ProjectService {
                     let want_dob = arr.iter().any(|v| v.as_str() == Some("torque_dob"));
                     let cur_sl = crate::sensorless::selection(&self.configuration).to_owned();
                     if want_sl && cur_sl == "none" {
+                        let saved_obs_params =
+                            &self.saved_configuration["instances"]["algo-observer"]["parameters"];
+                        if let Some(saved_ch) = saved_obs_params["children"].as_array() {
+                            let mut seeded = self.configuration["instances"]["algo-observer"]
+                                ["parameters"]["children"]
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default();
+                            for kind in ["flux", "smo"] {
+                                if !seeded.iter().any(|c| c["type"].as_str() == Some(kind))
+                                    && let Some(sc) =
+                                        saved_ch.iter().find(|c| c["type"].as_str() == Some(kind))
+                                {
+                                    seeded.push(sc.clone());
+                                }
+                            }
+                            self.configuration["instances"]["algo-observer"]["parameters"]["children"] =
+                                Value::Array(seeded);
+                        }
                         let pref = self.configuration["instances"]["algo-observer"]["parameters"]
                             ["sensorlessObserver"]
                             .as_str()
                             .filter(|s| matches!(*s, "flux" | "smo"))
+                            .or_else(|| {
+                                saved_obs_params["sensorlessObserver"]
+                                    .as_str()
+                                    .filter(|s| matches!(*s, "flux" | "smo"))
+                            })
                             .unwrap_or("flux")
                             .to_owned();
                         crate::sensorless::select(&mut self.configuration, &pref)?;
+                        if crate::sensorless::selection(&self.saved_configuration) != "none"
+                            && self.configuration["instances"]["algo-calibration"]["parameters"]
+                                ["nonlinearSource"]
+                                .as_str()
+                                == Some("forced")
+                            && let Some(saved_nl) = self.saved_configuration["instances"]
+                                ["algo-calibration"]["parameters"]["nonlinearSource"]
+                                .as_str()
+                                .filter(|s| s.starts_with("observer:"))
+                        {
+                            self.configuration["instances"]["algo-calibration"]["parameters"]
+                                ["nonlinearSource"] = json!(saved_nl);
+                        }
                     } else if !want_sl && cur_sl != "none" {
                         crate::sensorless::select(&mut self.configuration, "none")?;
                     }
@@ -184,6 +221,18 @@ impl ProjectService {
                         {
                             existing["compiled"] = json!(true);
                             existing["enabled"] = json!(true);
+                        } else if let Some(mut saved_dob) = self.saved_configuration["instances"]
+                            ["algo-observer"]["parameters"]["children"]
+                            .as_array()
+                            .and_then(|arr| {
+                                arr.iter()
+                                    .find(|c| c["type"].as_str() == Some("torque_dob"))
+                            })
+                            .cloned()
+                        {
+                            saved_dob["compiled"] = json!(true);
+                            saved_dob["enabled"] = json!(true);
+                            children.push(saved_dob);
                         } else {
                             let def =
                                 configuration::child_definition("algo-observer", "torque_dob");
@@ -361,18 +410,28 @@ impl ProjectService {
                             .iter()
                             .any(|c| c["type"].as_str() == Some(kind.as_str()))
                         {
-                            let def = configuration::child_definition(mod_id, kind);
-                            let mut tpl = if def["template"].is_object() {
-                                def["template"].clone()
-                            } else {
-                                json!({
-                                    "id": kind,
-                                    "type": kind,
-                                    "name": configuration::label(&def["title"]),
-                                    "routing": {},
-                                    "parameters": {}
+                            let mut tpl = self.saved_configuration["instances"][mod_id]
+                                ["parameters"]["children"]
+                                .as_array()
+                                .and_then(|arr| {
+                                    arr.iter()
+                                        .find(|c| c["type"].as_str() == Some(kind.as_str()))
                                 })
-                            };
+                                .cloned()
+                                .unwrap_or_else(|| {
+                                    let def = configuration::child_definition(mod_id, kind);
+                                    if def["template"].is_object() {
+                                        def["template"].clone()
+                                    } else {
+                                        json!({
+                                            "id": kind,
+                                            "type": kind,
+                                            "name": configuration::label(&def["title"]),
+                                            "routing": {},
+                                            "parameters": {}
+                                        })
+                                    }
+                                });
                             tpl["compiled"] = json!(true);
                             tpl["enabled"] = json!(true);
                             next_children.push(tpl);
@@ -386,6 +445,43 @@ impl ProjectService {
                     self.configuration["instances"][mod_id]["enabled"] = json!(has_any_compiled);
                     self.configuration["instances"][mod_id]["runtimeEnabled"] =
                         json!(has_any_compiled);
+                    if mod_id == "algo-compensator" {
+                        let restore_fric = wanted
+                            .iter()
+                            .any(|k| matches!(k.as_str(), "friction" | "cogging"));
+                        let restore_harm = wanted
+                            .iter()
+                            .any(|k| k == "harmonic_reducer_torque_harmonic");
+                        for proc_key in ["procedures", "enabledProcedures"] {
+                            if let Some(saved_procs) = self.saved_configuration["instances"]
+                                ["algo-calibration"]["parameters"][proc_key]
+                                .as_array()
+                            {
+                                let mut cur_procs = self.configuration["instances"]
+                                    ["algo-calibration"]["parameters"][proc_key]
+                                    .as_array()
+                                    .cloned()
+                                    .unwrap_or_default();
+                                for (allow, target_proc) in [
+                                    (restore_fric, "friction"),
+                                    (restore_harm, "harmonic_reducer_torque_ripple"),
+                                ] {
+                                    if allow
+                                        && saved_procs
+                                            .iter()
+                                            .any(|p| p.as_str() == Some(target_proc))
+                                        && !cur_procs
+                                            .iter()
+                                            .any(|p| p.as_str() == Some(target_proc))
+                                    {
+                                        cur_procs.push(json!(target_proc));
+                                    }
+                                }
+                                self.configuration["instances"]["algo-calibration"]["parameters"]
+                                    [proc_key] = Value::Array(cur_procs);
+                            }
+                        }
+                    }
                     self.normalize_current();
                 }
             }
@@ -649,6 +745,19 @@ impl ProjectService {
                         {
                             continue;
                         }
+                        if let Some(saved_fault) = self.saved_configuration["design"]["faults"]
+                            .as_array()
+                            .and_then(|arr| {
+                                arr.iter().find(|f| {
+                                    f["detection"]["kind"].as_str() == Some(kind.as_str())
+                                })
+                            })
+                            .cloned()
+                            .filter(|sf| !existing.iter().any(|ef| ef["id"] == sf["id"]))
+                        {
+                            existing.push(saved_fault);
+                            continue;
+                        }
                         if let Some(tpl) = crate::project_schema::instantiate_catalog_fault(
                             &self.configuration,
                             &existing,
@@ -789,6 +898,14 @@ impl ProjectService {
                         crate::project_schema::build_default_faults(&self.configuration);
                     let has_enc = arr.iter().any(|v| v.as_str() == Some("encoder"));
                     let has_tq = arr.iter().any(|v| v.as_str() == Some("torque"));
+                    let was_enc = self.configuration["instances"]["hw-drivers"]["parameters"]
+                        ["encoderCapability"]
+                        .as_str()
+                        == Some("present");
+                    let was_tq = self.configuration["instances"]["hw-drivers"]["parameters"]
+                        ["torqueCapability"]
+                        .as_str()
+                        == Some("present");
                     let enc_val = if has_enc { "present" } else { "absent" };
                     let tq_val = if has_tq { "present" } else { "absent" };
                     self.configuration["instances"]["hw-drivers"]["parameters"]["encoderCapability"] =
@@ -797,6 +914,20 @@ impl ProjectService {
                         json!(enc_val);
                     self.configuration["instances"]["hw-drivers"]["parameters"]["torqueCapability"] =
                         json!(tq_val);
+                    let saved_had_enc = self.saved_configuration["instances"]["hw-drivers"]
+                        ["parameters"]["encoderCapability"]
+                        .as_str()
+                        == Some("present");
+                    let saved_had_tq = self.saved_configuration["instances"]["hw-drivers"]
+                        ["parameters"]["torqueCapability"]
+                        .as_str()
+                        == Some("present");
+                    if has_enc && !was_enc && saved_had_enc {
+                        self.restore_saved_sensor_bundle("encoder");
+                    }
+                    if has_tq && !was_tq && saved_had_tq {
+                        self.restore_saved_sensor_bundle("torque");
+                    }
                     if has_enc
                         && matches!(
                             self.configuration["instances"]["hw-drivers"]["parameters"]
@@ -974,6 +1105,7 @@ impl ProjectService {
             _ => return Err(format!("不支持的工程修改操作: {op}")),
         }
 
+        self.reconcile_with_saved();
         let precomputed_compact = if let Some(before) = indexed_before {
             let after = crate::project_schema::compact_project(&self.configuration);
             changes::accept_indexed_edit(&mut self.build_baseline, &before, &after);
@@ -1007,10 +1139,14 @@ impl ProjectService {
         new_start: Option<&str>,
         new_end: Option<&str>,
     ) -> Result<(), String> {
-        if !matches!(
+        let is_placement = matches!(
             region,
             "hw" | "algo" | "app" | "parameters" | "motion-calibration" | "fault-records"
-        ) {
+        );
+        let is_core_firmware = !is_placement
+            && self.configuration["memory"]["placementMode"] != "layers"
+            && self.configuration["memory"]["firmware"][region].is_object();
+        if !is_placement && !is_core_firmware {
             return Err("未知的 Flash 分区".into());
         }
         let memory = &mut self.configuration["memory"];
@@ -1025,7 +1161,11 @@ impl ProjectService {
                 .position(|s| s["id"] == id)
                 .ok_or("所选扇区不存在")
         };
-        let placement = &memory["placements"][region];
+        let placement = if is_core_firmware {
+            &memory["firmware"][region]
+        } else {
+            &memory["placements"][region]
+        };
         let old = configuration::items(&placement["sectorIds"]);
         let same = placement["bankId"] == bank_id;
         let start = match new_start {
@@ -1054,8 +1194,164 @@ impl ProjectService {
             return Err("所选范围包含保留扇区".into());
         }
         let ids = range.iter().map(|s| s["id"].clone()).collect();
-        memory["placements"][region]["bankId"] = json!(bank_id);
-        memory["placements"][region]["sectorIds"] = Value::Array(ids);
+        let target = if is_core_firmware {
+            &mut memory["firmware"][region]
+        } else {
+            &mut memory["placements"][region]
+        };
+        target["bankId"] = json!(bank_id);
+        target["sectorIds"] = Value::Array(ids);
         Ok(())
+    }
+
+    fn restore_saved_sensor_bundle(&mut self, role: &str) {
+        let saved = &self.saved_configuration;
+        if saved.is_null() {
+            return;
+        }
+        let is_tq = role == "torque";
+        if let (Some(cur_drv), Some(saved_drv)) = (
+            self.configuration["instances"]["hw-drivers"]["parameters"].as_object_mut(),
+            saved["instances"]["hw-drivers"]["parameters"].as_object(),
+        ) {
+            for (k, v) in saved_drv {
+                let match_role = if is_tq {
+                    k == "torqueCapability" || k.starts_with("torqueSensor")
+                } else {
+                    matches!(k.as_str(), "encoderCapability" | "encoderBits")
+                        || k.starts_with("motorEncoder")
+                        || k.starts_with("outputEncoder")
+                };
+                if match_role {
+                    cur_drv.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        let res_keys: &[&str] = if is_tq {
+            &["torqueSensorResource"]
+        } else {
+            &["motorEncoderResource", "outputEncoderResource"]
+        };
+        for rk in res_keys {
+            if let Some(rid) = saved["instances"]["hw-drivers"]["parameters"][rk]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                && let Some(saved_res) =
+                    saved["instances"]["hw-peripherals"]["parameters"]["resources"]
+                        .as_array()
+                        .and_then(|arr| arr.iter().find(|r| r["id"].as_str() == Some(rid)))
+                        .cloned()
+                && let Some(cur_res) =
+                    self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"]
+                        .as_array_mut()
+                && !cur_res.iter().any(|r| r["id"].as_str() == Some(rid))
+            {
+                cur_res.push(saved_res);
+            }
+        }
+        for mod_id in ["algo-observer", "algo-filter", "algo-compensator"] {
+            let Some(saved_ch) = saved["instances"][mod_id]["parameters"]["children"].as_array()
+            else {
+                continue;
+            };
+            let mut cur_ch = self.configuration["instances"][mod_id]["parameters"]["children"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for sc in saved_ch {
+                let Some(kind) = sc["type"].as_str() else {
+                    continue;
+                };
+                let dep = if is_tq {
+                    matches!(
+                        kind,
+                        "torque_dob"
+                            | "load_torque_low_pass"
+                            | "harmonic_reducer_load_torque_motor_velocity_notch"
+                            | "harmonic_reducer_torque_harmonic"
+                            | "vibration_damping"
+                            | "torque_thermal_gradient"
+                    )
+                } else {
+                    kind == "harmonic_reducer_load_torque_motor_velocity_notch"
+                };
+                if dep && !cur_ch.iter().any(|c| c["type"].as_str() == Some(kind)) {
+                    cur_ch.push(sc.clone());
+                }
+            }
+            self.configuration["instances"][mod_id]["parameters"]["children"] =
+                Value::Array(cur_ch);
+        }
+        if is_tq
+            && saved["instances"]["algo-control"]["parameters"]["controlLoops"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|v| v.as_str() == Some("torque")))
+            && let Some(loops) =
+                self.configuration["instances"]["algo-control"]["parameters"]["controlLoops"]
+                    .as_array_mut()
+            && !loops.iter().any(|v| v.as_str() == Some("torque"))
+        {
+            loops.push(json!("torque"));
+            if let Some(saved_modes) =
+                saved["instances"]["app-state"]["parameters"]["cia402Modes"].as_array()
+                && let Some(cur_modes) = self.configuration["instances"]["app-state"]["parameters"]
+                    ["cia402Modes"]
+                    .as_array_mut()
+            {
+                for m in saved_modes {
+                    if matches!(m.as_str(), Some("pt" | "cst")) && !cur_modes.contains(m) {
+                        cur_modes.push(m.clone());
+                    }
+                }
+            }
+        }
+        for proc_key in ["procedures", "enabledProcedures"] {
+            if let Some(saved_procs) =
+                saved["instances"]["algo-calibration"]["parameters"][proc_key].as_array()
+            {
+                let mut cur_procs =
+                    self.configuration["instances"]["algo-calibration"]["parameters"][proc_key]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                for sp in saved_procs {
+                    let Some(name) = sp.as_str() else {
+                        continue;
+                    };
+                    let dep = if is_tq {
+                        name == "harmonic_reducer_torque_ripple"
+                    } else {
+                        matches!(
+                            name,
+                            "electrical_zero"
+                                | "motor_encoder_nonlinear"
+                                | "output_encoder_nonlinear"
+                                | "friction"
+                                | "harmonic_reducer_torque_ripple"
+                        )
+                    };
+                    if dep && !cur_procs.iter().any(|p| p.as_str() == Some(name)) {
+                        cur_procs.push(sp.clone());
+                    }
+                }
+                self.configuration["instances"]["algo-calibration"]["parameters"][proc_key] =
+                    Value::Array(cur_procs);
+            }
+        }
+        if let Some(saved_faults) = saved["design"]["faults"].as_array()
+            && let Some(cur_faults) = self.configuration["design"]["faults"].as_array_mut()
+        {
+            for sf in saved_faults {
+                let Some(kind) = sf["detection"]["kind"].as_str() else {
+                    continue;
+                };
+                if !cur_faults
+                    .iter()
+                    .any(|cf| cf["detection"]["kind"].as_str() == Some(kind))
+                {
+                    cur_faults.push(sf.clone());
+                }
+            }
+        }
     }
 }

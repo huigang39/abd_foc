@@ -6,7 +6,7 @@ fn adhoc_entries_preserve_aliases_and_transport_defaults() {
     assert_eq!(ram.key(), "gain");
     assert_eq!(ram.address.as_deref(), Some("0x2000"));
     assert!(ram.writable && !ram.little_endian && ram.scale == 1.0);
-    let bus = ObjectEntry::parse_adhoc("0x6041", Some(TransportKind::Ethercat), None).unwrap();
+    let bus = ObjectEntry::parse_adhoc("0x6041", Some(TransportKind::Ethernet), None).unwrap();
     assert_eq!(bus.index.as_deref(), Some("0x6041:0x00"));
     assert_eq!(bus.data_type, "u32");
     assert!(ObjectEntry::parse_adhoc("0x6041:0x100", None, None).is_err());
@@ -91,7 +91,7 @@ fn unified_profile_resolves_dual_jlink_and_ethercat_bindings() {
 
     let kp = profile.find_sdo("kp").unwrap();
     assert_eq!(
-        kp.resolve_for_transport(Some(TransportKind::Jlink), None)
+        kp.resolve_for_transport(Some(TransportKind::Debugger), None)
             .unwrap(),
         ResolvedBinding::Memory {
             address: 0x2400_0100,
@@ -100,7 +100,7 @@ fn unified_profile_resolves_dual_jlink_and_ethercat_bindings() {
         }
     );
     assert_eq!(
-        kp.resolve_for_transport(Some(TransportKind::Ethercat), None)
+        kp.resolve_for_transport(Some(TransportKind::Ethernet), None)
             .unwrap(),
         ResolvedBinding::BusObject {
             index: 0x2001,

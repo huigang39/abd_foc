@@ -155,7 +155,8 @@ pub fn sync_status(db_path: &Path) -> Result<SyncStatus, String> {
     status.pending_block_bundles = count_query(
         &conn,
         "SELECT COUNT(*) FROM sessions
-         WHERE ended_at IS NOT NULL
+         WHERE deleted_at IS NULL
+           AND ended_at IS NOT NULL
            AND blocks_total > 0
            AND blocks_local_cached = 1
            AND blocks_remote_ready = 0",

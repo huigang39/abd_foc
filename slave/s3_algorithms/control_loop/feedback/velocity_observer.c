@@ -6,12 +6,9 @@
 #include <stddef.h>
 #include <string.h>
 
-#define OBSERVER_PI 3.14159265358979323846f
-#define OBSERVER_TAU 6.28318530717958647692f
-
 static inline float wrap_phase(float phase) {
     const float wrapped = angle_wrap_signed(phase);
-    return wrapped >= OBSERVER_PI ? wrapped - OBSERVER_TAU : wrapped;
+    return wrapped >= MATH_PI ? wrapped - MATH_TAU : wrapped;
 }
 
 static VelocityObserverOutput output(const VelocityObserverState *state, bool valid) {
@@ -50,14 +47,14 @@ bool velocity_observer_init(VelocityObserverState *state, const VelocityObserver
         requested = *config;
     memset(state, 0, sizeof(*state));
     if (!isfinite(requested.bandwidth_hz) || requested.bandwidth_hz <= 0.0f ||
-        requested.bandwidth_hz > FLT_MAX / OBSERVER_TAU || !isfinite(requested.max_sample_age_s) ||
+        requested.bandwidth_hz > FLT_MAX / MATH_TAU || !isfinite(requested.max_sample_age_s) ||
         requested.max_sample_age_s <= 0.0f || !isfinite(requested.max_sample_interval_s) ||
         requested.max_sample_interval_s <= 0.0f ||
         (requested.direction != 1 && requested.direction != -1) || requested.method > 1u ||
         (!isfinite(requested.resolution_rad) || requested.resolution_rad <= 0))
         return false;
     state->config = requested;
-    state->pole_rad_s = OBSERVER_TAU * requested.bandwidth_hz;
+    state->pole_rad_s = MATH_TAU * requested.bandwidth_hz;
     if (!isfinite(state->pole_rad_s))
         return false;
     state->configured = true;
@@ -114,7 +111,7 @@ VelocityObserverOutput velocity_observer_update(VelocityObserverState *state,
         if (usable &&
             fabsf(wrap_phase(measured - state->phase_rad)) > 32.0f * state->config.resolution_rad)
             state->active_bandwidth_hz = state->config.bandwidth_hz;
-        pole = OBSERVER_TAU * state->active_bandwidth_hz;
+        pole = MATH_TAU * state->active_bandwidth_hz;
     }
 #include "composition/velocity_observer_estimation.inc"
     if (!isfinite(velocity) || !isfinite(phase))

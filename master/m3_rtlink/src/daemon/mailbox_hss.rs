@@ -14,6 +14,7 @@ const MAILBOX_PARAM_SEQ_OFFSET: u32 = 184;
 const MAILBOX_PARAM_VALUES_START: u32 = 192;
 const MAILBOX_ELECTRICAL_ANGLE_OFFSET: u32 = 212;
 const MAILBOX_PARAM_VALUES_END: u32 = 224;
+const MAILBOX_ECHO_FLAGS_OFFSET: u32 = 236;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HssSlotSource {
@@ -29,6 +30,32 @@ struct HssChannelSlot {
     requires_param_idle: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct HssPowerCols {
+    col_vel: Option<usize>,
+    col_load_trq: Option<usize>,
+    col_em_trq: Option<usize>,
+    col_id: Option<usize>,
+    col_iq: Option<usize>,
+    col_in: Option<usize>,
+    col_out: Option<usize>,
+    col_loss: Option<usize>,
+}
+
+impl HssPowerCols {
+    fn has_any(&self) -> bool {
+        self.col_in.is_some() || self.col_out.is_some() || self.col_loss.is_some()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct HssPowerContext {
+    statusword: u16,
+    valid_flags: u8,
+    phase_r_ohm: f64,
+    has_fw_input_power: bool,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct HssPlan {
     blocks: Vec<HssBlock>,
@@ -36,6 +63,7 @@ pub(super) struct HssPlan {
     payload_size: usize,
     slots: Vec<HssChannelSlot>,
     param_seq_payload_off: Option<usize>,
+    echo_flags_payload_off: Option<usize>,
     target_hz: u32,
     speed_khz: u32,
     profile_revision: u64,
@@ -73,7 +101,7 @@ fn hss_value_plausible(key: &str, v: f64) -> bool {
         "inverter_temp_c" | "motor_temp_c" => (-100.0..=500.0).contains(&v),
         "bus_voltage_v" => (-10.0..=2_000.0).contains(&v),
         "iq_a" | "id_a" | "rx_iq_a" | "rx_id_a" => v.abs() <= 10_000.0,
-        "load_torque_nm" | "em_torque_nm" => v.abs() <= 100_000.0,
+        "load_torque_nm" | "em_torque_nm" | "rx_torque_nm" => v.abs() <= 100_000.0,
         _ => v.abs() <= 1_000_000.0,
     }
 }
@@ -169,6 +197,37 @@ impl HssPlan {
         if candidates.is_empty() {
             return None;
         }
+        let has_power_in_or_loss = profile
+            .pdo
+            .txpdo
+            .iter()
+            .any(|e| matches!(e.key(), "input_power_w" | "loss_power_w"));
+        let pref_in_or_loss = profile
+            .pdo
+            .txpdo
+            .iter()
+            .filter(|e| matches!(e.key(), "input_power_w" | "loss_power_w"))
+            .filter_map(|e| preferred_rank(e, preferred_channels))
+            .min();
+        let pref_out_or_loss = profile
+            .pdo
+            .txpdo
+            .iter()
+            .filter(|e| matches!(e.key(), "output_power_w" | "loss_power_w"))
+            .filter_map(|e| preferred_rank(e, preferred_channels))
+            .min();
+        if let Some(p_rank) = pref_out_or_loss {
+            for cand in &mut candidates {
+                if matches!(
+                    cand.2,
+                    "output_velocity_rad_s" | "load_torque_nm" | "em_torque_nm"
+                ) && (cand.3 > 0 || cand.4 > p_rank)
+                {
+                    cand.3 = 0;
+                    cand.4 = p_rank;
+                }
+            }
+        }
         candidates.sort_by_key(|&(_, off, _, tier, rank)| (tier, rank, off));
 
         let (base_max_blocks, max_bytes): (usize, u32) = if target_hz >= 40_000 {
@@ -202,6 +261,17 @@ impl HssPlan {
             };
             if !bucket.contains(&off) {
                 bucket.push(off);
+            }
+        }
+        if has_power_in_or_loss {
+            if pref_in_or_loss.is_some() {
+                if !preferred_offsets.contains(&MAILBOX_ECHO_FLAGS_OFFSET) {
+                    preferred_offsets.push(MAILBOX_ECHO_FLAGS_OFFSET);
+                }
+            } else if !preferred_offsets.contains(&MAILBOX_ECHO_FLAGS_OFFSET)
+                && !fallback_offsets.contains(&MAILBOX_ECHO_FLAGS_OFFSET)
+            {
+                fallback_offsets.push(MAILBOX_ECHO_FLAGS_OFFSET);
             }
         }
 
@@ -329,6 +399,12 @@ impl HssPlan {
             .iter()
             .find(|&&(s, e, _)| MAILBOX_PARAM_SEQ_OFFSET >= s && MAILBOX_PARAM_SEQ_OFFSET + 4 <= e)
             .map(|&(s, _, base)| base + (MAILBOX_PARAM_SEQ_OFFSET - s) as usize);
+        let echo_flags_payload_off = span_payload_offsets
+            .iter()
+            .find(|&&(s, e, _)| {
+                MAILBOX_ECHO_FLAGS_OFFSET >= s && MAILBOX_ECHO_FLAGS_OFFSET + 4 <= e
+            })
+            .map(|&(s, _, base)| base + (MAILBOX_ECHO_FLAGS_OFFSET - s) as usize);
 
         let mut slots = Vec::new();
         for (idx, entry) in profile.pdo.txpdo.iter().enumerate() {
@@ -384,6 +460,7 @@ impl HssPlan {
             payload_size,
             slots,
             param_seq_payload_off,
+            echo_flags_payload_off,
             target_hz,
             speed_khz,
             profile_revision,
@@ -400,6 +477,7 @@ impl HssPlan {
         self.payload_size == other.payload_size
             && self.block_ranges == other.block_ranges
             && self.param_seq_payload_off == other.param_seq_payload_off
+            && self.echo_flags_payload_off == other.echo_flags_payload_off
             && self.slots == other.slots
     }
 
@@ -423,6 +501,7 @@ impl HssPlan {
         col_map: &[(HssSlotSource, usize, usize, bool)],
         payload: &[u8],
         fallback_param_idle: bool,
+        rx_trq_conv: &motion::RxTorqueConverter,
         row: &mut [f64],
     ) {
         let param_idle = self
@@ -440,11 +519,67 @@ impl HssPlan {
             };
             if let Some(entry) = entry
                 && payload_off < payload.len()
-                && let Some(v) = entry.decode_from_slice(&payload[payload_off..])
-                && hss_value_plausible(entry.key(), v)
+                && let Some(mut v) = entry.decode_from_slice(&payload[payload_off..])
             {
-                row[col] = v;
+                if entry.key() == "rx_torque_nm" {
+                    v = rx_trq_conv.current_to_torque(v);
+                }
+                if hss_value_plausible(entry.key(), v) {
+                    row[col] = v;
+                }
             }
+        }
+    }
+
+    fn apply_power_channels(
+        &self,
+        payload: &[u8],
+        cols: &HssPowerCols,
+        ctx: &HssPowerContext,
+        row: &mut [f64],
+    ) {
+        if !cols.has_any() {
+            return;
+        }
+        let get = |opt: Option<usize>| opt.and_then(|c| row.get(c).copied());
+        let fw_in = if ctx.has_fw_input_power {
+            if let Some(off) = self.echo_flags_payload_off
+                && let Some(bytes) = payload.get(off + 2..off + 4)
+            {
+                let raw = u16::from_le_bytes([bytes[0], bytes[1]]);
+                let val = f64::from(ethercat::float16::decode(raw));
+                val.is_finite().then_some(val)
+            } else {
+                get(cols.col_in).filter(|v| v.is_finite())
+            }
+        } else {
+            None
+        };
+        let (p_in, p_out, p_loss) = mailbox::compute_power_triplet(
+            ctx.statusword,
+            ctx.valid_flags,
+            get(cols.col_vel).unwrap_or(0.0),
+            get(cols.col_load_trq),
+            get(cols.col_em_trq),
+            get(cols.col_id).unwrap_or(0.0),
+            get(cols.col_iq).unwrap_or(0.0),
+            ctx.phase_r_ohm,
+            fw_in,
+        );
+        if let Some(c) = cols.col_in
+            && c < row.len()
+        {
+            row[c] = p_in;
+        }
+        if let Some(c) = cols.col_out
+            && c < row.len()
+        {
+            row[c] = p_out;
+        }
+        if let Some(c) = cols.col_loss
+            && c < row.len()
+        {
+            row[c] = p_loss;
         }
     }
 }
@@ -473,13 +608,13 @@ pub(super) struct HssMailboxSession {
     last_ctrl_sync: Instant,
     last_frame_at: Instant,
     active_hz: u32,
-    cached_col_map: (u64, Vec<(HssSlotSource, usize, usize, bool)>),
+    cached_col_map: (u64, Vec<(HssSlotSource, usize, usize, bool)>, HssPowerCols),
 }
 
 pub(super) struct DmrFastSession {
     plan: HssPlan,
     last_ctrl_sync: Instant,
-    cached_col_map: (u64, Vec<(HssSlotSource, usize, usize, bool)>),
+    cached_col_map: (u64, Vec<(HssSlotSource, usize, usize, bool)>, HssPowerCols),
 }
 
 const SWD_FALLBACK_SPEEDS: &[u32] = &[30_000, 20_000, 12_000, 8_000, 4_000, 2_000, 1_000, 400];
@@ -712,14 +847,14 @@ impl RtlinkDaemonState {
 
     pub(super) fn hss_is_active(&self) -> bool {
         self.connected
-            && self.transport == "jlink"
+            && self.transport == "debugger"
             && self.jlink_mode == "hss"
             && self.hss_session.is_some()
     }
 
     pub(super) fn dmr_fast_is_active(&self) -> bool {
         self.connected
-            && self.transport == "jlink"
+            && self.transport == "debugger"
             && self.jlink_mode != "hss"
             && self.dmr_fast_session.is_some()
     }
@@ -730,7 +865,7 @@ impl RtlinkDaemonState {
 
     pub(super) fn wants_hss(&self) -> bool {
         self.connected
-            && self.transport == "jlink"
+            && self.transport == "debugger"
             && self.jlink_mode == "hss"
             && self.has_seqlock_mailbox()
             && self.shared_jlink.is_none()
@@ -741,7 +876,7 @@ impl RtlinkDaemonState {
 
     pub(super) fn wants_dmr_fast(&self) -> bool {
         self.connected
-            && self.transport == "jlink"
+            && self.transport == "debugger"
             && self.jlink_mode != "hss"
             && self.configured_sample_hz > 1_000.0
             && self.has_seqlock_mailbox()
@@ -790,7 +925,7 @@ impl RtlinkDaemonState {
 
     fn fast_ctrl_interval(&self, target_hz: u32) -> Duration {
         if self.sysid_running() {
-            return Duration::from_millis(2);
+            return Duration::from_millis(1);
         }
         if self.sdo.running()
             || self.sdo.has_pending_probe()
@@ -833,7 +968,7 @@ impl RtlinkDaemonState {
         let sysid_due = self.sysid_running()
             && self
                 .last_cmd_write_at
-                .is_none_or(|t| t.elapsed() >= Duration::from_millis(2));
+                .is_none_or(|t| t.elapsed() >= Duration::from_millis(1));
         refresh_due
             || midi_due
             || sysid_due
@@ -866,9 +1001,39 @@ impl RtlinkDaemonState {
             .collect()
     }
 
+    fn build_power_cols(&self) -> HssPowerCols {
+        let col_of = |key: &str| self.scope_layout.channels.iter().position(|c| c == key);
+        HssPowerCols {
+            col_vel: col_of("output_velocity_rad_s"),
+            col_load_trq: col_of("load_torque_nm"),
+            col_em_trq: col_of("em_torque_nm"),
+            col_id: col_of("id_a"),
+            col_iq: col_of("iq_a"),
+            col_in: col_of("input_power_w"),
+            col_out: col_of("output_power_w"),
+            col_loss: col_of("loss_power_w"),
+        }
+    }
+
+    fn hss_power_context(&self) -> HssPowerContext {
+        let valid_flags = self
+            .txpdo_values
+            .get("valid_flags")
+            .copied()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0) as u8;
+        HssPowerContext {
+            statusword: self.last_mbox_statusword,
+            valid_flags,
+            phase_r_ohm: self.phase_resistance_ohm_hint(),
+            has_fw_input_power: (self.host_features.unwrap_or(0) & 0x20) != 0,
+        }
+    }
+
     fn commit_fast_slot_values(
         &mut self,
         col_map: &[(HssSlotSource, usize, usize, bool)],
+        power_cols: &HssPowerCols,
         row: &[f64],
     ) {
         let pdo = &self.profile.pdo;
@@ -890,6 +1055,18 @@ impl RtlinkDaemonState {
                         rx_vals.set_or_insert(entry.key(), v);
                     }
                 }
+            }
+        }
+        for (opt_col, key) in [
+            (power_cols.col_in, "input_power_w"),
+            (power_cols.col_out, "output_power_w"),
+            (power_cols.col_loss, "loss_power_w"),
+        ] {
+            if let Some(col) = opt_col
+                && let Some(&v) = row.get(col)
+                && v.is_finite()
+            {
+                tx_vals.set_or_insert(key, v);
             }
         }
     }
@@ -952,7 +1129,7 @@ impl RtlinkDaemonState {
                     |plan| DmrFastSession {
                         plan,
                         last_ctrl_sync,
-                        cached_col_map: (0, Vec::new()),
+                        cached_col_map: (0, Vec::new(), HssPowerCols::default()),
                     },
                 );
         }
@@ -968,24 +1145,31 @@ impl RtlinkDaemonState {
             session.cached_col_map = (
                 self.scope_channel_version,
                 self.build_col_map(&session.plan),
+                self.build_power_cols(),
             );
         }
+        let power_ctx = self.hss_power_context();
         let mut stack_payload = [0u8; 96];
         let mut heap_payload = (session.plan.payload_size > stack_payload.len())
             .then(|| vec![0u8; session.plan.payload_size]);
         let period = Duration::from_secs_f64(1.0 / f64::from(target_hz));
+        let burst_budget = if self.sysid_sweeping() {
+            Duration::from_micros(750)
+        } else {
+            DMR_BURST_BUDGET
+        };
         let burst_started = Instant::now();
         let mut next_sample = burst_started;
         let mut batch_frames: u32 = 0;
 
         while batch_frames == 0
-            || (batch_frames < DMR_BURST_MAX_FRAMES && burst_started.elapsed() < DMR_BURST_BUDGET)
+            || (batch_frames < DMR_BURST_MAX_FRAMES && burst_started.elapsed() < burst_budget)
         {
             if batch_frames > 0 {
                 let now = Instant::now();
                 if next_sample > now {
                     let rem = next_sample - now;
-                    let budget_left = DMR_BURST_BUDGET.saturating_sub(burst_started.elapsed());
+                    let budget_left = burst_budget.saturating_sub(burst_started.elapsed());
                     if rem > budget_left || rem > Duration::from_micros(250) {
                         break;
                     }
@@ -1008,12 +1192,20 @@ impl RtlinkDaemonState {
             let wall = self.started.elapsed().as_secs_f64();
             let frame_t_s = self.clamp_monotonic_scope_time(wall, wall, 1e-6);
             if let Some(ref mut row) = row_buf {
+                let rx_trq_conv = self.rx_torque_converter();
                 session.plan.apply_payload(
                     &self.profile.pdo.txpdo,
                     &self.profile.pdo.rxpdo,
                     &session.cached_col_map.1,
                     payload,
                     fallback_param_idle,
+                    &rx_trq_conv,
+                    row,
+                );
+                session.plan.apply_power_channels(
+                    payload,
+                    &session.cached_col_map.2,
+                    &power_ctx,
                     row,
                 );
                 self.queue_scope_row_fast(frame_t_s, row);
@@ -1029,7 +1221,11 @@ impl RtlinkDaemonState {
 
         if batch_frames > 0 {
             if let Some(ref row) = row_buf {
-                self.commit_fast_slot_values(&session.cached_col_map.1, row);
+                self.commit_fast_slot_values(
+                    &session.cached_col_map.1,
+                    &session.cached_col_map.2,
+                    row,
+                );
             }
             self.record_hardware_samples(batch_frames);
         }
@@ -1220,7 +1416,7 @@ impl RtlinkDaemonState {
                                     last_ctrl_sync,
                                     last_frame_at: now,
                                     active_hz,
-                                    cached_col_map: (0, Vec::new()),
+                                    cached_col_map: (0, Vec::new(), HssPowerCols::default()),
                                 });
                                 self.hss_retry_after = None;
                                 self.hss_failures = 0;
@@ -1263,10 +1459,14 @@ impl RtlinkDaemonState {
             session.cached_col_map = (
                 self.scope_channel_version,
                 self.build_col_map(&session.plan),
+                self.build_power_cols(),
             );
         }
+        let power_ctx = self.hss_power_context();
         let max_chunks = if target_hz >= 20_000 { 8 } else { 4 };
-        let base_drain_limit = if target_hz >= 20_000 {
+        let base_drain_limit = if self.sysid_sweeping() {
+            Duration::from_millis(1)
+        } else if target_hz >= 20_000 {
             Duration::from_millis(6)
         } else {
             Duration::from_millis(4)
@@ -1283,6 +1483,7 @@ impl RtlinkDaemonState {
             })
             .unwrap_or(base_drain_limit);
 
+        let rx_trq_conv = self.rx_torque_converter();
         let min_step = (0.25 / f64::from(session.active_hz.max(1))).clamp(1e-7, 1e-4);
         for _ in 0..max_chunks {
             let mut chunk_frames = 0u32;
@@ -1291,6 +1492,8 @@ impl RtlinkDaemonState {
             let base_time = &mut session.base_time_s;
             let plan_ref = &session.plan;
             let col_map_ref = &session.cached_col_map.1;
+            let power_cols_ref = &session.cached_col_map.2;
+            let rx_trq_ref = &rx_trq_conv;
             let read_res = session.stream.read(
                 |buf| link.hss_read(buf),
                 |at, payload| {
@@ -1328,8 +1531,10 @@ impl RtlinkDaemonState {
                             col_map_ref,
                             payload,
                             fallback_param_idle,
+                            rx_trq_ref,
                             row,
                         );
+                        plan_ref.apply_power_channels(payload, power_cols_ref, &power_ctx, row);
                         self.queue_scope_row_fast(frame_t_s, row);
                     }
                     batch_frames += 1;
@@ -1359,7 +1564,11 @@ impl RtlinkDaemonState {
 
         if batch_frames > 0 {
             if let Some(ref row) = row_buf {
-                self.commit_fast_slot_values(&session.cached_col_map.1, row);
+                self.commit_fast_slot_values(
+                    &session.cached_col_map.1,
+                    &session.cached_col_map.2,
+                    row,
+                );
             }
             self.record_hardware_samples(batch_frames);
             self.hss_failures = 0;
@@ -1401,7 +1610,7 @@ mod tests {
 
     fn load_yita_profile() -> DeviceProfile {
         DeviceProfile::load_from_path(
-            &crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json"),
+            &crate::project_profiles::yita_dir().join("YITA_100P_C.rtlink.json"),
         )
         .unwrap()
         .normalized()
@@ -1584,6 +1793,7 @@ mod tests {
         payload[rx_iq_slot.payload_off..rx_iq_slot.payload_off + 4]
             .copy_from_slice(&(-1.25f32).to_le_bytes());
 
+        let rx_trq_conv = motion::RxTorqueConverter::default();
         let mut row = [0.0f64; 4];
         plan.apply_payload(
             &profile.pdo.txpdo,
@@ -1591,6 +1801,7 @@ mod tests {
             &col_map,
             &payload,
             true,
+            &rx_trq_conv,
             &mut row,
         );
         assert!((row[0] - 2.25).abs() < 1e-6);
@@ -1614,6 +1825,7 @@ mod tests {
             &col_map,
             &payload,
             true,
+            &rx_trq_conv,
             &mut row,
         );
         assert!((row[0] - 3.5).abs() < 1e-6);
@@ -1655,6 +1867,7 @@ mod tests {
         let mut payload = vec![0u8; plan.payload_size];
         payload[trq_slot.payload_off..trq_slot.payload_off + 4]
             .copy_from_slice(&(-2.865_318_f32).to_le_bytes());
+        let rx_trq_conv = motion::RxTorqueConverter::default();
         let mut row = [0.0f64; 1];
         plan.apply_payload(
             &profile.pdo.txpdo,
@@ -1662,6 +1875,7 @@ mod tests {
             &col_map,
             &payload,
             true,
+            &rx_trq_conv,
             &mut row,
         );
         assert!((row[0] + 2.865_318).abs() < 1e-4);
@@ -1674,6 +1888,7 @@ mod tests {
             &col_map,
             &payload,
             true,
+            &rx_trq_conv,
             &mut row,
         );
         assert!((row[0] + 2.865_318).abs() < 1e-4);
@@ -1794,5 +2009,94 @@ mod tests {
         let restored = negotiate_best_swd_speed_with(&mut failing_probe, 4_000, 12_000);
         assert_eq!(restored, 4_000);
         assert_eq!(failing_probe.current, 4_000);
+    }
+
+    #[test]
+    fn hss_plan_samples_echo_power_and_derives_live_power_triplet() {
+        let mut profile = load_yita_profile();
+        profile.pdo.txpdo.push(
+            serde_json::from_value(json!({
+                "id": "input_power_w", "name": "input_power_w", "type": "f32", "unit": "W"
+            }))
+            .unwrap(),
+        );
+        profile.pdo.txpdo.push(
+            serde_json::from_value(json!({
+                "id": "output_power_w", "name": "output_power_w", "type": "f32", "unit": "W"
+            }))
+            .unwrap(),
+        );
+        profile.pdo.txpdo.push(
+            serde_json::from_value(json!({
+                "id": "loss_power_w", "name": "loss_power_w", "type": "f32", "unit": "W"
+            }))
+            .unwrap(),
+        );
+        let plan = HssPlan::build(&profile, 5_000, 20_000, 1, &[]).unwrap();
+        let echo_off = plan
+            .echo_flags_payload_off
+            .expect("echo flags sampled at 5 kHz");
+        let vel_slot = plan
+            .slots
+            .iter()
+            .find(|s| s.key == "output_velocity_rad_s")
+            .unwrap();
+        let trq_slot = plan
+            .slots
+            .iter()
+            .find(|s| s.key == "load_torque_nm")
+            .unwrap();
+        let col_map = vec![
+            (
+                vel_slot.source,
+                vel_slot.payload_off,
+                0,
+                vel_slot.requires_param_idle,
+            ),
+            (
+                trq_slot.source,
+                trq_slot.payload_off,
+                1,
+                trq_slot.requires_param_idle,
+            ),
+        ];
+        let power_cols = HssPowerCols {
+            col_vel: Some(0),
+            col_load_trq: Some(1),
+            col_em_trq: None,
+            col_id: None,
+            col_iq: None,
+            col_in: Some(2),
+            col_out: Some(3),
+            col_loss: Some(4),
+        };
+        let mut payload = vec![0u8; plan.payload_size];
+        payload[vel_slot.payload_off..vel_slot.payload_off + 4]
+            .copy_from_slice(&3.0f32.to_le_bytes());
+        payload[trq_slot.payload_off..trq_slot.payload_off + 4]
+            .copy_from_slice(&4.0f32.to_le_bytes());
+        let packed_flags = 3u32 | (u32::from(ethercat::float16::encode(18.5)) << 16);
+        payload[echo_off..echo_off + 4].copy_from_slice(&packed_flags.to_le_bytes());
+        let rx_trq_conv = motion::RxTorqueConverter::default();
+        let mut row = [0.0f64; 5];
+        plan.apply_payload(
+            &profile.pdo.txpdo,
+            &profile.pdo.rxpdo,
+            &col_map,
+            &payload,
+            true,
+            &rx_trq_conv,
+            &mut row,
+        );
+        let ctx = HssPowerContext {
+            statusword: 0x0027,
+            valid_flags: 4,
+            phase_r_ohm: 0.25,
+            has_fw_input_power: true,
+        };
+        plan.apply_power_channels(&payload, &power_cols, &ctx, &mut row);
+        assert!((row[2] - 18.5).abs() < 1e-3);
+        assert!((row[3] - 12.0).abs() < 1e-6);
+        assert!((row[4] - 6.5).abs() < 1e-3);
     }
 }

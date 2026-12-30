@@ -387,11 +387,11 @@ pub struct RealtimeScheduler {
     #[cfg(windows)]
     saved_affinity: Option<usize>,
     #[cfg(windows)]
+    saved_ideal_processor: Option<u32>,
+    #[cfg(windows)]
     saved_priority: Option<i32>,
     #[cfg(windows)]
     saved_priority_class: Option<u32>,
-    #[cfg(windows)]
-    mmcss_handle: *mut std::ffi::c_void,
     #[cfg(windows)]
     timer_res_active: bool,
     #[cfg(windows)]
@@ -422,11 +422,11 @@ impl RealtimeScheduler {
             #[cfg(windows)]
             saved_affinity: None,
             #[cfg(windows)]
+            saved_ideal_processor: None,
+            #[cfg(windows)]
             saved_priority: None,
             #[cfg(windows)]
             saved_priority_class: None,
-            #[cfg(windows)]
-            mmcss_handle: std::ptr::null_mut(),
             #[cfg(windows)]
             timer_res_active: false,
             #[cfg(windows)]
@@ -540,23 +540,14 @@ impl RealtimeScheduler {
         }
 
         let cores = windows_preferred_rt_cores();
-        if let Some(core) = pick_dedicated_core_from_list(&cores)
-            && core < usize::BITS as usize
-        {
-            let mask = 1usize << core;
-            let prev = unsafe { SetThreadAffinityMask(thread, mask) };
-            if prev != 0 {
-                if self.saved_affinity.is_none() {
-                    self.saved_affinity = Some(prev);
-                }
-                self.pinned_core = Some(core);
-            }
-        }
+        let chosen_core =
+            pick_dedicated_core_from_list(&cores).filter(|&c| c < usize::BITS as usize);
 
         unsafe {
             let _ = SetThreadPriorityBoost(thread, 0);
         }
 
+        let mut elevated_rt = false;
         if mode == RealtimeMode::Extreme {
             enable_windows_realtime_privileges();
             let set_rt = unsafe { SetPriorityClass(process, REALTIME_PRIORITY_CLASS) };
@@ -565,31 +556,47 @@ impl RealtimeScheduler {
                 unsafe {
                     let _ = SetPriorityClass(process, HIGH_PRIORITY_CLASS);
                 }
-                self.mmcss_handle = enter_windows_mmcss();
             } else {
+                elevated_rt = true;
                 self.working_set_locked = lock_windows_working_set(process, true);
-            }
-            let target_prio = if cores.len() >= 4 && self.pinned_core.is_some() {
-                THREAD_PRIORITY_TIME_CRITICAL
-            } else {
-                THREAD_PRIORITY_HIGHEST
-            };
-            unsafe {
-                let _ = SetThreadPriority(thread, target_prio);
             }
         } else {
             unsafe {
                 let _ = SetPriorityClass(process, HIGH_PRIORITY_CLASS);
             }
-            self.mmcss_handle = enter_windows_mmcss();
-            let target_prio = if cores.len() >= 4 && self.pinned_core.is_some() {
-                THREAD_PRIORITY_TIME_CRITICAL
+        }
+
+        if let Some(core) = chosen_core {
+            let non_zero_mask = cores
+                .iter()
+                .copied()
+                .filter(|&c| c > 0 && c < usize::BITS as usize)
+                .fold(0usize, |acc, c| acc | (1usize << c));
+            let mask = if elevated_rt || non_zero_mask == 0 {
+                1usize << core
             } else {
-                THREAD_PRIORITY_HIGHEST
+                non_zero_mask
             };
-            unsafe {
-                let _ = SetThreadPriority(thread, target_prio);
+            let prev = unsafe { SetThreadAffinityMask(thread, mask) };
+            if prev != 0 {
+                if self.saved_affinity.is_none() {
+                    self.saved_affinity = Some(prev);
+                }
+                self.pinned_core = Some(core);
             }
+            let prev_ideal = unsafe { SetThreadIdealProcessor(thread, core as u32) };
+            if prev_ideal != u32::MAX && self.saved_ideal_processor.is_none() {
+                self.saved_ideal_processor = Some(prev_ideal);
+            }
+        }
+
+        let target_prio = if cores.len() >= 4 && self.pinned_core.is_some() {
+            THREAD_PRIORITY_TIME_CRITICAL
+        } else {
+            THREAD_PRIORITY_HIGHEST
+        };
+        unsafe {
+            let _ = SetThreadPriority(thread, target_prio);
         }
     }
 
@@ -597,9 +604,10 @@ impl RealtimeScheduler {
     fn leave_active(&mut self) {
         let process = unsafe { GetCurrentProcess() };
         let thread = unsafe { GetCurrentThread() };
-        if !self.mmcss_handle.is_null() {
-            leave_windows_mmcss(self.mmcss_handle);
-            self.mmcss_handle = std::ptr::null_mut();
+        if let Some(ideal) = self.saved_ideal_processor.take() {
+            unsafe {
+                let _ = SetThreadIdealProcessor(thread, ideal);
+            }
         }
         if let Some(mask) = self.saved_affinity.take() {
             unsafe {
@@ -1108,75 +1116,6 @@ fn set_windows_timer_resolution(enable: bool) -> bool {
 }
 
 #[cfg(windows)]
-struct AvrtApi {
-    set_chars: unsafe extern "system" fn(*const u16, *mut u32) -> *mut std::ffi::c_void,
-    set_prio: unsafe extern "system" fn(*mut std::ffi::c_void, i32) -> i32,
-    revert: unsafe extern "system" fn(*mut std::ffi::c_void) -> i32,
-}
-
-#[cfg(windows)]
-fn avrt_api() -> Option<&'static AvrtApi> {
-    static API: OnceLock<Option<AvrtApi>> = OnceLock::new();
-    API.get_or_init(|| unsafe {
-        let lib = libloading::Library::new("avrt.dll").ok()?;
-        let set_chars = *lib
-            .get::<unsafe extern "system" fn(*const u16, *mut u32) -> *mut std::ffi::c_void>(
-                b"AvSetMmThreadCharacteristicsW\0",
-            )
-            .ok()?;
-        let set_prio = *lib
-            .get::<unsafe extern "system" fn(*mut std::ffi::c_void, i32) -> i32>(
-                b"AvSetMmThreadPriority\0",
-            )
-            .ok()?;
-        let revert = *lib
-            .get::<unsafe extern "system" fn(*mut std::ffi::c_void) -> i32>(
-                b"AvRevertMmThreadCharacteristics\0",
-            )
-            .ok()?;
-        std::mem::forget(lib);
-        Some(AvrtApi {
-            set_chars,
-            set_prio,
-            revert,
-        })
-    })
-    .as_ref()
-}
-
-#[cfg(windows)]
-fn enter_windows_mmcss() -> *mut std::ffi::c_void {
-    use std::os::windows::ffi::OsStrExt;
-    let Some(api) = avrt_api() else {
-        return std::ptr::null_mut();
-    };
-    let task_name: Vec<u16> = std::ffi::OsStr::new("Pro Audio")
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let mut task_index: u32 = 0;
-    let handle = unsafe { (api.set_chars)(task_name.as_ptr(), &mut task_index) };
-    if !handle.is_null() {
-        const AVRT_PRIORITY_CRITICAL: i32 = 2;
-        unsafe {
-            let _ = (api.set_prio)(handle, AVRT_PRIORITY_CRITICAL);
-        }
-    }
-    handle
-}
-
-#[cfg(windows)]
-fn leave_windows_mmcss(handle: *mut std::ffi::c_void) {
-    if !handle.is_null()
-        && let Some(api) = avrt_api()
-    {
-        unsafe {
-            let _ = (api.revert)(handle);
-        }
-    }
-}
-
-#[cfg(windows)]
 fn enable_windows_privilege(name: &str) {
     use std::os::windows::ffi::OsStrExt;
     unsafe {
@@ -1248,6 +1187,7 @@ unsafe extern "system" {
         system_mask: *mut usize,
     ) -> i32;
     fn SetThreadAffinityMask(thread: *mut std::ffi::c_void, mask: usize) -> usize;
+    fn SetThreadIdealProcessor(thread: *mut std::ffi::c_void, ideal_processor: u32) -> u32;
     fn GetThreadPriority(thread: *mut std::ffi::c_void) -> i32;
     fn SetThreadPriority(thread: *mut std::ffi::c_void, priority: i32) -> i32;
     fn SetThreadPriorityBoost(thread: *mut std::ffi::c_void, disable_priority_boost: i32) -> i32;

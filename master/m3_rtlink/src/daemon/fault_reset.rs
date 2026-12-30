@@ -26,7 +26,10 @@ impl RtlinkDaemonState {
         if self.fault_reset.is_some() || self.reboot_requested {
             return Err("正在复位, 请等待设备反馈".into());
         }
-        if self.transport == "ethercat" && !self.ethercat_pdo_active {
+        if self.transport == "ethernet"
+            && self.ethernet_protocol == "ethercat"
+            && !self.ethercat_pdo_active
+        {
             return Err("当前 EtherCAT 会话仅支持 SDO, 复位需要周期 PDO 主站确认".into());
         }
         if self.sdo.mutating() {
@@ -202,6 +205,8 @@ impl RtlinkDaemonState {
             if self.tchl_active.is_none()
                 && self.huayan_active.is_none()
                 && self.yt_active.is_none()
+                && self.fsa_active.is_none()
+                && self.canopen_active.is_none()
                 && rt_shared::drive_error::words_only_slot(
                     &active_faults,
                     self.electrical_offset_slot(),
@@ -252,7 +257,7 @@ impl RtlinkDaemonState {
     }
 }
 
-pub(super) fn dispatch(shared: &Mutex<RtlinkDaemonState>, params: &Value) -> Result<Value, String> {
+pub(super) fn dispatch(shared: &StateMutex, params: &Value) -> Result<Value, String> {
     let (tx, rx) = mpsc::channel();
     let session = {
         let mut state = shared.lock().map_err(|_| "通信服务不可用")?;
@@ -280,7 +285,7 @@ mod tests {
         s.connected = true;
         s.txpdo_values.insert("statusword".into(), 8.);
         s.txpdo_values.insert("fault_bits".into(), 1.);
-        let shared = Mutex::new(s);
+        let shared = StateMutex::new(s);
         std::thread::scope(|scope| {
             let reply = scope.spawn(|| dispatch(&shared, &Value::Null));
             loop {
@@ -316,7 +321,8 @@ mod tests {
     fn reset_failure_cannot_reenable_hide_faults_or_leak_into_the_next_session() {
         let mut s = RtlinkDaemonState::initialize(None, None);
         s.connected = true;
-        s.transport = "canfd".into();
+        s.transport = "can".into();
+        s.can_protocol = "canfd".into();
         s.txpdo_values.insert("statusword".into(), 8.);
         s.txpdo_values.insert("fault_bits".into(), 8.);
         let (tx, rx) = mpsc::channel();
@@ -342,10 +348,12 @@ mod tests {
     fn only_matching_can_echo_advances_reset_and_sdo_only_links_do_not_claim_success() {
         let mut state = RtlinkDaemonState::initialize(None, None);
         state.connected = true;
-        state.transport = "ethercat".into();
+        state.transport = "ethernet".into();
+        state.ethernet_protocol = "ethercat".into();
         assert!(state.begin_fault_reset(None).is_err());
         assert!(state.pending_ctrl_pulses.is_empty());
-        state.transport = "canfd".into();
+        state.transport = "can".into();
+        state.can_protocol = "canfd".into();
         state.profile.connection.canfd = Some(
             serde_json::from_value(json!({
                 "txPdo":{"size":64,"entries":[{"id":"rx_controlword","offset":60,"type":"u16"}]}

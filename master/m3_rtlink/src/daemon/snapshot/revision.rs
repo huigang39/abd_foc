@@ -1,7 +1,7 @@
 use super::*;
 
 impl RtlinkDaemonState {
-    pub(super) fn full_state_fingerprint(&self) -> u64 {
+    pub(in crate::daemon) fn full_state_fingerprint(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.profile_revision.hash(&mut h);
@@ -38,6 +38,14 @@ impl RtlinkDaemonState {
             .as_ref()
             .map(|yt| (yt.sdo.generation, yt.metadata_generation))
             .hash(&mut h);
+        self.fsa_active
+            .as_ref()
+            .map(|f| (f.sdo.generation, f.metadata_generation))
+            .hash(&mut h);
+        self.canopen_active
+            .as_ref()
+            .map(|c| (c.sdo.generation, c.metadata_generation))
+            .hash(&mut h);
         self.jlink_probe.hash(&mut h);
         self.probe_serials.hash(&mut h);
         self.network_adapters.hash(&mut h);
@@ -50,10 +58,22 @@ impl RtlinkDaemonState {
         self.flash_overwrite_parameters.hash(&mut h);
         self.flash_clear_calibration.hash(&mut h);
         self.flash_clear_logs.hash(&mut h);
+        self.ethernet_protocol.hash(&mut h);
+        self.ethernet_host.hash(&mut h);
+        self.ethernet_devices.len().hash(&mut h);
+        self.fsa_current_version.hash(&mut h);
+        self.fsa_v3_ota_version.hash(&mut h);
+        self.fsa_v3_ota_versions.len().hash(&mut h);
+        self.fsa_v2_comm_ota_version.hash(&mut h);
+        self.fsa_v2_comm_ota_versions.len().hash(&mut h);
+        self.fsa_v2_driver_ota_version.hash(&mut h);
+        self.fsa_v2_driver_ota_versions.len().hash(&mut h);
+        self.fsa_ota_file.hash(&mut h);
         self.ethercat_nic.hash(&mut h);
         self.ethercat_slave.hash(&mut h);
         self.ethercat_pdo_profile.hash(&mut h);
         self.scanned_slaves.len().hash(&mut h);
+        self.can_protocol.hash(&mut h);
         self.canfd_adapter.hash(&mut h);
         self.canfd_adapters.len().hash(&mut h);
         self.canfd_node_id.hash(&mut h);
@@ -80,12 +100,17 @@ impl RtlinkDaemonState {
         self.excitation_amp.to_bits().hash(&mut h);
         self.excitation_freq_hz.to_bits().hash(&mut h);
         self.waveform_running.hash(&mut h);
+        self.command_shaft.hash(&mut h);
+        self.active_reducer_ratio().to_bits().hash(&mut h);
+        self.manual_ramp.running.hash(&mut h);
+        self.manual_ramp.duration_s.to_bits().hash(&mut h);
         self.host_capabilities.hash(&mut h);
         self.host_features.hash(&mut h);
         self.pdo_tuning_supported().hash(&mut h);
         self.wave_target.hash_into(&mut h);
         self.wave_vel_ff.hash_into(&mut h);
         self.wave_trq_ff.hash_into(&mut h);
+        self.trajectory.hash_into(&mut h);
         self.gravity.mode.hash(&mut h);
         self.gravity.reference_rad.map(f64::to_bits).hash(&mut h);
         self.gravity.manual_sin.to_bits().hash(&mut h);
@@ -132,6 +157,8 @@ impl RtlinkDaemonState {
         self.audio.last_error.hash(&mut h);
         self.pcm_stream_addr().hash(&mut h);
         self.ethercat_has_rx_tuning.hash(&mut h);
+        self.ethercat_fsaneo_tuning.hash(&mut h);
+        self.ethercat_fsaneo_torque_bank.hash(&mut h);
         self.band.active.hash(&mut h);
         self.band.playing.hash(&mut h);
         self.band.paused.hash(&mut h);
@@ -195,6 +222,7 @@ impl RtlinkDaemonState {
             k.hash(&mut h);
             v.hash(&mut h);
         }
+        self.remote_status.generation().hash(&mut h);
         h.finish()
     }
 }

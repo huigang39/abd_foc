@@ -27,17 +27,17 @@ pub(super) fn draw_discover_tab(f: &mut Frame, app: &mut AppState, area: Rect) {
                     .shared_ethercat
                     .as_ref()
                     .is_some_and(|cur| cur.shm_path == s.shm_path);
-            let tr_label = if s.identity.transport == "ethercat" {
-                "EtherCAT"
+            let tr_label = if s.identity.transport == "ethernet" {
+                "以太网"
             } else {
-                "J-Link"
+                "调试器"
             };
-            let target_col = if s.identity.transport == "ethercat" {
+            let target_col = if s.identity.transport == "ethernet" {
                 format!("slave #{}", extract_ethercat_slave(s).unwrap_or(1))
             } else {
                 s.identity.device.clone()
             };
-            let endpoint_col = if s.identity.transport == "ethercat" {
+            let endpoint_col = if s.identity.transport == "ethernet" {
                 extract_ethercat_interface(s).unwrap_or_else(|| "-".into())
             } else {
                 s.identity
@@ -112,7 +112,7 @@ pub(super) fn draw_discover_tab(f: &mut Frame, app: &mut AppState, area: Rect) {
         .iter()
         .map(|&serial| {
             let active =
-                app.transport != Some(TransportKind::Ethercat) && app.probe == Some(serial);
+                app.transport != Some(TransportKind::Ethernet) && app.probe == Some(serial);
             Row::new(vec![
                 Cell::from(if active { "[当前]" } else { "" }).style(
                     Style::default()
@@ -160,7 +160,7 @@ pub(super) fn draw_discover_tab(f: &mut Frame, app: &mut AppState, area: Rect) {
         .discover_adapters
         .iter()
         .map(|(name, desc)| {
-            let active = app.transport == Some(TransportKind::Ethercat)
+            let active = app.transport == Some(TransportKind::Ethernet)
                 && app.ethercat_interface.as_deref() == Some(name.as_str());
             Row::new(vec![
                 Cell::from(if active { "[当前]" } else { "" }).style(

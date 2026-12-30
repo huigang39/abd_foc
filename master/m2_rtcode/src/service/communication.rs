@@ -269,7 +269,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             g_rx,
             "0x1016",
             SHARED_MEMORY_BASE + 0x1016,
-            "力矩前馈 (标定)",
+            "前馈力矩 (标定)",
             "f16 · 2 B",
             format!("位置 / 速度 / PD 模式前馈力矩 (N·m) {active_cal_note}"),
         ),
@@ -293,9 +293,9 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             g_rx,
             "0x101C",
             SHARED_MEMORY_BASE + 0x101C,
-            "速度前馈",
+            "前馈速度",
             "f16 · 2 B",
-            "位置 / PD 模式 (1 / 8 / -128) 读取的速度前馈 (rad/s)",
+            "位置 / PD 模式 (1 / 8 / -128) 读取的前馈速度 (rad/s)",
         ),
         memory_row(
             g_rx,
@@ -573,7 +573,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
         json!({"code": "8", "flags": "8", "name": "全部编码器校准", "description": "执行电机侧与输出侧双编码器非线性校准"}),
         json!({"code": "9", "flags": "1", "name": "电角度零位校准", "description": "执行电机电角度零位对齐校准"}),
         json!({"code": "10", "flags": "128", "name": "摩擦与齿槽辨识", "description": "执行齿槽转矩扫描与摩擦参数辨识流程"}),
-        json!({"code": "11", "flags": "129", "name": "负载力矩倍频辨识", "description": "执行负载力矩谐波倍频辨识流程"}),
+        json!({"code": "11", "flags": "129", "name": "谐波减速机力矩倍频辨识", "description": "执行谐波减速机力矩倍频辨识流程"}),
         json!({"code": "12", "flags": "130", "name": "确认写入校准结果", "description": "提交并应用当前待确认的校准或辨识结果"}),
         json!({"code": "13", "flags": "131", "name": "放弃校准结果", "description": "放弃待确认结果或中止当前辨识流程"}),
         json!({"code": "14", "flags": "132", "name": "保持待确认状态", "description": "校准完成后保持在待确认态, 等待写入或放弃指令"}),
@@ -699,7 +699,7 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap();
-        let file = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+        let file = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
         let mut state = ProjectService::new(root.into(), Some(&file)).unwrap();
         for selected in [
             json!(["ethercat"]),
@@ -832,7 +832,7 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap();
-        let file = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+        let file = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
         let mut state = ProjectService::new(root.into(), Some(&file)).unwrap();
         state
             .apply_mutation(

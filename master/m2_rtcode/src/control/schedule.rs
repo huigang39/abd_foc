@@ -269,7 +269,7 @@ pub mod module_layout {
             group: Group::Algorithm,
             title_key: "algorithm.compensation",
             modules: &["algo-compensator"],
-            purpose: "摩擦与负载力矩倍频补偿, 使用校准辨识结果和配置增益. 角度延迟补偿归电流环",
+            purpose: "摩擦与谐波减速机力矩倍频补偿, 使用校准辨识结果和配置增益. 角度延迟补偿归电流环",
         },
         Page {
             id: "algo-filter",

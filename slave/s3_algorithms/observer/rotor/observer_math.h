@@ -47,24 +47,24 @@ static inline __attribute__((always_inline)) float observer_atan2(float y, float
     polynomial = -1.0f / 3 + squared * polynomial;
     float angle = ratio * (1 + squared * polynomial);
     if (shifted)
-        angle += 0.7853981633974483f;
+        angle += MATH_QUARTER_PI;
     if (ay > ax)
-        angle = 1.5707963267948966f - angle;
+        angle = MATH_HALF_PI - angle;
     if (x < 0)
-        angle = 3.1415926535897932f - angle;
+        angle = MATH_PI - angle;
     return copysignf(angle, y);
 }
 
 static inline __attribute__((always_inline)) float observer_asin(float x) {
     const float ax = fabsf(x);
     if (ax >= 1.0f)
-        return copysignf(1.5707963267948966f, x);
+        return copysignf(MATH_HALF_PI, x);
     const bool high = ax > 0.5f;
     const float u = high ? sqrtf(0.5f * (1.0f - ax)) : ax;
     const float u2 = u * u;
     const float poly =
         u * (1.0f + u2 * (0.16666667f + u2 * (0.075f + u2 * (0.044642857f + u2 * 0.030381944f))));
-    const float res = high ? (1.5707963267948966f - 2.0f * poly) : poly;
+    const float res = high ? (MATH_HALF_PI - 2.0f * poly) : poly;
     return copysignf(res, x);
 }
 
@@ -79,15 +79,14 @@ static inline __attribute__((always_inline)) float observer_decay_delta(float st
 }
 
 static inline __attribute__((always_inline)) float observer_wrap_angle(float angle) {
-    const float tau = 6.28318530717958647692f;
-    if (angle >= 0 && angle < tau)
+    if (angle >= 0 && angle < MATH_TAU)
         return angle;
-    if (angle >= -tau && angle < 0)
-        return angle + tau;
-    if (angle >= tau && angle < 2 * tau)
-        return angle - tau;
-    const float value = remainderf(angle, tau);
-    return value < 0 ? value + tau : value;
+    if (angle >= -MATH_TAU && angle < 0)
+        return angle + MATH_TAU;
+    if (angle >= MATH_TAU && angle < 2 * MATH_TAU)
+        return angle - MATH_TAU;
+    const float value = remainderf(angle, MATH_TAU);
+    return value < 0 ? value + MATH_TAU : value;
 }
 
 #endif

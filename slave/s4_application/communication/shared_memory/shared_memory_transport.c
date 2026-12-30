@@ -77,6 +77,7 @@ static void poll_tuning(SharedMemoryTransport *state, const DriveConfig *config)
         seed_tuning(state, config);
     if (!state->host.owner || state->host.timed_out || state->host.command_bad)
         return;
+    state->tuning_preop_dirty = false;
     uint16_t raw_pd[2];
     uint32_t raw_loop[6];
     for (unsigned i = 0u; i < 2u; ++i)
@@ -141,7 +142,7 @@ static void sync_tuning_feedback(SharedMemoryTransport *state, const DriveConfig
         state->tuning_writeback_pending = false;
         return;
     }
-    if (!state->sequence && !state->host.owner) {
+    if (!state->host.owner) {
         bool mem_all_zero = true;
         bool mem_differs = false;
         for (unsigned i = 0u; i < 2u; ++i) {
@@ -179,7 +180,7 @@ static float target(const uint8_t data[16], unsigned offset) {
 }
 
 static bool calibration_command(uint8_t command) {
-    return command == 1u || (command >= 5u && command <= 11u) || (command >= 15u && command <= 19u);
+    return command == 1u || (command >= 5u && command <= 11u) || (command >= 15u && command <= 18u);
 }
 
 void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort port) {
@@ -261,7 +262,6 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
                    : special == 16u ? 0x91u
                    : special == 17u ? 0x92u
                    : special == 18u ? 0x93u
-                   : special == 19u ? 0x94u
                                     : 0u;
     if (special == 0u && calibration_command(state->special))
         staged.flags = 2u;
@@ -344,7 +344,7 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
         0x1034,
         state->mailbox.command_echo.controlword |
             ((uint32_t)(uint8_t)state->mailbox.command_echo.mode << 16) |
-            (state->mailbox.command_echo.flags << 24));
+            ((state->mailbox.command_echo.flags & 0xffu) << 24));
     uint32_t progress = feedback->calibration_progress & 0xffffu;
     if (state->combined_stage == 1u)
         progress /= 2u;
@@ -361,7 +361,8 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
     const uint32_t has_error = feedback->error_code != 0u ? 1u : 0u;
     const uint32_t payload16 =
         has_error ? (uint32_t)feedback->error_code : (state->host.completed_calibrations & 0xffffu);
-    const uint32_t features = (uint32_t)(state->mailbox.command_echo.features & 0x3fu);
+    const uint32_t features =
+        (uint32_t)(state->mailbox.command_echo.features & (0x3fu & ~HOST_FEATURE_INPUT_POWER));
     put(state,
         0x104c,
         0x80000000u | (features << 25) | (has_error << 24) | (payload16 << 8) | stage);

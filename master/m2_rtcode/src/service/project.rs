@@ -129,6 +129,7 @@ impl ProjectService {
         let view = self.profile_view();
         rtlink_profile::write_companion_profiles(&out_dir, &view)?.notify();
         self.project_path = Some(target.clone());
+        self.saved_configuration = self.configuration.clone();
         self.saved_fingerprint = self.current_fingerprint();
         self.revision += 1;
         Ok(target)

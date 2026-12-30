@@ -350,17 +350,18 @@ fn spillable_itcm_object(name: &str) -> bool {
     name.contains("_algo_spill_")
 }
 
-fn inspect_itcm_object(path: &std::path::Path) -> (u64, u64, bool) {
+fn inspect_itcm_object(path: &std::path::Path) -> (u64, u64, bool, bool) {
     use object::{Object, ObjectSection, SectionFlags, elf};
     let Ok(bytes) = std::fs::read(path) else {
-        return (0, 0, true);
+        return (0, 0, true, true);
     };
     let Ok(obj) = object::File::parse(bytes.as_slice()) else {
-        return (0, 0, false);
+        return (0, 0, false, false);
     };
     let mut ramfunc = 0u64;
     let mut ro = 0u64;
     let mut has_elec = false;
+    let mut has_cold = false;
     for sec in obj.sections() {
         let SectionFlags::Elf { sh_flags } = sec.flags() else {
             continue;
@@ -373,16 +374,17 @@ fn inspect_itcm_object(path: &std::path::Path) -> (u64, u64, bool) {
         if name == ".ramfunc" || name.starts_with(".ramfunc.") {
             ramfunc = ramfunc.saturating_add(aligned);
         } else if (sh_flags & u64::from(elf::SHF_WRITE)) == 0
-            && !name.starts_with(".cold_algo")
-            && !name.starts_with(".ARM.ex")
+            && (name == ".cold_algo" || name.starts_with(".cold_algo."))
         {
+            has_cold = true;
+        } else if (sh_flags & u64::from(elf::SHF_WRITE)) == 0 && !name.starts_with(".ARM.ex") {
             ro = ro.saturating_add(aligned);
             if name == ".text.actuator_electrical_angle" {
                 has_elec = true;
             }
         }
     }
-    (ramfunc, ro, has_elec)
+    (ramfunc, ro, has_elec, has_cold)
 }
 
 pub(crate) fn realtime_linker(
@@ -402,18 +404,18 @@ pub(crate) fn realtime_linker(
             continue;
         };
         let name = file_name.to_string_lossy().into_owned();
-        let (ramfunc, ro, has_elec) = if on_disk {
+        let (ramfunc, ro, has_elec, has_cold) = if on_disk {
             inspect_itcm_object(path)
         } else {
-            (0, 0, true)
+            (0, 0, true, true)
         };
         mandatory_ramfunc = mandatory_ramfunc.saturating_add(ramfunc);
         any_has_elec |= has_elec;
-        entries.push((name, ro));
+        entries.push((name, ro, has_cold));
     }
     let mut hot_flags = vec![false; entries.len()];
     if !on_disk || (arm && lto) {
-        for (idx, (name, _)) in entries.iter().enumerate() {
+        for (idx, (name, _, _)) in entries.iter().enumerate() {
             if realtime_object(name) {
                 hot_flags[idx] = true;
             }
@@ -422,7 +424,9 @@ pub(crate) fn realtime_linker(
         let mut candidates: Vec<usize> = entries
             .iter()
             .enumerate()
-            .filter(|(_, (name, _))| realtime_object(name) || spillable_itcm_object(name))
+            .filter(|(_, (name, ro, _))| {
+                *ro > 0 && (realtime_object(name) || spillable_itcm_object(name))
+            })
             .map(|(idx, _)| idx)
             .collect();
         let priority = |name: &str| -> u8 {
@@ -452,16 +456,24 @@ pub(crate) fn realtime_linker(
         .iter()
         .enumerate()
         .filter(|(idx, _)| hot_flags[*idx])
-        .map(|(_, (name, _))| name.as_str())
+        .map(|(_, (name, _, _))| name.as_str())
         .collect();
     if hot.is_empty() {
         return Ok(source.to_owned());
     }
+    let hot_cold: Vec<&str> = entries
+        .iter()
+        .enumerate()
+        .filter(|(idx, (_, _, has_cold))| hot_flags[*idx] && *has_cold)
+        .map(|(_, (name, _, _))| name.as_str())
+        .collect();
     let cold: Vec<&str> = entries
         .iter()
         .enumerate()
-        .filter(|(idx, (name, _))| name.contains("_algo_") && !hot_flags[*idx])
-        .map(|(_, (name, _))| name.as_str())
+        .filter(|(idx, (name, ro, has_cold))| {
+            name.contains("_algo_") && !hot_flags[*idx] && (!on_disk || *ro > 0 || *has_cold)
+        })
+        .map(|(_, (name, _, _))| name.as_str())
         .collect();
     let mut output = source.to_owned();
     if arm {
@@ -486,12 +498,14 @@ pub(crate) fn realtime_linker(
                         .join(" "),
                 );
             }
-            let cold_algo = hot
-                .iter()
-                .map(|n| format!("{n} (.cold_algo)"))
-                .collect::<Vec<_>>()
-                .join(" ");
-            output = output.replace(".ANY (+RO)", &format!("{cold_algo}\n    .ANY (+RO)"));
+            if !hot_cold.is_empty() {
+                let cold_algo = hot_cold
+                    .iter()
+                    .map(|n| format!("{n} (.cold_algo)"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                output = output.replace(".ANY (+RO)", &format!("{cold_algo}\n    .ANY (+RO)"));
+            }
             hot.iter()
                 .map(|n| format!("{n} (+RO)"))
                 .collect::<Vec<_>>()
@@ -671,5 +685,101 @@ mod tests {
         assert!(gcc_non_lto.contains("*libc*.a:*memcpy*.o (.text .text.*)"));
         assert!(gcc_non_lto.contains("*libm*.a:*fmodf*.o (.text .text.*)"));
         assert!(gcc_non_lto.contains("AT> FLASH_ALGO"));
+    }
+
+    fn write_test_elf(path: &std::path::Path, sections: &[(&str, u32, usize)]) {
+        let mut shstrtab = vec![0u8];
+        let mut name_offsets = Vec::with_capacity(sections.len() + 1);
+        for (name, _, _) in sections {
+            let off = shstrtab.len() as u32;
+            shstrtab.extend_from_slice(name.as_bytes());
+            shstrtab.push(0);
+            name_offsets.push(off);
+        }
+        let shstr_off = shstrtab.len() as u32;
+        shstrtab.extend_from_slice(b".shstrtab\0");
+
+        let mut data = vec![0u8; 52];
+        data[0..4].copy_from_slice(b"\x7FELF");
+        data[4] = 1;
+        data[5] = 1;
+        data[6] = 1;
+        data[16..18].copy_from_slice(&1u16.to_le_bytes());
+        data[18..20].copy_from_slice(&40u16.to_le_bytes());
+        data[20..24].copy_from_slice(&1u32.to_le_bytes());
+        data[40..42].copy_from_slice(&52u16.to_le_bytes());
+        data[46..48].copy_from_slice(&40u16.to_le_bytes());
+        let shnum = (sections.len() + 2) as u16;
+        let shstrndx = (sections.len() + 1) as u16;
+        data[48..50].copy_from_slice(&shnum.to_le_bytes());
+        data[50..52].copy_from_slice(&shstrndx.to_le_bytes());
+
+        let mut sec_offsets = Vec::with_capacity(sections.len());
+        for (_, _, size) in sections {
+            let off = data.len() as u32;
+            data.resize(data.len() + *size, 0xAA);
+            sec_offsets.push((off, *size as u32));
+        }
+        let str_data_off = data.len() as u32;
+        let str_data_len = shstrtab.len() as u32;
+        data.extend_from_slice(&shstrtab);
+        while !data.len().is_multiple_of(4) {
+            data.push(0);
+        }
+        let shoff = data.len() as u32;
+        data[32..36].copy_from_slice(&shoff.to_le_bytes());
+
+        data.resize(data.len() + 40, 0);
+        for (i, (_, flags, _)) in sections.iter().enumerate() {
+            let mut sh = [0u8; 40];
+            sh[0..4].copy_from_slice(&name_offsets[i].to_le_bytes());
+            sh[4..8].copy_from_slice(&1u32.to_le_bytes());
+            sh[8..12].copy_from_slice(&flags.to_le_bytes());
+            sh[16..20].copy_from_slice(&sec_offsets[i].0.to_le_bytes());
+            sh[20..24].copy_from_slice(&sec_offsets[i].1.to_le_bytes());
+            sh[32..36].copy_from_slice(&4u32.to_le_bytes());
+            data.extend_from_slice(&sh);
+        }
+        let mut sh = [0u8; 40];
+        sh[0..4].copy_from_slice(&shstr_off.to_le_bytes());
+        sh[4..8].copy_from_slice(&3u32.to_le_bytes());
+        sh[16..20].copy_from_slice(&str_data_off.to_le_bytes());
+        sh[20..24].copy_from_slice(&str_data_len.to_le_bytes());
+        sh[32..36].copy_from_slice(&1u32.to_le_bytes());
+        data.extend_from_slice(&sh);
+
+        std::fs::write(path, data).unwrap();
+    }
+
+    #[test]
+    fn realtime_linker_omits_missing_cold_algo_and_ramfunc_only_ro_selectors() {
+        use object::elf::{SHF_ALLOC, SHF_EXECINSTR};
+        let dir = tempfile::tempdir().unwrap();
+        let with_cold = dir
+            .path()
+            .join("cm7_module_src_algo_algo_current_with_cold.o");
+        let no_cold = dir
+            .path()
+            .join("cm7_module_src_algo_algo_current_no_cold.o");
+        let ramfunc_only = dir
+            .path()
+            .join("cm7_module_src_algo_algo_modulation_ramfunc_only.o");
+        let rx = SHF_ALLOC | SHF_EXECINSTR;
+        write_test_elf(
+            &with_cold,
+            &[(".text.step", rx, 64), (".cold_algo", rx, 32)],
+        );
+        write_test_elf(&no_cold, &[(".rodata.cfg", SHF_ALLOC, 32)]);
+        write_test_elf(&ramfunc_only, &[(".text", rx, 0), (".ramfunc", rx, 128)]);
+
+        let sct = "LR_FLASH 0x08000000 0x000A0000 {\n  ER_FLASH 0x08000000 0x000A0000 {\n    .ANY (+RO)\n  }\n  RW_ITCM 0x00000100 0xFF00 { *(.ramfunc) }\n}\n";
+        let out =
+            realtime_linker(sct, true, false, false, &[with_cold, no_cold, ramfunc_only]).unwrap();
+        assert!(out.contains("cm7_module_src_algo_algo_current_with_cold.o (.cold_algo)"));
+        assert!(!out.contains("cm7_module_src_algo_algo_current_no_cold.o (.cold_algo)"));
+        assert!(!out.contains("cm7_module_src_algo_algo_modulation_ramfunc_only.o (.cold_algo)"));
+        assert!(out.contains("cm7_module_src_algo_algo_current_with_cold.o (+RO)"));
+        assert!(out.contains("cm7_module_src_algo_algo_current_no_cold.o (+RO)"));
+        assert!(!out.contains("cm7_module_src_algo_algo_modulation_ramfunc_only.o (+RO)"));
     }
 }

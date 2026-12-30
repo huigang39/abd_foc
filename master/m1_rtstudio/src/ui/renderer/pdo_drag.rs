@@ -19,11 +19,7 @@ struct Drag {
 }
 
 fn parent_scope(id: &str) -> &str {
-    id.split_once("::sub").map_or(id, |(root, _)| root)
-}
-
-fn is_sibling_pane(target: &str, candidate: &str) -> bool {
-    candidate != target && parent_scope(candidate) == parent_scope(target)
+    crate::ui::state::parent_scope_id(id)
 }
 
 fn hit(zones: &[(Site, Rect)], at: Point<Points>) -> Option<&(Site, Rect)> {
@@ -167,23 +163,7 @@ impl PdoDrag {
                     return;
                 }
                 if matches!(site, Site::Pane(_)) {
-                    let siblings: Vec<_> = c
-                        .scope_controls
-                        .borrow()
-                        .iter()
-                        .filter(|(other, _)| is_sibling_pane(id, other))
-                        .map(|(_, h)| Rc::clone(h))
-                        .collect();
-                    for sibling in siblings {
-                        let _ = sibling(&json!({"op":"remove_channel","channel":channel}));
-                    }
-                    let mut selections = c.scope_selections.borrow_mut();
-                    for (other, sel) in selections.iter_mut() {
-                        if is_sibling_pane(id, other) {
-                            sel.channels.retain(|ch| ch != &channel);
-                            sel.hidden.remove(&channel);
-                        }
-                    }
+                    c.remove_channel_from_sibling_panes(id, &channel);
                 }
             } else if let Site::Tab(_) = site {
                 let tab = c
@@ -331,10 +311,25 @@ mod tests {
             assert!(hit(&panes, point(x, y)).is_none());
         }
         assert_eq!(parent_scope("op::scope:cal::sub3"), "op::scope:cal");
-        assert!(is_sibling_pane("op::scope::sub1", "op::scope"));
-        assert!(is_sibling_pane("op::scope", "op::scope::sub1"));
-        assert!(is_sibling_pane("op::scope::sub2", "op::scope::sub1"));
-        assert!(!is_sibling_pane("op::scope::sub1", "op::scope::sub1"));
-        assert!(!is_sibling_pane("op::scope::sub1", "op::scope:cal"));
+        assert!(crate::ui::state::is_sibling_scope_pane(
+            "op::scope::sub1",
+            "op::scope"
+        ));
+        assert!(crate::ui::state::is_sibling_scope_pane(
+            "op::scope",
+            "op::scope::sub1"
+        ));
+        assert!(crate::ui::state::is_sibling_scope_pane(
+            "op::scope::sub2",
+            "op::scope::sub1"
+        ));
+        assert!(!crate::ui::state::is_sibling_scope_pane(
+            "op::scope::sub1",
+            "op::scope::sub1"
+        ));
+        assert!(!crate::ui::state::is_sibling_scope_pane(
+            "op::scope::sub1",
+            "op::scope:cal"
+        ));
     }
 }

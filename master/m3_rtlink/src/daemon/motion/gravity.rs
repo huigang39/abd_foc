@@ -100,6 +100,8 @@ impl RtlinkDaemonState {
             || self.sysid_running()
             || self.sound_injection_busy()
             || self.waveform_running
+            || self.manual_ramp.running
+            || self.trajectory.running
             || !self.pending_ctrl_pulses.is_empty()
             || !self.pending_flag_pulses.is_empty()
             || self
@@ -143,6 +145,8 @@ impl RtlinkDaemonState {
         );
         self.gravity_link.enable_wait_s = Some(0.0);
         self.waveform_running = false;
+        self.manual_ramp.stop();
+        self.trajectory.running = false;
         self.excitation_shape = "none".into();
         self.rxpdo_values.insert("mode".into(), json!(mode));
         self.rxpdo_values.insert("controlword".into(), json!(15));

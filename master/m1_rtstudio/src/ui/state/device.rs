@@ -27,6 +27,7 @@ fn rtlink_error_title(method: &str, params: &Value) -> &'static str {
     match method {
         "pdo.zero" if !params["mode"].is_null() => "切换控制模式失败",
         "pdo.zero" => "指令归零失败",
+        "pdo.set_shaft" => "切换指令参考轴失败",
         "pdo.write"
             if params["writes"]
                 .as_object()
@@ -45,6 +46,12 @@ fn rtlink_error_title(method: &str, params: &Value) -> &'static str {
         "waveform.capture_offset" => "采集波形偏置失败",
         "waveform.toggle" if params["running"] == false => "停止波形下发失败",
         "waveform.toggle" => "启动波形下发失败",
+        "trajectory.load" => "导入 CSV 轨迹失败",
+        "trajectory.clear" => "移除 CSV 轨迹失败",
+        "trajectory.set" => "更新轨迹参数失败",
+        "trajectory.capture_offset" => "采集轨迹偏置失败",
+        "trajectory.toggle" if params["running"] == false => "停止轨迹下发失败",
+        "trajectory.toggle" => "启动轨迹下发失败",
         "device.clear_fault" => "清除故障失败",
         "device.reboot" => "重启设备失败",
         "device.connect" => "连接设备失败",
@@ -86,6 +93,14 @@ fn rtlink_error_title(method: &str, params: &Value) -> &'static str {
         }
         _ if method.starts_with("scope.") => "示波器操作失败",
         "logs.clear" => "清空日志失败",
+        "remote.host_start" => "开启远程控制共享失败",
+        "remote.host_stop" | "remote.stop" => "停止远程控制失败",
+        "remote.join" => "连接远端主机失败",
+        "remote.leave" => "断开远程控制失败",
+        "remote.set_options" => "更新远程控制设置失败",
+        "remote.takeover_stop" => "收回控制权失败",
+        "remote.cloud_sessions" => "获取在线主机失败",
+        _ if method.starts_with("remote.") => "远程控制操作失败",
         _ if method.starts_with("diagnostics.") => "读取诊断信息失败",
         _ => "操作失败",
     }
@@ -140,6 +155,9 @@ impl StudioCtx {
         };
 
         if state_obj.get("revision").is_some() || state_obj.get("connected").is_some() {
+            if state_obj["connected"] == true && self.connection_prompt.get_untracked().is_some() {
+                self.connection_prompt.set(None);
+            }
             self.prepare_link_state(&mut state_obj);
             let fast_patch = super::telemetry::fast_patch(&state_obj);
             if *self.link_fast.get_untracked() != fast_patch {
@@ -167,6 +185,25 @@ impl StudioCtx {
     }
 }
 impl StudioCtx {
+    pub fn step_back_connection_records(&self) -> bool {
+        let mut stepped_back = false;
+        self.connection_prompt.update(|prompt| {
+            if let Some(p) = prompt
+                && p["recordsDb"].is_string()
+                && (p["records"].is_object() || p["reading"] == true)
+            {
+                p["records"] = Value::Null;
+                p["recordsDb"] = Value::Null;
+                p["recordsModel"] = Value::Null;
+                p["recordsSn"] = Value::Null;
+                p["recordsTitle"] = Value::Null;
+                p["reading"] = Value::Null;
+                stepped_back = true;
+            }
+        });
+        stepped_back
+    }
+
     pub fn call_rtlink(&self, method: &str, params: Value, toast_msg: Option<&str>) {
         let method = if method == "device.toggle" {
             if self.connection_pending.get_untracked() || self.is_booting() {
@@ -174,7 +211,11 @@ impl StudioCtx {
             }
             if self.link_fast.get_untracked()["connected"] == true {
                 "device.disconnect"
+            } else if self.link_fast.get_untracked()["remote"]["role"] == "guest" {
+                "device.connect"
             } else if crate::ui::extension::current().connection_prompt.is_some() {
+                self.show_connection_settings.set(false);
+                self.show_remote_collab.set(false);
                 self.connection_prompt.set(Some(json!({
                     "params": params,
                     "toast": toast_msg,
@@ -193,12 +234,18 @@ impl StudioCtx {
         let ok_msg = toast_msg.map(str::to_owned);
         if m == "update.transfer" {
             let started = Instant::now();
-            let Some(updates) = ctx.start_job("update.transfer", "job:flash", "正在烧录固件...")
-            else {
+            let is_ota = params.get("protocol").is_some()
+                || ctx.link_fast.get_untracked()["transport"] == "ethernet";
+            let job_title = if is_ota {
+                "正在执行 OTA 固件升级..."
+            } else {
+                "正在烧录固件..."
+            };
+            let Some(updates) = ctx.start_job("update.transfer", "job:flash", job_title) else {
                 return;
             };
             self.spawn_task(async move {
-                if !ctx.edits_ready(started).await {
+                if !is_ota && !ctx.edits_ready(started).await {
                     ctx.finish_job(
                         "job:flash",
                         "danger",
@@ -207,8 +254,9 @@ impl StudioCtx {
                     );
                     return;
                 }
+                let fast = ctx.link_fast.get_untracked();
                 let plan = &ctx.code_state.get_untracked()["flashPlan"];
-                if plan["layoutChanged"] == true {
+                if !is_ota && fast["transport"] == "debugger" && plan["layoutChanged"] == true {
                     ctx.finish_job(
                         "job:flash",
                         "danger",
@@ -219,7 +267,6 @@ impl StudioCtx {
                     );
                     return;
                 }
-                let fast = ctx.link_fast.get_untracked();
                 let was_connected = fast["connected"] == true;
                 let device_sn = fast["deviceSn"].clone();
                 let res = blocking(move || {
@@ -328,6 +375,17 @@ impl StudioCtx {
         let staged_key = (method == "sdo.write" && params["temporary"] != true)
             .then(|| params["key"].as_str().map(str::to_owned))
             .flatten();
+        let auto_discover_after = method == "device.configure"
+            && [
+                "transport",
+                "ethernetProtocol",
+                "canProtocol",
+                "canAdapter",
+                "canNominalBitrate",
+                "canDataBitrate",
+            ]
+            .iter()
+            .any(|k| params.get(*k).is_some());
         self.spawn_task(async move {
             let reply = blocking(move || orch.call("rtlink", &m, params)).await;
             if toggling {
@@ -394,6 +452,9 @@ impl StudioCtx {
                         }
                     });
                     ctx.apply_rtlink_payload(payload, message);
+                    if auto_discover_after {
+                        ctx.trigger_auto_discover(None);
+                    }
                 }
                 (Ok(Err(e)), _) if starting && e.starts_with(FRICTION_TEMP_REFUSAL) => {
                     let detail = e
@@ -415,6 +476,72 @@ impl StudioCtx {
                 (Err(_), _) => {
                     ctx.push_keyed_toast(&op_key, "danger", "通信任务异常退出", "");
                 }
+            }
+        });
+    }
+
+    pub fn trigger_auto_discover(&self, target: Option<&str>) {
+        if self.headless
+            || self.is_booting()
+            || self.connection_pending.get_untracked()
+            || self.link_fast.get_untracked()["connected"] == true
+        {
+            return;
+        }
+        if self.auto_discover_busy.get() {
+            if target.is_none() {
+                self.auto_discover_pending.set(true);
+            }
+            return;
+        }
+        self.auto_discover_busy.set(true);
+        let ctx = self.clone();
+        let orch = Arc::clone(&self.orch);
+        let params = match target {
+            Some(t) if !t.is_empty() => json!({"kind": "auto", "target": t}),
+            _ => json!({"kind": "auto"}),
+        };
+        self.spawn_task(async move {
+            let reply = blocking(move || orch.call("rtlink", "device.discover", params)).await;
+            if let Ok(Ok(payload)) = reply
+                && payload["changed"] == true
+                && payload["state"].is_object()
+            {
+                ctx.apply_rtlink_payload(payload, None);
+            }
+            ctx.auto_discover_busy.set(false);
+            if ctx.auto_discover_pending.replace(false) {
+                ctx.trigger_auto_discover(None);
+            }
+        });
+    }
+
+    pub fn trigger_auto_discover_poll(&self) {
+        if self.headless
+            || self.is_booting()
+            || self.auto_discover_busy.get()
+            || self.connection_pending.get_untracked()
+            || self.link_fast.get_untracked()["connected"] == true
+        {
+            return;
+        }
+        self.auto_discover_busy.set(true);
+        let ctx = self.clone();
+        let orch = Arc::clone(&self.orch);
+        self.spawn_task(async move {
+            let reply = blocking(move || {
+                orch.call("rtlink", "device.discover", json!({"kind": "auto_poll"}))
+            })
+            .await;
+            if let Ok(Ok(payload)) = reply
+                && payload["changed"] == true
+                && payload["state"].is_object()
+            {
+                ctx.apply_rtlink_payload(payload, None);
+            }
+            ctx.auto_discover_busy.set(false);
+            if ctx.auto_discover_pending.replace(false) {
+                ctx.trigger_auto_discover(None);
             }
         });
     }

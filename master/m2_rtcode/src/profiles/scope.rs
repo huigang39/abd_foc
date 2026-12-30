@@ -31,6 +31,7 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         "angle": { "title": "角度 (rad)" },
         "torque": { "title": "力矩 (N·m)" },
         "voltage": { "title": "母线电压 (V)" },
+        "power": { "title": "功率 (W)" },
         "temp": { "title": "温度 (°C)" },
         "percent": { "title": "进度 (%)" }
     });
@@ -46,16 +47,21 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "id_a", "label": "Tx d 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#6366F1", "defaultVisible": false, "dashed": false }),
         json!({ "id": "iq_a", "label": "Tx q 轴电流", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": false, "dashed": false }),
         json!({ "id": "bus_voltage_v", "label": "Tx 母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "input_power_w", "label": "Tx 输入功率", "group": "TxPDO · 功率", "unit": "W", "axisGroup": "power", "color": "#F59E0B", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "output_power_w", "label": "Tx 输出功率", "group": "TxPDO · 功率", "unit": "W", "axisGroup": "power", "color": "#22C55E", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "loss_power_w", "label": "Tx 损耗功率", "group": "TxPDO · 功率", "unit": "W", "axisGroup": "power", "color": "#EF4444", "defaultVisible": false, "dashed": false }),
         json!({ "id": "inverter_temp_c", "label": "Tx 驱动板温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#94A3B8", "defaultVisible": false, "dashed": false }),
         json!({ "id": "motor_temp_c", "label": "Tx 电机温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#FB7185", "defaultVisible": false, "dashed": false }),
         json!({ "id": "rx_output_position_rad", "label": "Rx 输出轴位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#A78BFA", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_output_velocity_rad_s", "label": "Rx 输出轴速度", "group": "RxPDO · 实际接收", "unit": "rad/s", "axisGroup": "velocity", "color": "#34D399", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_torque_nm", "label": "Rx 输出轴力矩", "group": "RxPDO · 实际接收", "unit": "N·m", "axisGroup": "torque", "color": "#F97316", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_motor_position_rad", "label": "Rx 电机轴位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#F472B6", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_motor_velocity_rpm", "label": "Rx 电机轴速度", "group": "RxPDO · 实际接收", "unit": "rpm", "axisGroup": "rpm", "color": "#2DD4BF", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_iq_a", "label": "Rx q 轴电流", "group": "RxPDO · 实际接收", "unit": "A", "axisGroup": "current", "color": "#F59E0B", "defaultVisible": false, "dashed": true }),
         json!({ "id": "rx_id_a", "label": "Rx d 轴电流", "group": "RxPDO · 实际接收", "unit": "A", "axisGroup": "current", "color": "#818CF8", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_output_position_rad", "label": "下发 输出轴位置", "group": "工作台 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#C084FC", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_output_velocity_rad_s", "label": "下发 输出轴速度", "group": "工作台 · 下发指令", "unit": "rad/s", "axisGroup": "velocity", "color": "#6EE7B7", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_torque_nm", "label": "下发 输出轴力矩", "group": "工作台 · 下发指令", "unit": "N·m", "axisGroup": "torque", "color": "#FB923C", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_motor_position_rad", "label": "下发 电机轴位置", "group": "工作台 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#F9A8D4", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_motor_velocity_rpm", "label": "下发 电机轴速度", "group": "工作台 · 下发指令", "unit": "rpm", "axisGroup": "rpm", "color": "#5EEAD4", "defaultVisible": false, "dashed": true }),
         json!({ "id": "cmd_iq_a", "label": "下发 q 轴电流", "group": "工作台 · 下发指令", "unit": "A", "axisGroup": "current", "color": "#38BDF8", "defaultVisible": false, "dashed": true }),
@@ -74,7 +80,6 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "completed_calibrations", "label": "已校准掩码", "unit": "", "hidden": true }),
         json!({ "id": "rx_mode", "label": "Rx 控制模式", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "rx_controlword", "label": "Rx 控制字", "unit": "", "hidden": true, "dashed": true }),
-        json!({ "id": "rx_torque_nm", "label": "Rx 输出轴力矩", "unit": "N·m", "axisGroup": "torque", "hidden": true, "dashed": true }),
         json!({ "id": "rx_torque_kt", "label": "Rx 力矩环 Kt", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "rx_torque_ks", "label": "Rx 力矩环 Ks", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "rx_torque_kv", "label": "Rx 力矩环 Kv", "unit": "", "hidden": true, "dashed": true }),
@@ -86,7 +91,6 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "rx_position_kp", "label": "Rx 位置环 Kp", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "cmd_mode", "label": "下发控制模式", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "cmd_controlword", "label": "下发控制字", "unit": "", "hidden": true, "dashed": true }),
-        json!({ "id": "cmd_torque_nm", "label": "下发 输出轴力矩", "unit": "N·m", "axisGroup": "torque", "hidden": true, "dashed": true }),
         json!({ "id": "torque_kt", "label": "下发 力矩环 Kt", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "torque_ks", "label": "下发 力矩环 Ks", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "torque_kv", "label": "下发 力矩环 Kv", "unit": "", "hidden": true, "dashed": true }),
@@ -99,8 +103,8 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
         json!({ "id": "controlword", "label": "控制字", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "mode", "label": "控制模式", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "target", "label": "目标给定", "unit": "", "hidden": true, "dashed": true }),
-        json!({ "id": "velocity_ff", "label": "速度前馈", "unit": "rad/s", "hidden": true, "dashed": true }),
-        json!({ "id": "torque_ff", "label": "电流前馈", "unit": "A", "hidden": true, "dashed": true }),
+        json!({ "id": "velocity_ff", "label": "前馈速度", "unit": "rad/s", "hidden": true, "dashed": true }),
+        json!({ "id": "torque_ff", "label": "前馈电流", "unit": "A", "hidden": true, "dashed": true }),
         json!({ "id": "cal_command", "label": "校准指令", "unit": "", "hidden": true, "dashed": true }),
         json!({ "id": "cal_confirm", "label": "校准确认字", "unit": "", "hidden": true, "dashed": true }),
     ];
@@ -158,8 +162,8 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             5.0,
         ),
         live(
-            "torque_ripple",
-            "负载力矩倍频辨识",
+            "harmonic_reducer_torque_ripple",
+            "谐波减速机力矩倍频辨识",
             &[
                 "motor_position_rad",
                 "output_position_rad",
@@ -235,8 +239,8 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             ]
         }),
         json!({
-            "id": "model-torque_ripple",
-            "tabTitle": "负载力矩倍频辨识",
+            "id": "model-harmonic_reducer_torque_ripple",
+            "tabTitle": "谐波减速机力矩倍频辨识",
             "xLabel": "各轴角度 (rad)",
             "yLabel": "力矩 (N·m)",
             "xDomain": [0.0, std::f64::consts::TAU, 721],
@@ -256,14 +260,14 @@ pub fn build_rtscope_profile(project: &Value) -> Value {
             },
             "series": [
                 {
-                    "id": "ripple.fitted",
+                    "id": "harmonic_reducer_torque_ripple.fitted",
                     "label": "电机轴 1, 2, 4, 8, 20 阶",
                     "color": "#2D8AF5",
                     "style": "line",
                     "expr": "c1*cos(x)+s1*sin(x)+c2*cos(2*x)+s2*sin(2*x)+c4*cos(4*x)+s4*sin(4*x)+c8*cos(8*x)+s8*sin(8*x)+c20*cos(20*x)+s20*sin(20*x)"
                 },
                 {
-                    "id": "ripple.output",
+                    "id": "harmonic_reducer_torque_ripple.output",
                     "label": "输出轴 2 阶",
                     "color": "#F47D30",
                     "style": "line",

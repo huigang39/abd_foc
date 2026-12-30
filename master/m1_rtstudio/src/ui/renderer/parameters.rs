@@ -1,4 +1,5 @@
 use super::*;
+use std::{cell::Cell, collections::BTreeMap};
 
 pub(super) struct ParameterRow {
     pub(super) index: Option<String>,
@@ -14,6 +15,101 @@ pub(super) enum ParameterColumns {
     Indexed { compact: bool },
     Stored { compact: bool },
     Plain,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct ParamTableMetrics {
+    is_stored: bool,
+    is_compact: bool,
+    index_width: f32,
+    label_width: f32,
+    value_col_width: f32,
+    range_width: f32,
+}
+
+#[derive(Clone)]
+pub(crate) struct PageParamColumns {
+    isolated: bool,
+    next_id: Rc<Cell<u64>>,
+    version_counter: Rc<Cell<u64>>,
+    entries: Rc<RefCell<BTreeMap<u64, ParamTableMetrics>>>,
+    version: Signal<u64>,
+}
+
+impl PageParamColumns {
+    pub(crate) fn new() -> Self {
+        Self {
+            isolated: false,
+            next_id: Rc::new(Cell::new(1)),
+            version_counter: Rc::new(Cell::new(0)),
+            entries: Rc::new(RefCell::new(BTreeMap::new())),
+            version: signal(0u64),
+        }
+    }
+
+    pub(crate) fn isolated() -> Self {
+        Self {
+            isolated: true,
+            ..Self::new()
+        }
+    }
+
+    fn alloc_id(&self) -> u64 {
+        let id = self.next_id.get();
+        self.next_id.set(id + 1);
+        id
+    }
+
+    fn bump(&self) {
+        let next = self.version_counter.get().wrapping_add(1);
+        self.version_counter.set(next);
+        let _ = self.version.try_set(next);
+    }
+
+    fn register(&self, id: u64, metrics: ParamTableMetrics) {
+        let changed = self.entries.borrow_mut().insert(id, metrics) != Some(metrics);
+        if changed {
+            self.bump();
+        }
+    }
+
+    fn unregister(&self, id: u64) {
+        let removed = self.entries.borrow_mut().remove(&id).is_some();
+        if removed {
+            self.bump();
+        }
+    }
+
+    fn resolve(
+        &self,
+        own: ParamTableMetrics,
+        has_index: bool,
+        max_label_width: f32,
+        max_range_width: f32,
+    ) -> (f32, f32, f32, f32) {
+        let _ = self.version.get();
+        let map = self.entries.borrow();
+        let mut index_w = own.index_width;
+        let mut label_w = own.label_width;
+        let mut value_w = own.value_col_width;
+        let mut range_w = own.range_width;
+        for m in map.values() {
+            if m.is_stored == own.is_stored && m.is_compact == own.is_compact {
+                if has_index && m.index_width > 0.0 {
+                    index_w = index_w.max(m.index_width);
+                }
+                label_w = label_w.max(m.label_width);
+                value_w = value_w.max(m.value_col_width);
+                range_w = range_w.max(m.range_width);
+            }
+        }
+        (
+            if has_index { index_w.min(120.0) } else { 0.0 },
+            label_w.min(max_label_width),
+            value_w,
+            range_w.min(max_range_width),
+        )
+    }
 }
 
 pub(super) fn label_text_width(label: &str) -> f32 {
@@ -113,10 +209,28 @@ pub(super) fn parameter_table(
 }
 
 pub(super) fn parameter_table_sized(
+    rows: Vec<ParameterRow>,
+    columns: ParameterColumns,
+    value_heading: &'static str,
+    min_label_width: Option<f32>,
+    min_range_width: Option<f32>,
+) -> AnyElement {
+    parameter_table_sized_with_value(
+        rows,
+        columns,
+        value_heading,
+        min_label_width,
+        None,
+        min_range_width,
+    )
+}
+
+fn parameter_table_sized_with_value(
     mut rows: Vec<ParameterRow>,
     columns: ParameterColumns,
     value_heading: &'static str,
     min_label_width: Option<f32>,
+    min_value_col_width: Option<f32>,
     min_range_width: Option<f32>,
 ) -> AnyElement {
     if rows.is_empty() {
@@ -132,7 +246,8 @@ pub(super) fn parameter_table_sized(
         ParameterColumns::Stored { compact: false } => (80., 156., 260., 136.),
         ParameterColumns::Plain => (0., 156., 240., 136.),
     };
-    let index_width = if base_index_width > 0. {
+    let has_index = base_index_width > 0.;
+    let own_index_width = if has_index {
         rows.iter()
             .filter_map(|row| row.index.as_deref())
             .flat_map(str::lines)
@@ -142,13 +257,44 @@ pub(super) fn parameter_table_sized(
     } else {
         0.
     };
-    let label_width = estimate_label_width(&rows, base_label_width, max_label_width)
+    let own_label_width = estimate_label_width(&rows, base_label_width, max_label_width)
         .max(min_label_width.unwrap_or(0.0))
         .min(max_label_width);
-    let range_width = estimate_range_width(&rows, max_range_width)
+    let own_range_width = estimate_range_width(&rows, max_range_width)
         .max(min_range_width.unwrap_or(0.0))
         .min(max_range_width);
-    let value_width = 144.;
+    let is_stored = matches!(columns, ParameterColumns::Stored { .. });
+    let is_compact = matches!(
+        columns,
+        ParameterColumns::Indexed { compact: true } | ParameterColumns::Stored { compact: true }
+    );
+    let value_width = 144.0_f32;
+    let base_value_col_width = if is_compact { 224.0_f32 } else { 252.0_f32 };
+    let own_value_col_width = base_value_col_width.max(min_value_col_width.unwrap_or(0.0));
+    let own_metrics = ParamTableMetrics {
+        is_stored,
+        is_compact,
+        index_width: own_index_width,
+        label_width: own_label_width,
+        value_col_width: own_value_col_width,
+        range_width: own_range_width,
+    };
+    let shared_cols = use_context::<PageParamColumns>().filter(|c| !c.isolated);
+    if let Some(ref reg) = shared_cols {
+        let slot_id = reg.alloc_id();
+        reg.register(slot_id, own_metrics);
+        let reg_clean = reg.clone();
+        cleanup(move || reg_clean.unregister(slot_id));
+    }
+    let resolved = computed(move || match shared_cols {
+        Some(ref reg) => reg.resolve(own_metrics, has_index, max_label_width, max_range_width),
+        None => (
+            own_index_width,
+            own_label_width,
+            own_value_col_width,
+            own_range_width,
+        ),
+    });
     let hdr = view()
         .flex()
         .flex_row()
@@ -158,10 +304,10 @@ pub(super) fn parameter_table_sized(
         .bg(pal::card_subtle())
         .border_b_1()
         .border_color(pal::BORDER)
-        .when(index_width > 0., |header| {
+        .when(has_index, |header| {
             header.child(
                 text("索引")
-                    .w(px(index_width))
+                    .w(move || px(resolved.get().0))
                     .flex_shrink_0()
                     .pr_2()
                     .whitespace_nowrap()
@@ -172,7 +318,9 @@ pub(super) fn parameter_table_sized(
         })
         .child(
             text("名称")
-                .w(px(label_width))
+                .w(move || px(resolved.get().1))
+                .min_w(move || px(resolved.get().1))
+                .when(!is_stored, |t| t.flex_grow(1.0))
                 .flex_shrink_0()
                 .pr_3()
                 .whitespace_nowrap()
@@ -180,7 +328,7 @@ pub(super) fn parameter_table_sized(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal::TEXT_MUTED),
         )
-        .child(
+        .child(if is_stored {
             text(value_heading)
                 .flex_1()
                 .min_w(px(value_width))
@@ -188,25 +336,31 @@ pub(super) fn parameter_table_sized(
                 .whitespace_nowrap()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(pal::TEXT_MUTED),
-        )
+                .text_color(pal::TEXT_MUTED)
+        } else {
+            text(value_heading)
+                .w(move || px(resolved.get().2))
+                .min_w(px(value_width))
+                .flex_grow(0.0)
+                .flex_shrink(1.0)
+                .pr_3()
+                .whitespace_nowrap()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED)
+        })
         .child(
-            text(if matches!(columns, ParameterColumns::Stored { .. }) {
-                "单位"
-            } else {
-                "范围"
-            })
-            .w(px(range_width))
-            .flex_shrink_0()
-            .text_right()
-            .whitespace_nowrap()
-            .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(pal::TEXT_MUTED),
+            text(if is_stored { "单位" } else { "范围" })
+                .w(move || px(resolved.get().3))
+                .flex_shrink_0()
+                .text_right()
+                .whitespace_nowrap()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_MUTED),
         );
 
     let has_span = rows.iter().any(|row| row.span_range);
-    let span_width = (value_width + range_width).max(256.);
     let total = rows.len();
     let row_padding = f32::from(crate::ui::theme::live::current().layout.row_padding);
     let mut body = view().flex().flex_col().w_full();
@@ -233,11 +387,11 @@ pub(super) fn parameter_table_sized(
                 v.border_b_1().border_color(pal::BORDER)
             })
             .when(is_disabled, |v| v.opacity(0.48))
-            .when(index_width > 0., |row| {
+            .when(has_index, |row| {
                 let mut cell = view()
                     .flex()
                     .flex_col()
-                    .w(px(index_width))
+                    .w(move || px(resolved.get().0))
                     .flex_shrink_0()
                     .pr_2();
                 if let Some(index) = index {
@@ -257,7 +411,9 @@ pub(super) fn parameter_table_sized(
                 view()
                     .flex()
                     .flex_col()
-                    .w(px(label_width))
+                    .w(move || px(resolved.get().1))
+                    .min_w(move || px(resolved.get().1))
+                    .when(!is_stored, |v| v.flex_grow(1.0))
                     .flex_shrink_0()
                     .pr_3()
                     .child(
@@ -272,18 +428,46 @@ pub(super) fn parameter_table_sized(
                     ),
             );
         let row = if span_range {
-            row.child(view().flex_1().min_w(px(span_width)).child(ctrl))
+            if is_stored {
+                row.child(
+                    view()
+                        .flex_1()
+                        .min_w(move || px((value_width + resolved.get().3).max(256.)))
+                        .child(ctrl),
+                )
+            } else {
+                row.child(
+                    view()
+                        .w(move || {
+                            let (_, _, vw, rw) = resolved.get();
+                            let sw = (value_width + rw).max(256.);
+                            px((vw + rw).max(sw))
+                        })
+                        .min_w(move || px((value_width + resolved.get().3).max(256.)))
+                        .flex_grow(0.0)
+                        .flex_shrink(1.0)
+                        .child(ctrl),
+                )
+            }
         } else {
-            row.child(
+            let val_cell = if is_stored {
                 view()
                     .flex_1()
                     .min_w(px(value_width))
                     .pr_3()
-                    .child(view().w_full().min_w(px(0.0)).child(ctrl)),
-            )
-            .child(
+                    .child(view().w_full().min_w(px(0.0)).child(ctrl))
+            } else {
+                view()
+                    .w(move || px(resolved.get().2))
+                    .min_w(px(value_width))
+                    .flex_grow(0.0)
+                    .flex_shrink(1.0)
+                    .pr_3()
+                    .child(view().w_full().min_w(px(0.0)).child(ctrl))
+            };
+            row.child(val_cell).child(
                 text(range_txt)
-                    .w(px(range_width))
+                    .w(move || px(resolved.get().3))
                     .flex_shrink_0()
                     .text_right()
                     .app_class("tabular-nums")
@@ -298,14 +482,17 @@ pub(super) fn parameter_table_sized(
         .flex()
         .flex_col()
         .w_full()
-        .min_w(px(index_width
-            + label_width
-            + if has_span {
-                span_width
-            } else {
-                value_width + range_width
-            }
-            + 28.))
+        .min_w(move || {
+            let (iw, lw, _, rw) = resolved.get();
+            px(iw
+                + lw
+                + if has_span {
+                    (value_width + rw).max(256.)
+                } else {
+                    value_width + rw
+                }
+                + 28.)
+        })
         .rounded_md()
         .border_1()
         .border_color(pal::BORDER)
@@ -371,9 +558,17 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
         _ => 260.,
     };
     let declared_label_width = estimate_declared_label_width(&items, 156., 240.);
+    let declared_value_width = items
+        .iter()
+        .any(|item| item.get("trailingAction").is_some_and(Value::is_object))
+        .then_some(356.);
     let declared_range_width = estimate_declared_range_width(&items, max_range_width);
     let c = ctx.clone();
+    let saved_cols = use_context::<PageParamColumns>();
     dynamic(move || {
+        if let Some(ref cols) = saved_cols {
+            provide_context(cols.clone());
+        }
         let active_rows = rows_meta.get();
         let mut rows = Vec::with_capacity(active_rows.len());
         for (idx, lbl, is_disabled, index) in active_rows {
@@ -393,11 +588,12 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
         if matches!(columns, ParameterColumns::Indexed { .. }) {
             sort_rows_by_sdo_index(&mut rows);
         }
-        parameter_table_sized(
+        parameter_table_sized_with_value(
             rows,
             columns,
             "数值",
             declared_label_width,
+            declared_value_width,
             declared_range_width,
         )
     })
@@ -542,7 +738,11 @@ pub(super) fn render_dynamic_fields_block(ctx: &StudioCtx, block: &Value) -> Any
         })
     });
     let c = ctx.clone();
+    let saved_cols = use_context::<PageParamColumns>();
     dynamic(move || {
+        if let Some(ref cols) = saved_cols {
+            provide_context(cols.clone());
+        }
         let fields = skeleton.get();
         build_reactive_schema_param_table(&c, &fields, &fields_path, None, false)
     })
@@ -570,11 +770,13 @@ pub(super) fn render_dynamic_cards_block(ctx: &StudioCtx, block: &Value) -> AnyE
     });
     let c = ctx.clone();
     let saved_toc = use_context::<PageTocRegistry>();
+    let saved_cols = use_context::<PageParamColumns>().unwrap_or_else(PageParamColumns::new);
 
     dynamic(move || {
         if let Some(ref t) = saved_toc {
             provide_context(t.clone());
         }
+        provide_context(saved_cols.clone());
         let cards = skeleton.get();
         if cards.is_empty() {
             return view().into_element();
@@ -1320,6 +1522,17 @@ mod tests {
                     "width={width}: segmented rows should fit without falling back to dropdown"
                 );
             }
+            if width >= 900.0 {
+                let ctrl_w = first_right - first_left;
+                assert!(
+                    (ctrl_w - 240.0).abs() <= 2.0,
+                    "width={width}: value controls should cap around ~240px instead of stretching, got {ctrl_w}"
+                );
+                assert!(
+                    first_left > 420.0,
+                    "width={width}: label column should expand to absorb extra space, got first_left={first_left}"
+                );
+            }
         }
     }
 
@@ -1409,5 +1622,214 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct MultiCardAlignProps {}
+
+    #[component]
+    fn MultiCardAlignView(_props: MultiCardAlignProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        provide_context(PageParamColumns::new());
+        let board_card = section_card(
+            "驱动板选型",
+            "",
+            None,
+            parameter_table(
+                vec![ParameterRow {
+                    index: None,
+                    name: "名称".into(),
+                    field: text_input_box("NEO_80E_GaN", "", false, |_| {}).into_element(),
+                    range: "-".into(),
+                    disabled: false,
+                    span_range: false,
+                }],
+                ParameterColumns::Indexed { compact: false },
+                "数值",
+            ),
+        );
+        let clock_card = section_card(
+            "时钟",
+            "",
+            None,
+            parameter_table(
+                vec![ParameterRow {
+                    index: None,
+                    name: "Cortex-M7 主频".into(),
+                    field: num_input_box(
+                        Some(400.0),
+                        "MHz",
+                        Some(1.0),
+                        false,
+                        Some(480.0),
+                        false,
+                        |_| {},
+                    ),
+                    range: "[1, 480M]".into(),
+                    disabled: false,
+                    span_range: false,
+                }],
+                ParameterColumns::Indexed { compact: false },
+                "数值",
+            ),
+        );
+        let current_card = section_card(
+            "电流采样",
+            "",
+            None,
+            parameter_table(
+                vec![ParameterRow {
+                    index: Some("0x2101".into()),
+                    name: "超高精度零偏自动采集补偿校准使能".into(),
+                    field: num_input_box(Some(20.0), "A", Some(0.0), true, None, false, |_| {}),
+                    range: "> 0".into(),
+                    disabled: false,
+                    span_range: false,
+                }],
+                ParameterColumns::Indexed { compact: false },
+                "数值",
+            ),
+        );
+        view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_3()
+            .child(board_card)
+            .child(clock_card)
+            .child(current_card)
+    }
+
+    #[test]
+    fn multiple_cards_on_same_page_align_value_controls_left_and_right() {
+        use nsh_core::ViewKind;
+
+        for width in [820.0_f32, 560.0] {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(width), px(640.0)));
+            core.mount_root(&Root::new::<MultiCardAlignView>(
+                MultiCardAlignProps::default,
+            ));
+            let mount = core.commit().expect("mount multi card alignment view");
+
+            let mut value_headers = Vec::new();
+            let mut created_views = Vec::new();
+            for item in &mount.items {
+                match item {
+                    MountItem::Text { id, text, .. } if text.text.as_str() == "数值" => {
+                        if let Some(b) = core.measure(*id) {
+                            value_headers.push(b.page.x.0);
+                        }
+                    }
+                    MountItem::Create {
+                        id,
+                        kind: ViewKind::View,
+                    } => {
+                        created_views.push(*id);
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(value_headers.len(), 3, "width={width}: expected 3 headers");
+            let first_hdr_x = value_headers[0];
+            for hx in &value_headers {
+                assert!(
+                    (hx - first_hdr_x).abs() <= 1.0,
+                    "width={width}: value header x {hx} != {first_hdr_x} ({value_headers:?})"
+                );
+            }
+
+            let mut boxes: Vec<(f32, f32, f32)> = Vec::new();
+            for id in created_views {
+                if let Some(b) = core.measure(id)
+                    && (b.frame.size.height.0 - 30.0).abs() <= 0.5
+                    && (b.page.x.0 - first_hdr_x).abs() <= 1.5
+                    && b.frame.size.width.0 > 80.0
+                {
+                    let right = b.page.x.0 + b.frame.size.width.0;
+                    if let Some(slot) = boxes
+                        .iter_mut()
+                        .find(|(y, _, _)| (*y - b.page.y.0).abs() < 4.0)
+                    {
+                        *slot = (b.page.y.0, b.page.x.0, right);
+                    } else {
+                        boxes.push((b.page.y.0, b.page.x.0, right));
+                    }
+                }
+            }
+            boxes.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(
+                boxes.len(),
+                3,
+                "width={width}: expected 3 controls, got {boxes:?}"
+            );
+            let (left0, right0) = (boxes[0].1, boxes[0].2);
+            for (y, left, right) in &boxes {
+                assert!(
+                    (left - left0).abs() <= 1.0,
+                    "width={width} y={y}: left {left} != {left0} ({boxes:?})"
+                );
+                assert!(
+                    (right - right0).abs() <= 1.0,
+                    "width={width} y={y}: right {right} != {right0} ({boxes:?})"
+                );
+            }
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct ProbeSerialTableProps {}
+
+    #[component]
+    fn ProbeSerialTableView(
+        _props: ProbeSerialTableProps,
+        _cx: Scope<NoEvent>,
+    ) -> impl IntoElement {
+        let doc = crate::ui::workbench::load_repo_workbench();
+        let ctx = StudioCtx::new_headless(json!({}), true);
+        ctx.link_full.set(Rc::new(json!({
+            "connection": {
+                "debuggerProbe": "175070328",
+                "probes": [
+                    {"value": "609021416", "label": "J-Link PLUS · 609021416", "note": "USB"},
+                    {"value": "175070328", "label": "J-Link Pro · 175070328", "note": "USB"}
+                ]
+            }
+        })));
+        let flash_table = doc["workspaces"][0]["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "build")
+            .unwrap()["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["title"] == "烧录固件")
+            .unwrap()["children"][0]
+            .clone();
+        render_param_table_block(&ctx, &flash_table)
+    }
+
+    #[test]
+    fn trailing_action_table_widens_value_column_so_jlink_serial_fits_in_trigger() {
+        crate::install();
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(820.0), px(340.0)));
+        core.mount_root(&Root::new::<ProbeSerialTableView>(
+            ProbeSerialTableProps::default,
+        ));
+        let mount = core.commit().expect("mount flash firmware table");
+        let mut probe_combo_w = None;
+        for item in &mount.items {
+            if let MountItem::ViewProps { id, props } = item
+                && props.accessibility.role == AccessibilityRole::Combobox
+                && let Some(b) = core.measure(*id)
+            {
+                probe_combo_w = Some(b.frame.size.width.0);
+            }
+        }
+        let combo_w = probe_combo_w.expect("debugger probe combobox");
+        assert!(
+            combo_w >= 250.0,
+            "expected debugger probe dropdown width >= 250px so full SN fits, got {combo_w}"
+        );
     }
 }

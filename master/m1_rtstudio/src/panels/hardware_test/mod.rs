@@ -2,6 +2,7 @@ mod characteristic_view;
 mod runner;
 mod spec;
 mod view;
+mod zhifang_view;
 
 use super::*;
 use crate::ui::{shell::capture, state::collect_layout_panels};
@@ -17,8 +18,9 @@ use runner::{
     PowerCycleStage,
 };
 use spec::{
-    BenchRigConfig, CharacteristicDefaults, CompanionDriveTransport, LoadRigMode, PowerSourceKind,
-    SuiteDefaults, TestCaseSpec, TestMode, TestSuiteKind, TestSuiteSpec, TorqueSourceKind,
+    BenchInterfaceKind, BenchPreset, BenchRigConfig, CharacteristicDefaults,
+    CompanionDriveTransport, LoadRigMode, PowerSourceKind, SuiteDefaults, TestCaseSpec, TestMode,
+    TestSuiteKind, TestSuiteSpec, TorqueSourceKind,
 };
 use std::{
     cell::RefCell,
@@ -33,6 +35,7 @@ use std::{
 
 pub(super) const TEST_WORKSPACE_ID: &str = "test";
 pub(super) const TEST_DETAIL_PANEL: &str = "test::detail";
+pub(super) const ZHIFANG_BENCH_DOCK_ID: &str = "op::bench";
 pub(super) const ENCODER_VARIANTS: &[(&str, &str)] = &[
     ("all", "全部校准"),
     ("motor", "电机轴校准"),
@@ -40,14 +43,23 @@ pub(super) const ENCODER_VARIANTS: &[(&str, &str)] = &[
 ];
 pub(super) const FRICTION_VARIANTS: &[(&str, &str)] = &[
     ("all", "全部辨识"),
-    ("20", "20 °C"),
-    ("40", "40 °C"),
-    ("60", "60 °C"),
-    ("80", "80 °C"),
+    ("30", "30 °C"),
+    ("50", "50 °C"),
+    ("70", "70 °C"),
 ];
 
 pub(super) fn default_test_dock_layout() -> DockAreaLayout {
     DockAreaLayout::default()
+}
+
+pub(super) fn normalize_char_case_id(id: &str) -> &str {
+    match id {
+        "char_no_load" => "char_peak_speed",
+        "char_kt_linearity" => "char_kt",
+        "char_tn_efficiency" => "char_tn",
+        "char_peak_overload" => "char_overload",
+        other => other,
+    }
 }
 
 pub(super) fn is_comm_case(id: &str) -> bool {
@@ -60,7 +72,7 @@ pub(super) fn is_calibration_case(id: &str) -> bool {
         "cal_encoder"
             | "cal_electrical_zero"
             | "cal_friction_id"
-            | "cal_torque_ripple"
+            | "cal_harmonic_reducer_torque_ripple"
             | "cal_torque_zero"
     )
 }
@@ -138,6 +150,7 @@ pub(crate) struct HardwareTestState {
     pub friction_variant: Signal<String>,
     pub batch_running: Signal<bool>,
     pub power_cycle: Signal<Option<Rc<PowerCycleStage>>>,
+    pub zhifang_bench: zhifang_view::ZhifangBenchState,
     cancel: Signal<Rc<RefCell<Option<Arc<AtomicBool>>>>>,
 }
 
@@ -175,6 +188,7 @@ impl HardwareTestState {
         if self.suite_kind.get_untracked() != kind {
             self.suite_kind.set(kind);
             self.active_group.set("all".into());
+            self.filter.set("all".into());
             self.expanded_id.set(None);
         }
     }
@@ -257,6 +271,23 @@ impl HardwareTestState {
         }
         if let Some(api) = ctx.dock_ref.api::<DockAreaApi>() {
             api.remove_panel(PanelId::new(panel_id.to_owned()));
+        }
+    }
+
+    pub fn toggle_dock(&self, ctx: &StudioCtx, panel_id: &str) {
+        if ctx.is_panel_floating(panel_id) {
+            ctx.focus_or_open_dock_panel(Some(TEST_WORKSPACE_ID), panel_id);
+            return;
+        }
+        let is_open = ctx
+            .dock_layouts
+            .get_untracked()
+            .get(TEST_WORKSPACE_ID)
+            .is_some_and(|l| crate::ui::state::layout_has_panel(l, panel_id));
+        if is_open {
+            self.close_dock(ctx, panel_id);
+        } else {
+            self.open_dock(ctx, panel_id);
         }
     }
 
@@ -382,8 +413,8 @@ impl HardwareTestState {
                 self.update_char_record(&id, |r| {
                     if r.status == CaseStatus::Running {
                         r.status = CaseStatus::Pending;
-                        r.detail = "已停止特性扫点".into();
-                        r.push_log(CaseStatus::WaitingJudge, 0.0, "已停止特性扫点");
+                        r.detail = "已停止测试".into();
+                        r.push_log(CaseStatus::WaitingJudge, 0.0, "已停止测试");
                     }
                 });
             } else {
@@ -403,11 +434,22 @@ impl HardwareTestState {
         let fast = ctx.link_fast.get_untracked();
         if fast["connected"] == true {
             ctx.call_rtlink("waveform.toggle", json!({"running": false}), None);
+            ctx.call_rtlink("trajectory.toggle", json!({"running": false}), None);
             ctx.call_rtlink("device.disable", json!({}), None);
             ctx.call_rtlink("bench.release", json!({}), None);
             if fast["sound"]["playing"] == true {
                 ctx.call_rtlink("sound.stop", json!({}), None);
             }
+        }
+        let zf = self.zhifang_bench.status.get_untracked();
+        if zf.connected && zf.feedback.as_ref().is_some_and(|f| f.load_running) {
+            self.zhifang_bench.invoke_async(
+                ctx,
+                "bench.zhifang_stop_load",
+                json!({}),
+                "停止台架负载",
+                true,
+            );
         }
     }
 
@@ -947,8 +989,8 @@ impl HardwareTestState {
                 let variant = self.friction_variant.get_untracked();
                 self.start_calibration_workflow(ctx, "cal_friction_id", Some(&variant));
             }
-            "cal_torque_ripple" => {
-                self.start_calibration_workflow(ctx, "cal_torque_ripple", None);
+            "cal_harmonic_reducer_torque_ripple" => {
+                self.start_calibration_workflow(ctx, "cal_harmonic_reducer_torque_ripple", None);
             }
             "cal_torque_zero" => {
                 self.start_calibration_workflow(ctx, "cal_torque_zero", None);
@@ -1212,14 +1254,15 @@ impl HardwareTestState {
             return;
         }
         if ctx.link_fast.get_untracked()["connected"] != true {
-            ctx.push_toast("warning", "请先连接被测设备后再开始特性扫点", "");
+            ctx.push_toast("warning", "请先连接被测设备后再开始测试", "");
             return;
         }
+        let target_id = normalize_char_case_id(id);
         let suite = self.suite.get_untracked();
         let Some(case) = suite
             .characteristic_cases
             .iter()
-            .find(|c| c.id == id)
+            .find(|c| c.id == target_id)
             .cloned()
         else {
             return;
@@ -1238,7 +1281,7 @@ impl HardwareTestState {
 
         self.update_char_record(&cid, |r| {
             r.status = CaseStatus::Running;
-            r.detail = "正在准备测功台架与扫点序列...".into();
+            r.detail = "正在准备测试...".into();
             r.points.clear();
             r.curves.clear();
             r.kpis.clear();
@@ -1317,14 +1360,34 @@ impl HardwareTestState {
     }
 
     pub fn run_all_characteristics(&self, ctx: &StudioCtx) {
+        self.run_characteristics_stage(ctx, None);
+    }
+
+    pub fn run_characteristics_stage(&self, ctx: &StudioCtx, stage: Option<&str>) {
         if self.running_id.get_untracked().is_some() || self.batch_running.get_untracked() {
             return;
         }
+        let stage_label = match stage {
+            Some("no_load") => "空载测试",
+            Some("bench") => "台架测试",
+            Some("pendulum") => "单摆测试",
+            _ => "特性测试",
+        };
         if ctx.link_fast.get_untracked()["connected"] != true {
-            ctx.push_toast("warning", "请先连接被测设备后再启动全项特性扫点", "");
+            ctx.push_toast("warning", format!("请先连接设备后再启动{stage_label}"), "");
             return;
         }
-        let cases = self.suite.get_untracked().characteristic_cases.clone();
+        let cases: Vec<_> = self
+            .suite
+            .get_untracked()
+            .characteristic_cases
+            .iter()
+            .filter(|c| match stage {
+                Some(s) if !s.is_empty() => c.stage == s,
+                _ => true,
+            })
+            .cloned()
+            .collect();
         if cases.is_empty() {
             return;
         }
@@ -1336,6 +1399,7 @@ impl HardwareTestState {
         let orch = Arc::clone(&ctx.orch);
         let state = *self;
         let c = ctx.clone();
+        let done_title = stage_label.to_owned();
 
         ctx.spawn_task(async move {
             let mut pass_n = 0usize;
@@ -1349,7 +1413,7 @@ impl HardwareTestState {
                 state.running_id.set(Some(cid.clone()));
                 state.update_char_record(&cid, |r| {
                     r.status = CaseStatus::Running;
-                    r.detail = "正在自动执行特性扫点...".into();
+                    r.detail = "正在执行测试...".into();
                     r.points.clear();
                     r.curves.clear();
                 });
@@ -1393,15 +1457,16 @@ impl HardwareTestState {
             if !cancel.load(Ordering::Relaxed) {
                 c.push_toast(
                     if fail_n == 0 { "success" } else { "warning" },
-                    format!("全项特性扫点完成: {pass_n} 完成 / {fail_n} 失败"),
-                    "可在各子项查看特性曲线并一键回填工程或归档数据库",
+                    format!("{done_title}完成: {pass_n} 完成 / {fail_n} 失败"),
+                    "可在各子项查看测试曲线并回填工程或归档数据库",
                 );
             }
         });
     }
 
     pub fn apply_characteristic_writeback(&self, ctx: &StudioCtx, case_id: &str) {
-        let Some(rec) = self.char_records.get_untracked().get(case_id).cloned() else {
+        let norm_id = normalize_char_case_id(case_id);
+        let Some(rec) = self.char_records.get_untracked().get(norm_id).cloned() else {
             return;
         };
         let wb = &rec.writeback;
@@ -1420,6 +1485,21 @@ impl HardwareTestState {
                     }),
                     Some("已将实测电流-力矩曲线回填至工程标定表"),
                 );
+            }
+            Some("peak_torque") => {
+                if let Some(ptr) = wb["maxTorquePointer"].as_str()
+                    && let Some(peak_t) = wb["peakTorqueNm"].as_f64().filter(|v| *v > 0.1)
+                {
+                    ctx.call_rtcode(
+                        "project.mutate",
+                        json!({
+                            "op": "set_pointer",
+                            "pointer": ptr,
+                            "value": peak_t,
+                        }),
+                        Some("已回填实测峰值转矩"),
+                    );
+                }
             }
             Some("stall_and_peak") => {
                 if let Some(ptr) = wb["stallPointer"].as_str()
@@ -1461,7 +1541,7 @@ impl HardwareTestState {
             }
             _ => return,
         }
-        self.update_char_record(case_id, |r| r.writeback_applied = true);
+        self.update_char_record(norm_id, |r| r.writeback_applied = true);
     }
 
     pub fn start_calibration_workflow(
@@ -1474,7 +1554,12 @@ impl HardwareTestState {
             "cal_encoder" => Some(("encoder_joint", "编码器校准", "校准", false)),
             "cal_electrical_zero" => Some(("electrical_zero", "电角度零位校准", "校准", true)),
             "cal_friction_id" => Some(("friction_id", "摩擦与齿槽辨识", "辨识", true)),
-            "cal_torque_ripple" => Some(("torque_ripple", "负载力矩倍频辨识", "辨识", true)),
+            "cal_harmonic_reducer_torque_ripple" => Some((
+                "harmonic_reducer_torque_ripple",
+                "谐波减速机力矩倍频辨识",
+                "辨识",
+                true,
+            )),
             "cal_torque_zero" => Some(("load_torque_zero", "力矩传感器零位校准", "校准", true)),
             _ => None,
         }) else {
@@ -1721,7 +1806,11 @@ impl HardwareTestState {
             "open_midi" => self.open_dock(ctx, "op::sound"),
             "open_logs" => self.open_dock(ctx, "op::logs"),
             "open_stats" => self.open_dock(ctx, "op::stats"),
-            "open_connection" => ctx.show_connection_settings.set(true),
+            "open_connection" => {
+                ctx.connection_prompt.set(None);
+                ctx.show_remote_collab.set(false);
+                ctx.show_connection_settings.set(true);
+            }
             _ => {}
         }
     }
@@ -2181,13 +2270,15 @@ pub(crate) fn bind(ctx: &StudioCtx) {
         .characteristic_cases
         .first()
         .map(|c| c.id.clone())
-        .unwrap_or_else(|| "char_no_load".into());
+        .unwrap_or_else(|| "char_speed_ripple".into());
     let mut layouts = ctx.dock_layouts.get_untracked();
     layouts
         .entry(TEST_WORKSPACE_ID.to_owned())
         .or_insert_with(default_test_dock_layout);
     ctx.dock_layouts.set(layouts);
     ctx.app_owner.run(|| {
+        let zhifang_bench = zhifang_view::ZhifangBenchState::new();
+        zhifang_view::start_poller(ctx, zhifang_bench);
         provide_context(HardwareTestState {
             suite: signal(Rc::new(loaded)),
             suite_kind: signal(TestSuiteKind::Release),
@@ -2201,7 +2292,7 @@ pub(crate) fn bind(ctx: &StudioCtx) {
             selected_char_id: signal(first_char),
             active_group: signal("all".into()),
             collapsed_groups: signal(Rc::new(BTreeSet::new())),
-            filter: signal("all".into()),
+            filter: signal(String::from("all")),
             expanded_id: signal(None),
             note_preview: signal(false),
             running_id: signal(None),
@@ -2211,6 +2302,7 @@ pub(crate) fn bind(ctx: &StudioCtx) {
             friction_variant: signal("all".into()),
             batch_running: signal(false),
             power_cycle: signal(None),
+            zhifang_bench,
             cancel: signal_with(Rc::new(RefCell::new(None)), SignalEquals::Never),
         });
     });
@@ -2218,6 +2310,10 @@ pub(crate) fn bind(ctx: &StudioCtx) {
 
 pub(crate) fn render(ctx: &StudioCtx, _spec: &Value) -> AnyElement {
     view::render(ctx, HardwareTestState::get(ctx))
+}
+
+pub(crate) fn render_zhifang_panel(ctx: &StudioCtx, _spec: &Value) -> AnyElement {
+    zhifang_view::render_zhifang_dock_panel(ctx, HardwareTestState::get(ctx))
 }
 
 pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
@@ -2311,6 +2407,12 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
             }
             json!({
                 "id": c.id,
+                "stage": c.stage,
+                "stageTitle": c.stage_title,
+                "category": c.category,
+                "categoryTitle": c.category_title,
+                "group": c.group,
+                "groupTitle": c.group_title,
                 "title": c.title,
                 "status": r.status,
                 "seconds": r.seconds,
@@ -2391,7 +2493,8 @@ pub(crate) fn snapshot(ctx: &StudioCtx) -> Value {
             "benchRig": &*state.bench_rig.get_untracked(),
             "config": &*state.char_config.get_untracked(),
             "cases": char_items,
-        }
+        },
+        "zhifangBench": state.zhifang_bench.snapshot_json(),
     })
 }
 
@@ -2425,22 +2528,34 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
         }
         "run_all_characteristics" => {
             state.set_suite_kind(TestSuiteKind::Characteristic);
-            state.run_all_characteristics(ctx);
+            let stage = spec["stage"].as_str();
+            state.run_characteristics_stage(ctx, stage);
         }
         "select_characteristic" | "select_char" => {
             let id = spec["id"]
                 .as_str()
                 .ok_or("hw_test select_characteristic 缺少 id")?;
-            state.selected_char_id.set(id.to_owned());
+            state
+                .selected_char_id
+                .set(normalize_char_case_id(id).to_owned());
         }
         "writeback_characteristic" => {
             let id = spec["id"]
                 .as_str()
                 .ok_or("hw_test writeback_characteristic 缺少 id")?;
-            state.apply_characteristic_writeback(ctx, id);
+            state.apply_characteristic_writeback(ctx, normalize_char_case_id(id));
         }
         "set_bench_rig" => {
             state.update_bench_rig(|r| {
+                if let Some(v) = spec["preset"].as_str() {
+                    r.apply_preset(BenchPreset::parse(v));
+                }
+                if let Some(v) = spec["controlInterface"].as_str() {
+                    r.set_control_interface(BenchInterfaceKind::parse(v));
+                }
+                if let Some(v) = spec["controlEndpoint"].as_str() {
+                    r.set_control_endpoint(v.to_owned());
+                }
                 if let Some(v) = spec["loadMode"].as_str() {
                     r.load_mode = LoadRigMode::parse(v);
                 }
@@ -2465,14 +2580,202 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                 if let Some(v) = spec["powerPort"].as_str() {
                     r.power_port = v.to_owned();
                 }
+                if let Some(v) = spec["adsNetId"].as_str() {
+                    r.ads_net_id = v.to_owned();
+                }
+                if let Some(v) = spec["adsPort"].as_u64() {
+                    r.ads_port = (v as u16).max(1);
+                }
             });
         }
+        "zhifang_connect" => {
+            let params = if spec["params"].is_object() {
+                spec["params"].clone()
+            } else {
+                spec.clone()
+            };
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_connect",
+                params,
+                "连接台架 PLC",
+            )?;
+        }
+        "zhifang_disconnect" => {
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_disconnect",
+                json!({}),
+                "断开台架 PLC",
+            )?;
+        }
+        "zhifang_poll" => {
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_poll",
+                json!({}),
+                "读取台架 PLC",
+            )?;
+        }
+        "zhifang_configure" => {
+            let params = if spec["params"].is_object() {
+                spec["params"].clone()
+            } else {
+                spec.clone()
+            };
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_configure",
+                params,
+                "配置台架参数",
+            )?;
+        }
+        "zhifang_claim" => {
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_claim",
+                json!({}),
+                "申请台架控制权",
+            )?;
+        }
+        "zhifang_release_control" => {
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_release_control",
+                json!({}),
+                "交还台架控制权",
+            )?;
+        }
+        "zhifang_enable_load" => {
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_enable_load",
+                json!({}),
+                "负载伺服使能",
+            )?;
+        }
+        "zhifang_stop_load" => {
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_stop_load",
+                json!({}),
+                "负载伺服停机",
+            )?;
+        }
+        "zhifang_select_mode" => {
+            let params = if spec["params"].is_object() {
+                spec["params"].clone()
+            } else {
+                spec.clone()
+            };
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_select_mode",
+                params,
+                "切换控制模式",
+            )?;
+        }
+        "zhifang_set_target" => {
+            let params = if spec["params"].is_object() {
+                spec["params"].clone()
+            } else {
+                spec.clone()
+            };
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_set_target",
+                params,
+                "下发运动目标",
+            )?;
+        }
+        "zhifang_zero_target" => {
+            state.zhifang_bench.clear_target_draft();
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_zero_target",
+                json!({}),
+                "目标清零",
+            )?;
+        }
+        "zhifang_cylinder" => {
+            let params = if spec["params"].is_object() {
+                spec["params"].clone()
+            } else {
+                spec.clone()
+            };
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_cylinder",
+                params,
+                "气缸动作",
+            )?;
+        }
+        "zhifang_reset_alarm" => {
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_reset_alarm",
+                json!({}),
+                "PLC 故障复位",
+            )?;
+        }
+        "zhifang_scan_symbols" => {
+            let params = if spec["params"].is_object() {
+                spec["params"].clone()
+            } else {
+                spec.clone()
+            };
+            state.zhifang_bench.run_action_blocking(
+                ctx,
+                "bench.zhifang_scan_symbols",
+                params,
+                "扫描 PLC 符号表",
+            )?;
+        }
+        "zhifang_set_draft" => {
+            if let Some(u) = spec["unit"].as_str() {
+                state
+                    .zhifang_bench
+                    .switch_target_unit(rtlink::ts1000::ZhifangControlMode::parse(u));
+            }
+            if let Some(t) = spec["input"].as_str() {
+                state.zhifang_bench.target_input.set(t.to_owned());
+            }
+        }
+        "zhifang_clear_logs" => state.zhifang_bench.clear_logs(),
+        "zhifang_dismiss_error" => state.zhifang_bench.dismiss_error(),
+        "open_bench_dock" => state.open_dock(ctx, ZHIFANG_BENCH_DOCK_ID),
+        "toggle_bench_dock" => state.toggle_dock(ctx, ZHIFANG_BENCH_DOCK_ID),
         "set_char_config" | "set_char_param" => {
             state.update_char_config(|c| {
                 let apply_key = |c: &mut CharacteristicDefaults, k: &str, val: &Value| match k {
+                    "velRampMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.vel_ramp_ms = v.clamp(20, 15000);
+                        }
+                    }
+                    "pendulumMaxAngleDeg" => {
+                        if let Some(v) = val.as_f64() {
+                            c.pendulum_max_angle_deg = v.clamp(10.0, 150.0);
+                        }
+                    }
                     "noLoadSpeedSteps" => {
                         if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
-                            c.no_load_speed_steps = (v as usize).clamp(3, 16);
+                            c.no_load_speed_steps = (v as usize).clamp(3, 20);
+                        }
+                    }
+                    "speedStepDwellMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.speed_step_dwell_ms = v.clamp(60, 10000);
+                        }
+                    }
+                    "rippleWindowS" => {
+                        if let Some(v) = val.as_f64() {
+                            c.ripple_window_s = v.clamp(0.15, 120.0);
+                        }
+                    }
+                    "breakawayTrials" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.breakaway_trials = (v as usize).clamp(3, 16);
                         }
                     }
                     "ktPointCount" => {
@@ -2482,7 +2785,7 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                     }
                     "ktDwellMs" => {
                         if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
-                            c.kt_dwell_ms = v.clamp(80, 3000);
+                            c.kt_dwell_ms = v.clamp(60, 10000);
                         }
                     }
                     "ktCooldownMs" => {
@@ -2507,22 +2810,57 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                     }
                     "tnPointDwellMs" => {
                         if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
-                            c.tn_point_dwell_ms = v.clamp(80, 3000);
+                            c.tn_point_dwell_ms = v.clamp(60, 10000);
                         }
                     }
                     "ratedDurationS" => {
                         if let Some(v) = val.as_f64() {
-                            c.rated_duration_s = v.clamp(0.5, 7200.0);
+                            c.rated_duration_s = v.clamp(0.5, 14400.0);
+                        }
+                    }
+                    "sensorDriftDurationS" => {
+                        if let Some(v) = val.as_f64() {
+                            c.sensor_drift_duration_s = v.clamp(0.4, 7200.0);
                         }
                     }
                     "peakPulseMs" => {
                         if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
-                            c.peak_pulse_ms = v.clamp(80, 3000);
+                            c.peak_pulse_ms = v.clamp(60, 5000);
                         }
                     }
                     "peakCooldownMs" => {
                         if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
                             c.peak_cooldown_ms = v;
+                        }
+                    }
+                    "rippleSamplePoints" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.ripple_sample_points = (v as usize).clamp(4, 500);
+                        }
+                    }
+                    "transientWindowMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.transient_window_ms = v.clamp(60, 5000);
+                        }
+                    }
+                    "collisionThresholdPct" => {
+                        if let Some(v) = val.as_f64() {
+                            c.collision_threshold_pct = v.clamp(2.0, 80.0);
+                        }
+                    }
+                    "bandwidthMaxHz" => {
+                        if let Some(v) = val.as_f64() {
+                            c.bandwidth_max_hz = v.clamp(10.0, 500.0);
+                        }
+                    }
+                    "bandwidthPoints" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.bandwidth_points = (v as usize).clamp(4, 24);
+                        }
+                    }
+                    "bandwidthDwellMs" => {
+                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
+                            c.bandwidth_dwell_ms = v.clamp(36, 5000);
                         }
                     }
                     _ => {}

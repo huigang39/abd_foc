@@ -11,8 +11,9 @@ use crate::ui::{
     state::live_parameter,
     theme::{dark, icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, action_btn_flex, choice_bar_reactive, compact_btn, dropdown_select,
-        instrument_panel, make_synced_slider, readonly_dropdown, section_card, status_badge,
+        BtnTone, action_btn, action_btn_flex, choice_bar_reactive, compact_btn, compact_icon_btn,
+        compact_icon_btn_stateful, dropdown_select, instrument_panel, make_synced_slider,
+        readonly_dropdown, section_card, status_badge,
     },
 };
 use canvas::{

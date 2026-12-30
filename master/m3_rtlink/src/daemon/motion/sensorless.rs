@@ -60,6 +60,8 @@ impl RtlinkDaemonState {
         if self.tchl_active.is_none()
             && self.huayan_active.is_none()
             && self.yt_active.is_none()
+            && self.fsa_active.is_none()
+            && self.canopen_active.is_none()
             && self.external_device.is_none()
             && self.sdo_live_f64("sdo.3104").is_some()
             && let Some(valid_flags) = self

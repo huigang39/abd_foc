@@ -321,7 +321,7 @@
       "ratedVelocityRpm": 2500.0,
       "maxVelocityRpm": 5500.0,
       "ntcModel": "PT5_25E2",
-      "inertiaKgM2": 2.61e-05,
+      "inertiaKgM2": 0.0000261,
       "ratedTorqueNm": 1.05,
       "maxTorqueNm": 3.15,
       "warningTemperatureC": 80.0,
@@ -356,7 +356,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 4.7936899621426287e-05,
+            "valueScale": 0.000047936899621426287,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -395,7 +395,7 @@
             "dataType": "unsigned",
             "dataBits": 24,
             "byteOrder": "little",
-            "valueScale": 1.1984224905356572e-05,
+            "valueScale": 0.000011984224905356572,
             "valueOffset": 0.0,
             "checksum": "xor8",
             "checksumStart": 0,
@@ -603,24 +603,24 @@
             "motor_encoder_nonlinear",
             "electrical_zero",
             "friction",
-            "torque_ripple"
+            "harmonic_reducer_torque_ripple"
           ],
           "enabledProcedures": [
             "motor_encoder_nonlinear",
             "electrical_zero",
             "friction",
-            "torque_ripple"
+            "harmonic_reducer_torque_ripple"
           ],
           "electricalZeroCurrentA": 2.0,
+          "electricalZeroVelocityRadS": 0.02,
           "nonlinearSource": "observer:flux:flux.angle",
           "nonlinearCurrentA": 1.5,
           "nonlinearVelocityRadS": 0.3,
           "frictionVelocityRadS": 5.0,
-          "rippleCurrentA": 2.0,
-          "rippleVelocityRadS": 0.1,
-          "electricalZeroVelocityRadS": 0.02,
           "frictionHeatRate": 0.2,
-          "frictionHeatLimitA": 0.0
+          "frictionHeatLimitA": 0.0,
+          "harmonicReducerTorqueRippleVelocityRadS": 0.1,
+          "harmonicReducerTorqueRippleCurrentA": 2.0
         }
       },
       "app-sdo": {
@@ -727,25 +727,6 @@
               }
             },
             {
-              "id": "load_torque_motor_velocity_notch",
-              "type": "load_torque_motor_velocity_notch",
-              "name": "负载力矩动态陷波器",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "multiplier1": 2,
-                "multiplier2": 4,
-                "multiplier3": 6,
-                "multiplier4": 8,
-                "multiplier5": 10,
-                "multiplier6": null,
-                "multiplier7": null,
-                "multiplier8": null,
-                "q": 2
-              }
-            },
-            {
               "id": "temperature_low_pass",
               "type": "temperature_low_pass",
               "name": "温度低通滤波器",
@@ -765,15 +746,31 @@
         "parameters": {
           "children": [
             {
-              "id": "torque_harmonic",
-              "type": "torque_harmonic",
-              "name": "负载力矩倍频",
+              "id": "harmonic_reducer_torque_harmonic",
+              "type": "harmonic_reducer_torque_harmonic",
+              "name": "谐波减速机力矩倍频补偿",
               "compiled": true,
               "enabled": true,
               "routing": {},
               "parameters": {
                 "gain": 1,
                 "limitNm": 2.0
+              }
+            },
+            {
+              "id": "torque_thermal_gradient",
+              "type": "torque_thermal_gradient",
+              "name": "力矩传感器热梯度补偿",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "gain": 1.0,
+                "tempGainNmPerC": 0.012,
+                "conductionTauS": 80.0,
+                "frictionGain": 0.06,
+                "frictionTauS": 960.0,
+                "limitNm": 0.3
               }
             },
             {
@@ -873,47 +870,6 @@
     "schedule": {
       "tasks": [
         {
-          "id": "current",
-          "name": "电流环",
-          "trigger": "current",
-          "frequencyHz": null,
-          "priority": 0,
-          "budgetUs": null,
-          "entries": [
-            "peripherals.sample",
-            "feedback.step",
-            "modulation.transform",
-            "observer.step",
-            "friction.step",
-            "control.step",
-            "current.step",
-            "modulation.update",
-            "peripherals.apply"
-          ]
-        },
-        {
-          "id": "diagnostics",
-          "name": "故障",
-          "trigger": "diagnostics",
-          "frequencyHz": 1000,
-          "priority": 1,
-          "budgetUs": null,
-          "entries": [
-            "diagnostics.step"
-          ]
-        },
-        {
-          "id": "communication",
-          "name": "通信",
-          "trigger": "periodic",
-          "frequencyHz": 1000,
-          "priority": 2,
-          "budgetUs": null,
-          "entries": [
-            "commands.step"
-          ]
-        },
-        {
           "id": "control",
           "name": "控制环",
           "trigger": "control",
@@ -923,17 +879,6 @@
           "entries": [
             "state_machine.step",
             "motion.step"
-          ]
-        },
-        {
-          "id": "calibration",
-          "name": "校准",
-          "trigger": "periodic",
-          "frequencyHz": 1000,
-          "priority": 4,
-          "budgetUs": null,
-          "entries": [
-            "zeroing.step"
           ]
         }
       ]

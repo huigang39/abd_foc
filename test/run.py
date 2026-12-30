@@ -834,6 +834,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 lines = output.splitlines()
                 tail = lines[-80:]
                 if len(lines) > 80:
+                    earlier_hits = [
+                        ln
+                        for ln in lines[:-80]
+                        if any(
+                            tok in ln
+                            for tok in (
+                                "FAILED",
+                                "failures:",
+                                "panicked at",
+                                "Assertion failed",
+                                "FAIL ",
+                                "error:",
+                            )
+                        )
+                    ]
+                    if earlier_hits:
+                        print("  --- 关键失败摘要 ---", flush=True)
+                        print("\n".join(earlier_hits[:40]), flush=True)
                     print("  --- 输出尾部 (最后 80 行) ---", flush=True)
                 print("\n".join(tail), flush=True)
             if not args.keep_going:

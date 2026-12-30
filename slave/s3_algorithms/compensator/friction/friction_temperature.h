@@ -17,8 +17,8 @@ enum {
 };
 
 enum {
-    FT_POINTS = 4,
-    FT_ALL = 15,
+    FT_POINTS = 3,
+    FT_ALL = 7,
     FT_COMPLETED_SHIFT = 8
 };
 
@@ -30,7 +30,7 @@ typedef struct {
 #define FT_TOLERANCE_C 10.0f
 
 static inline float friction_target(unsigned index) {
-    return 20.f + 20.f * index;
+    return 30.f + 20.f * index;
 }
 
 bool friction_point_valid(const float point[FT_FIELDS], unsigned index);

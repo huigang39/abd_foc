@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "kind": "actuator",
+  "asset": {
+    "id": "yita_84p_c",
+    "name": "YITA_84P_C",
+    "motor": {
+      "polePairs": 10,
+      "statorSlots": null,
+      "resistanceOhm": 0.269766667,
+      "inductanceDH": 0.0002896655,
+      "inductanceQH": 0.00030151,
+      "fluxWb": 0.008171,
+      "torqueConstantNmA": null,
+      "ratedCurrentA": 15.0,
+      "maxCurrentA": 50.0,
+      "ratedVelocityRpm": 1000.0,
+      "maxVelocityRpm": 3110.0,
+      "inertiaKgM2": 2.6718e-05,
+      "ratedTorqueNm": 2.1003,
+      "maxTorqueNm": 4.2006,
+      "warningTemperatureC": 85.0,
+      "maxTemperatureC": 105.0,
+      "ntcModel": "B3900_100K"
+    },
+    "reducer": {
+      "ratio": 21.5686,
+      "efficiency": null,
+      "backlashArcmin": null,
+      "ratedOutputTorqueNm": 45.3,
+      "maxOutputTorqueNm": 90.6,
+      "peakTorqueMargin": 1.2
+    },
+    "torqueCalibration": [],
+    "sensors": {
+      "torque": "NONE"
+    },
+    "torqueCalibrationEnabled": false,
+    "boardConfig": {
+      "shuntResistanceOhm": 0.003,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScale": 33.333333333333336,
+      "gateDriver": "discrete",
+      "motorNtcDividerOhm": 10000
+    }
+  }
+}

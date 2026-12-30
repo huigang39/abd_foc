@@ -2,22 +2,70 @@ use super::*;
 use crate::ui::workbench::resolve_selection;
 use std::sync::mpsc::Sender;
 
-fn sync_profiles(orch: &SharedOrchestrator) -> (Option<Value>, Option<Value>) {
-    if let Ok(prof) = orch.call("rtcode", "project.profile", json!({})) {
-        let _ = orch.call(
-            "rtlink",
-            "device.load_description",
-            json!({"profile": prof}),
-        );
+type ProjectRequestResult = (
+    Value,
+    Option<crate::ui::workbench::LoadedWorkbench>,
+    Option<Value>,
+    Option<Value>,
+);
+
+fn execute_project_request(
+    orch: &SharedOrchestrator,
+    method: &str,
+    mut params: Value,
+    opening: bool,
+    sync: bool,
+    was_unsaved: bool,
+) -> Result<ProjectRequestResult, String> {
+    let wb = if opening {
+        let path = params["path"].as_str().ok_or("请选择工程文件")?;
+        let loaded = resolve_selection(Path::new(path))?;
+        params = json!({"path":loaded.project_path,"syncProfiles":false,"allowMissingSdk":true});
+        Some(loaded)
+    } else {
+        None
+    };
+    let mut state = orch.call("rtcode", method, params)?;
+    if state["state"].is_object() {
+        state = state["state"].take();
     }
-    if let Ok(sprof) = orch.call("rtcode", "project.scope_profile", json!({})) {
+    if was_unsaved && let Ok(prof) = orch.call("rtcode", "project.profile", json!({})) {
+        let mut load_params = json!({"profile": prof, "background": true});
+        if let Ok(sp) = orch.call("rtcode", "project.scope_profile", json!({})) {
+            load_params["scopeProfile"] = sp;
+        }
+        let _ = orch.call("rtlink", "device.load_description", load_params);
+    }
+    let (link, scope) = if sync {
+        sync_profiles(orch)
+    } else {
+        (None, None)
+    };
+    Ok((state, wb, link, scope))
+}
+
+fn sync_profiles(orch: &SharedOrchestrator) -> (Option<Value>, Option<Value>) {
+    let sprof = orch.call("rtcode", "project.scope_profile", json!({})).ok();
+    if let Ok(prof) = orch.call("rtcode", "project.profile", json!({})) {
+        let mut load_params = json!({"profile": prof});
+        if let Some(ref sp) = sprof {
+            load_params["scopeProfile"] = sp.clone();
+        }
+        let _ = orch.call("rtlink", "device.load_description", load_params);
+    }
+    let link = orch.call("rtlink", "device.query", json!({})).ok();
+    let keep_external_scope = link.as_ref().is_some_and(|l| {
+        let state = l.get("state").unwrap_or(l);
+        (state["connected"] == true && state["deviceCapabilities"]["isExternal"] == true)
+            || state["transport"] == "serial"
+    });
+    if !keep_external_scope && let Some(sprof) = sprof {
         let _ = orch.call(
             "rtscope",
             "scope.configure",
             json!({"action": "apply_profile", "profile": sprof}),
         );
     }
-    let link = orch.call("rtlink", "device.query", json!({})).ok();
     let scope = orch.call("rtscope", "scope.read", json!({})).ok();
     (link, scope)
 }
@@ -209,7 +257,8 @@ impl StudioCtx {
             );
         }
         let ok_msg = toast.map(str::to_owned);
-        let sync = (job.is_some() && !importing)
+        let was_unsaved = saving && self.code_state.get_untracked()["projectPath"].is_null();
+        let sync = (job.is_some() && !saving && !importing)
             || (method == "project.mutate"
                 && params["op"].as_str().is_some_and(|op| {
                     op == "open_workspace_project"
@@ -235,21 +284,10 @@ impl StudioCtx {
                 return;
             }
             let result = blocking(move || {
-                let wb = if opening {
-                    let path = params["path"].as_str().ok_or("请选择工程文件")?;
-                    let loaded = resolve_selection(Path::new(path))?;
-                    params = json!({"path":loaded.project_path,"syncProfiles":false,"allowMissingSdk":true});
-                    Some(loaded)
-                } else {
-                    None
-                };
-                let mut state = orch.call("rtcode", &method, params)?;
-                if state["state"].is_object() {
-                    state = state["state"].take();
-                }
-                let (link, scope) = if sync { sync_profiles(&orch) } else { (None, None) };
-                Ok::<_, String>((state, wb, link, scope))
-            }).await.unwrap_or_else(|_| Err("工程任务异常退出".into()));
+                execute_project_request(&orch, &method, params, opening, sync, was_unsaved)
+            })
+            .await
+            .unwrap_or_else(|_| Err("工程任务异常退出".into()));
             if job.is_some() {
                 ctx.active_job.set(None);
             }
@@ -441,5 +479,95 @@ impl StudioCtx {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::cli_client::CliOrchestrator;
+
+    #[test]
+    fn saving_project_does_not_interrupt_active_command_dispatch() {
+        let dir = crate::project_profiles::yita_dir();
+        let proj = dir.join("YITA_100P_C.rtcode.json");
+        let prof = dir.join("YITA_100P_C.rtlink.json");
+        let orch: SharedOrchestrator =
+            Arc::new(CliOrchestrator::for_test(Some(&proj), Some(&prof)));
+
+        orch.call(
+            "rtlink",
+            "device.configure",
+            json!({"transport": "virtual"}),
+        )
+        .unwrap();
+        let connected = orch
+            .call("rtlink", "device.connect", json!({"deviceSn": "SAVE-E2E"}))
+            .unwrap();
+        assert_eq!(connected["connected"], true);
+
+        orch.call("rtlink", "device.enable", json!({})).unwrap();
+        orch.call(
+            "rtlink",
+            "waveform.set",
+            json!({"channel": "target", "patch": {"amplitude": 1.2, "frequencyHz": 2.0}}),
+        )
+        .unwrap();
+        let started = orch
+            .call("rtlink", "waveform.toggle", json!({"running": true}))
+            .unwrap();
+        assert_eq!(started["waveforms"]["running"], true);
+
+        let (st, wb, link, scope) =
+            execute_project_request(&orch, "project.save", json!({}), false, false, false).unwrap();
+        assert_eq!(st["dirty"], false);
+        assert!(wb.is_none());
+        assert!(link.is_none());
+        assert!(scope.is_none());
+
+        let after_save = orch
+            .call("rtlink", "device.query", json!({"view": "fast"}))
+            .unwrap();
+        assert_eq!(after_save["connected"], true);
+        assert_eq!(after_save["waveforms"]["running"], true);
+        assert_eq!(after_save["rxpdoValues"]["controlword"], 15);
+
+        orch.call("rtlink", "waveform.toggle", json!({"running": false}))
+            .unwrap();
+        orch.call(
+            "rtlink",
+            "pdo.write",
+            json!({
+                "writes": {"rxpdo.target": 2.5, "rxpdo.velocity_ff": 0.0, "rxpdo.torque_ff": 0.0},
+                "rampDurationS": 30.0
+            }),
+        )
+        .unwrap();
+        let ramping = orch
+            .call("rtlink", "device.query", json!({"view": "fast"}))
+            .unwrap();
+        assert_eq!(ramping["manualRamp"]["running"], true);
+
+        let save_target = tempfile::tempdir().unwrap();
+        let save_as = save_target.path().join("YITA_100P_C.rtcode.json");
+        let (st2, _, _, _) = execute_project_request(
+            &orch,
+            "project.save",
+            json!({"path": save_as}),
+            false,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(st2["dirty"], false);
+
+        let after_first_save = orch
+            .call("rtlink", "device.query", json!({"view": "fast"}))
+            .unwrap();
+        assert_eq!(after_first_save["manualRamp"]["running"], true);
+        assert_eq!(after_first_save["rxpdoValues"]["controlword"], 15);
+
+        orch.call("rtlink", "device.disconnect", json!({})).unwrap();
+        orch.shutdown();
     }
 }

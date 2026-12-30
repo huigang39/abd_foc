@@ -93,7 +93,7 @@ impl ScalarType {
         Ok(bytes)
     }
     pub fn encode(self, raw: &str, little_endian: bool) -> Result<Vec<u8>, String> {
-        let t = raw.trim().replace('_', "");
+        let t = rt_shared::strip_number_separators(raw);
         let parse_u64_any = |s: &str| -> Result<u64, String> {
             if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
                 u64::from_str_radix(hex, 16)

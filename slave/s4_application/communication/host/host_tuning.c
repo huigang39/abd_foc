@@ -1,5 +1,6 @@
 #include "host.h"
 #include "calibration.h"
+#include "math_constants.h"
 #include <math.h>
 #include <string.h>
 
@@ -116,7 +117,7 @@ void host_tuning(HostState *host_state, DriveState *drive, const DriveConfig *li
                     status = 3u;
                     break;
                 }
-                const float omega = 6.28318530717958647692f * v[0];
+                const float omega = MATH_TAU * v[0];
                 drive_config.current.kp_d = omega * drive_config.current.inductance_d_h;
                 drive_config.current.kp_q = omega * drive_config.current.inductance_q_h;
                 drive_config.current.ki = omega * drive_config.current.resistance_ohm;
@@ -128,8 +129,7 @@ void host_tuning(HostState *host_state, DriveState *drive, const DriveConfig *li
                 }
             }
             host_state->tuning_values[0] =
-                drive_config.current.kp_d /
-                (6.28318530717958647692f * drive_config.current.inductance_d_h);
+                drive_config.current.kp_d / (MATH_TAU * drive_config.current.inductance_d_h);
             host_state->tuning_values[1] = drive_config.current.feedforward ? 1.0f : 0.0f;
             host_state->tuning_values[2] = drive_config.current.angle_delay_cycles;
             break;

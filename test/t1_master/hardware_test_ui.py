@@ -18,7 +18,7 @@ if str(ROOT / "test") not in sys.path:
 from shm_support import ShmClient
 
 CATALOG_PATH = ROOT / "master" / "shared" / "catalog" / "hardware_tests.json"
-YITA_PROJECT = ROOT / "projects" / "YITA_100P" / "YITA_100P.rtcode.json"
+YITA_PROJECT = ROOT / "projects" / "YITA_100P_C" / "YITA_100P_C.rtcode.json"
 EXE_SUFFIX = ".exe" if os.name == "nt" else ""
 
 
@@ -222,9 +222,9 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
             fb_case = next(c for c in ht["cases"] if c["id"] == "fault_board_protection")
             assert fb_case["criteriaOverride"] == "母线欠压锁存字 1 且恢复正常", fb_case
 
-            hw_action({"op": "select_transport", "transport": "ethercat"})
-            assert cmd("inspect")["hardwareTest"]["selectedCommTransport"] == "ethercat"
-            hw_action({"op": "select_transport", "transport": "jlink"})
+            hw_action({"op": "select_transport", "transport": "ethernet"})
+            assert cmd("inspect")["hardwareTest"]["selectedCommTransport"] == "ethernet"
+            hw_action({"op": "select_transport", "transport": "debugger"})
 
             hw_action({"op": "start", "id": "fault_board_protection"})
             ht = cmd("inspect")["hardwareTest"]
@@ -268,29 +268,32 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
             hw_action({"op": "set_suite", "suite": "characteristic"})
             ht_char = cmd("inspect")["hardwareTest"]
             assert ht_char["suiteKind"] == "characteristic" and ht_char["suiteLabel"] == "特性测试", ht_char
-            assert ht_char["total"] == 5 and len(ht_char["characteristicCases"]) == 5, ht_char
+            assert ht_char["total"] == 22 and len(ht_char["characteristicCases"]) == 22, ht_char
+            assert [c["stage"] for c in ht_char["characteristicCases"]] == (
+                ["no_load"] * 7 + ["bench"] * 14 + ["pendulum"] * 1
+            ), ht_char["characteristicCases"]
             hw_action(
                 {
                     "op": "set_bench_rig",
-                    "loadMode": "locked_rotor",
-                    "torqueSource": "dyn200_modbus",
-                    "powerSource": "modbus_meter",
-                    "torquePort": "COM6",
+                    "preset": "dyn200_powder",
+                    "controlInterface": "serial",
+                    "controlEndpoint": "COM6",
                 }
             )
             hw_action({"op": "set_char_param", "key": "ktPointCount", "value": 6})
-            hw_action({"op": "select_char", "id": "char_kt_linearity"})
+            hw_action({"op": "select_char", "id": "char_kt"})
             ht_char2 = cmd("inspect")["hardwareTest"]
-            assert ht_char2["benchRig"]["loadMode"] == "locked_rotor", ht_char2["benchRig"]
+            assert ht_char2["benchRig"]["preset"] == "dyn200_powder", ht_char2["benchRig"]
+            assert ht_char2["benchRig"]["controlInterface"] == "serial", ht_char2["benchRig"]
+            assert ht_char2["benchRig"]["controlEndpoint"] == "COM6", ht_char2["benchRig"]
             assert ht_char2["benchRig"]["torqueSource"] == "dyn200_modbus", ht_char2["benchRig"]
-            assert ht_char2["benchRig"]["powerSource"] == "modbus_meter", ht_char2["benchRig"]
             assert ht_char2["characteristicConfig"]["ktPointCount"] == 6, ht_char2["characteristicConfig"]
-            assert ht_char2["selectedCharacteristicId"] == "char_kt_linearity"
+            assert ht_char2["selectedCharacteristicId"] == "char_kt"
 
             char_md = work / "characteristic-report.md"
             char_exp = hw_action({"op": "export", "path": str(char_md)})
             char_js = json.loads(Path(char_exp["jsonPath"]).read_text(encoding="utf-8"))
-            assert char_js["suiteKind"] == "characteristic" and len(char_js["items"]) == 5, char_js
+            assert char_js["suiteKind"] == "characteristic" and len(char_js["items"]) == 22, char_js
 
             hw_action({"op": "set_suite", "suite": "release"})
             hw_action({"op": "reset_thresholds"})
@@ -300,9 +303,9 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
 
             cmd("project", "open", str(yita_copy), "--discard")
             yita_state = until(
-                lambda s: not s["booting"] and s.get("projectName") == "YITA_100P",
+                lambda s: not s["booting"] and s.get("projectName") == "YITA_100P_C",
                 timeout=25.0,
-                desc="switch to YITA_100P",
+                desc="switch to YITA_100P_C",
             )
             yita_ids = {c["id"] for c in yita_state["hardwareTest"]["cases"]}
             for trq_case in (
@@ -310,12 +313,12 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
                 "ctrl_torque_loop",
                 "flt_torque_lowpass",
                 "cal_torque_zero",
-                "cal_torque_ripple",
-                "comp_torque_harmonic",
-                "flt_torque_notch",
+                "cal_harmonic_reducer_torque_ripple",
+                "comp_harmonic_reducer_torque_harmonic",
+                "flt_harmonic_reducer_torque_notch",
             ):
                 assert trq_case not in yita_ids, (trq_case, yita_ids)
-            print("PASS [7/7] Hardware capability pruning hides unsupported torque-sensor cases on YITA_100P", flush=True)
+            print("PASS [7/7] Hardware capability pruning hides unsupported torque-sensor cases on YITA_100P_C", flush=True)
         finally:
             if app.poll() is None and endpoint.is_file():
                 try:

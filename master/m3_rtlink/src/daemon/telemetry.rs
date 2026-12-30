@@ -58,7 +58,10 @@ impl RtlinkDaemonState {
         if routed_off != 48 && trq_ff.is_finite() {
             req_buf[48..52].copy_from_slice(&trq_ff.to_le_bytes());
         }
-        if desired_mode == 10 && eff_id.is_finite() && eff_id != 0.0 {
+        if self.mode_supports_id_target(i64::from(desired_mode))
+            && eff_id.is_finite()
+            && eff_id != 0.0
+        {
             req_buf[52..56].copy_from_slice(&eff_id.to_le_bytes());
         }
         req_buf

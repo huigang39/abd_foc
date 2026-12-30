@@ -28,19 +28,19 @@ fn psc3_preserves_image_sectors_when_saving_and_reopening() {
 }
 
 #[test]
-fn yita_100p_v3_validates_strict_and_preserves_custom_blocks() {
+fn yita_100p_c_v3_validates_strict_and_preserves_custom_blocks() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
         .unwrap();
-    let yita_path = root.join("projects/YITA_100P/YITA_100P.rtcode.json");
+    let yita_path = root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
     let raw: Value =
-        serde_json::from_slice(&std::fs::read(&yita_path).expect("read YITA_100P.rtcode.json"))
-            .expect("parse YITA_100P.rtcode.json");
+        serde_json::from_slice(&std::fs::read(&yita_path).expect("read YITA_100P_C.rtcode.json"))
+            .expect("parse YITA_100P_C.rtcode.json");
     assert!(
         is_v1(&raw),
-        "YITA_100P.rtcode.json must be actuator-project/v1"
+        "YITA_100P_C.rtcode.json must be actuator-project/v1"
     );
 
     let inspect_res = crate::commands::run(
@@ -52,7 +52,7 @@ fn yita_100p_v3_validates_strict_and_preserves_custom_blocks() {
         ],
         None,
     )
-    .expect("strict inspect passes on v3 YITA_100P");
+    .expect("strict inspect passes on v3 YITA_100P_C");
     assert_eq!(inspect_res["supported"], true);
     assert_eq!(inspect_res["sourceReady"], true);
 
@@ -86,4 +86,45 @@ fn extension_values_round_trip_without_requiring_the_provider() {
         super::expand_project(&saved)["extensions"],
         internal["extensions"]
     );
+}
+
+#[test]
+fn all_yita_projects_validate_strict_and_generate_profiles() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    for name in [
+        "YITA_88P",
+        "YITA_100P_C",
+        "YITA_84P_C",
+        "YITA_65P_C",
+        "YITA_58P",
+        "YITA_68P",
+        "YITA_93K_E",
+        "YITA_93K_HDB",
+        "YITA_65P_C_2",
+        "YITA_122P_C",
+        "YITA_50P_C",
+    ] {
+        let proj_path = root.join(format!("projects/{name}/{name}.rtcode.json"));
+        let raw: Value = serde_json::from_slice(&std::fs::read(&proj_path).expect(name)).unwrap();
+        assert!(is_v1(&raw), "{name}");
+        let res = crate::commands::run(
+            &[
+                "inspect".into(),
+                "--project".into(),
+                proj_path.display().to_string(),
+                "--strict".into(),
+            ],
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(res["supported"], true, "{name}");
+        assert_eq!(res["sourceReady"], true, "{name}");
+        let tmp = tempfile::tempdir().unwrap();
+        let view = crate::build_view(&raw);
+        crate::rtlink_profile::write_companion_profiles(tmp.path(), &view).unwrap();
+    }
 }

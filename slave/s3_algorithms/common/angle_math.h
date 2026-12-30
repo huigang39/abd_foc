@@ -1,6 +1,8 @@
 #ifndef ANGLE_MATH_H
 #define ANGLE_MATH_H
 
+#include "math_constants.h"
+
 #include <math.h>
 #include <stdint.h>
 
@@ -40,15 +42,13 @@ ALWAYS_INLINE float angle_vector_norm(float x, float y) {
 }
 
 ALWAYS_INLINE float angle_wrap_signed(float angle) {
-    const float pi = 3.14159265358979323846f;
-    const float tau = 6.28318530717958647692f;
-    if (fabsf(angle) <= pi)
+    if (fabsf(angle) <= MATH_PI)
         return angle;
-    if (fabsf(angle) < 9.42477796076937971539f) {
-        const float delta = angle - copysignf(tau, angle);
+    if (fabsf(angle) < MATH_THREE_PI) {
+        const float delta = angle - copysignf(MATH_TAU, angle);
         return delta == 0.0f ? copysignf(0.0f, angle) : delta;
     }
-    return remainderf(angle, tau);
+    return remainderf(angle, MATH_TAU);
 }
 
 NOINLINE COLD_FUNC static float angle_reduce_large(float a) {
@@ -57,7 +57,7 @@ NOINLINE COLD_FUNC static float angle_reduce_large(float a) {
         const float mag = fabsf(a);
         while (scale < 0x1p112f && mag >= 4096.0f * scale)
             scale *= 256.0f;
-        const int32_t turns = (int32_t)(a / (6.28318530717958647692f * scale));
+        const int32_t turns = (int32_t)(a / (MATH_TAU * scale));
         if (turns == 0)
             break;
         const float tf = (float)turns;
@@ -70,7 +70,6 @@ NOINLINE COLD_FUNC static float angle_reduce_large(float a) {
 }
 
 ALWAYS_INLINE void angle_sincos(float angle, float *sine, float *cosine) {
-    static const float inv_half_pi = 0.63661977236758134308f;
     static const float hp1 = 1.5703125f;
     static const float hp2 = 4.837512969970703e-4f;
     static const float hp3 = 7.549789948768648e-8f;
@@ -90,7 +89,7 @@ ALWAYS_INLINE void angle_sincos(float angle, float *sine, float *cosine) {
         }
         a = angle_reduce_large(a);
     }
-    const float scaled = a * inv_half_pi;
+    const float scaled = a * MATH_INV_HALF_PI;
     const int32_t k = (int32_t)(scaled + (scaled >= 0.0f ? 0.5f : -0.5f));
     const float kf = (float)k;
     const float r = ((a - kf * hp1) - kf * hp2) - kf * hp3;

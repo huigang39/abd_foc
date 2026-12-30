@@ -138,14 +138,20 @@ fn popover_header(ctx: &StudioCtx, icon: &str, title: &str, actions: &[Value]) -
 }
 
 fn render_popover_header_action(ctx: &StudioCtx, spec: &Value) -> AnyElement {
+    let close_on_click = matches!(
+        spec["onClick"]["action"].as_str(),
+        Some("open_panel" | "navigate" | "switch_workspace")
+    );
+    if !close_on_click
+        && (spec.get("when").is_some_and(|v| !v.is_null())
+            || spec.get("disabledWhen").is_some_and(|v| !v.is_null()))
+    {
+        return render_button_spec_compact(ctx, spec);
+    }
     let label = spec["label"].as_str().unwrap_or("").to_owned();
     let icon = spec["icon"].as_str();
     let tone = parse_btn_tone(spec["tone"].as_str());
     let on_click = spec["onClick"].clone();
-    let close_on_click = matches!(
-        on_click["action"].as_str(),
-        Some("open_panel" | "navigate" | "switch_workspace")
-    );
     let c = ctx.clone();
     action_btn_flex(label, icon, tone, false, false, true, move || {
         if close_on_click {
@@ -302,22 +308,24 @@ mod tests {
             let pop_spec = doc["topbar"]["settingsButton"]["popover"].clone();
             let ctx = StudioCtx::new_headless(doc, true);
             ctx.link_fast.set(Rc::new(json!({
-                "transport": "jlink",
+                "transport": "debugger",
                 "connected": false
             })));
             ctx.link_full.set(Rc::new(json!({
-                "transport": "jlink",
+                "transport": "debugger",
                 "connected": false,
                 "connection": {
-                    "jlinkProbe": "175070328",
+                    "debuggerProbe": "609021416",
                     "probes": [
-                        {"value": "175070328", "label": "J-Link · 175070328", "note": "USB"},
-                        {"value": "200000001", "label": "J-Link · 200000001", "note": "USB"}
+                        {"value": "609021416", "label": "J-Link Pro · 609021416", "note": "USB"},
+                        {"value": "175070328", "label": "J-Link · 175070328", "note": "USB"}
                     ],
-                    "jlinkDevice": "STM32H745II",
-                    "jlinkInterface": "swd",
-                    "jlinkMode": "hss",
-                    "jlinkSpeedKhz": 4000,
+                    "debuggerDevice": "STM32H745II",
+                    "debuggerInterface": "swd",
+                    "debuggerMode": "hss",
+                    "debuggerSpeedKhz": 4000,
+                    "ethernetProtocol": "ethercat",
+                    "canProtocol": "canfd",
                     "sampleHz": 1000,
                     "elfPath": "D:/demo.elf",
                     "serialHasAddress": true
@@ -394,7 +402,7 @@ mod tests {
         }
 
         assert!(has_text(&batch0.items, "连接设置"));
-        assert!(!has_text(&batch0.items, "J-Link 连接设置"));
+        assert!(!has_text(&batch0.items, "调试器连接设置"));
 
         let driver_id = pressable_for_text(&core, &batch0.items, "__driver__");
         let trigger_id = pressable_for_text(&core, &batch0.items, "连接设置");
@@ -413,7 +421,8 @@ mod tests {
             &EventPayload::Press(PressEvent::default())
         ));
         let opened = core.commit().expect("popover mounted");
-        assert!(has_text(&opened.items, "J-Link 连接设置"));
+        assert!(has_text(&opened.items, "调试器连接设置"));
+        assert!(has_text(&opened.items, "优化 USB"));
         assert!(has_text(&opened.items, "普通"));
         assert!(has_text(&opened.items, "性能"));
         assert!(has_text(&opened.items, "顶级"));
@@ -423,13 +432,13 @@ mod tests {
         assert!(!has_text(&opened.items, "[100, 50k]"));
         assert!(!has_text(&opened.items, "[10, 50k]"));
         assert!(!has_text(&opened.items, ".elf"));
-        assert!(!has_text(&opened.items, "EtherCAT 连接设置"));
+        assert!(!has_text(&opened.items, "以太网连接设置"));
 
         assert!(has_text(&opened.items, "DMR"));
         assert!(has_text(&opened.items, "HSS"));
         assert!(has_text(&opened.items, "RTT"));
         assert!(has_text(&opened.items, "RTT-Plus"));
-        let select_trigger = pressable_for_text(&core, &opened.items, "J-Link · 175070328");
+        let select_trigger = pressable_for_text(&core, &opened.items, "J-Link Pro · 609021416");
         assert!(core.component_event(
             select_trigger,
             EventKind::Press,
@@ -459,7 +468,7 @@ mod tests {
         }
         let next_probe_id = options
             .iter()
-            .find(|(_, lbl)| lbl.contains("200000001"))
+            .find(|(_, lbl)| lbl.contains("175070328"))
             .map(|(id, _)| *id)
             .expect("second probe option");
         assert!(core.component_event(
@@ -491,7 +500,8 @@ mod tests {
             }),
         );
         let serial_batch = core.commit().expect("serial transport switched");
-        assert!(has_text(&serial_batch.items, "Serial 连接设置"));
+        assert!(has_text(&serial_batch.items, "串口连接设置"));
+        assert!(has_text(&serial_batch.items, "优化 USB"));
         assert!(has_text(&serial_batch.items, "普通"));
         assert!(has_text(&serial_batch.items, "性能"));
         assert!(has_text(&serial_batch.items, "顶级"));
@@ -502,12 +512,50 @@ mod tests {
             &mut core,
             Box::new(|ctx| {
                 ctx.link_fast.set(Rc::new(json!({
-                    "transport": "jlink",
+                    "transport": "ethernet",
+                    "connected": false
+                })));
+                let mut full = (*ctx.link_full.get_untracked()).clone();
+                full["transport"] = json!("ethernet");
+                full["connection"]["ethernetProtocol"] = json!("fsa_v2");
+                full["connection"]["ethernetHost"] = json!("");
+                full["connection"]["ethernetOnlineDevice"] = Value::Null;
+                full["connection"]["ethernetDevices"] = json!([]);
+                ctx.link_full.set(Rc::new(full));
+            }),
+        );
+        let fsa_v2_batch = core.commit().expect("ethernet fsa_v2 switched");
+        assert!(has_text(&fsa_v2_batch.items, "以太网连接设置"));
+        assert!(has_text(&fsa_v2_batch.items, "优化网卡"));
+        assert!(has_text(&fsa_v2_batch.items, "未检测到在线设备"));
+        assert!(!has_text(&fsa_v2_batch.items, "192.168.137.101"));
+        assert!(has_text(&fsa_v2_batch.items, "通信芯片"));
+        assert!(has_text(&fsa_v2_batch.items, "驱动芯片"));
+        assert!(has_text(&fsa_v2_batch.items, "升级通信芯片 (ESP32)"));
+        assert!(has_text(&fsa_v2_batch.items, "升级驱动芯片 (STM32)"));
+
+        run_step(
+            &mut core,
+            Box::new(|ctx| {
+                let mut full = (*ctx.link_full.get_untracked()).clone();
+                full["connection"]["ethernetProtocol"] = json!("fsa_v3");
+                ctx.link_full.set(Rc::new(full));
+            }),
+        );
+        let fsa_v3_batch = core.commit().expect("ethernet fsa_v3 switched");
+        assert!(has_text(&fsa_v3_batch.items, "MCU 固件"));
+        assert!(has_text(&fsa_v3_batch.items, "OTA 升级 MCU 固件"));
+
+        run_step(
+            &mut core,
+            Box::new(|ctx| {
+                ctx.link_fast.set(Rc::new(json!({
+                    "transport": "debugger",
                     "connected": false
                 })));
             }),
         );
-        let jlink_again = core.commit().expect("jlink restored");
+        let jlink_again = core.commit().expect("debugger restored");
         let var_btn = pressable_for_text(&core, &jlink_again.items, "变量监视");
         assert!(core.component_event(
             var_btn,
@@ -539,6 +587,6 @@ mod tests {
             }),
         );
         let reopened = core.commit().expect("reopened via legacy open_panel");
-        assert!(has_text(&reopened.items, "J-Link 连接设置"));
+        assert!(has_text(&reopened.items, "调试器连接设置"));
     }
 }

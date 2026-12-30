@@ -290,6 +290,7 @@ pub(super) fn render(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                 }
                 Some(
                     view()
+                        .app_class(crate::ui::theme::CARD_HOVER_CLASS)
                         .flex()
                         .flex_col()
                         .w_full()
@@ -299,6 +300,7 @@ pub(super) fn render(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                         .bg(pal::card_bg())
                         .border_1()
                         .border_color(pal::BORDER)
+                        .hover(|h| h.border_color(pal::brand_border()).bg(pal::CARD_HOVER_BG))
                         .child(
                             text("设备操作")
                                 .text_xs()
@@ -316,6 +318,7 @@ pub(super) fn render(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                     return None;
                 }
                 let mut metric_card = view()
+                    .app_class(crate::ui::theme::CARD_HOVER_CLASS)
                     .flex()
                     .flex_col()
                     .w_full()
@@ -325,6 +328,7 @@ pub(super) fn render(ctx: &StudioCtx, _block: &Value) -> AnyElement {
                     .bg(pal::card_bg())
                     .border_1()
                     .border_color(pal::BORDER)
+                    .hover(|h| h.border_color(pal::brand_border()).bg(pal::CARD_HOVER_BG))
                     .child(
                         text("运行与通信统计")
                             .text_xs()

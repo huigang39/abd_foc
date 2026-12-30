@@ -23,18 +23,37 @@ pub(super) fn handle_key(app: &mut ScopeTuiApp, key: event::KeyEvent, help: &mut
                 app.editing_control = false;
                 app.edit_buf.clear();
                 if let Some(idx) = app.control_table.selected() {
+                    let widget = app
+                        .controls
+                        .get(idx)
+                        .and_then(|c| c["widget"].as_str())
+                        .unwrap_or("number");
+                    let cleaned = rt_shared::strip_number_separators(&raw);
                     let parsed = if raw.eq_ignore_ascii_case("true") {
-                        json!(true)
+                        Some(json!(true))
                     } else if raw.eq_ignore_ascii_case("false") {
-                        json!(false)
-                    } else if let Ok(i) = raw.parse::<i64>() {
-                        json!(i)
-                    } else if let Ok(v) = raw.parse::<f64>() {
-                        json!(v)
+                        Some(json!(false))
+                    } else if let Ok(i) = cleaned.parse::<i64>() {
+                        Some(json!(i))
+                    } else if let Ok(v) = cleaned.parse::<f64>()
+                        && v.is_finite()
+                    {
+                        Some(json!(v))
+                    } else if matches!(widget, "slider" | "number") {
+                        None
                     } else {
-                        json!(raw)
+                        Some(json!(raw.clone()))
                     };
-                    app.apply_control_value(idx, parsed);
+                    if let Some(val) = parsed {
+                        app.apply_control_value(idx, val);
+                    } else {
+                        let msg = if app.zh {
+                            format!("输入格式无效: \"{raw}\" 不是有效数值")
+                        } else {
+                            format!("Invalid number format: \"{raw}\"")
+                        };
+                        app.set_status(msg, true);
+                    }
                 }
             }
             KeyCode::Backspace => {

@@ -59,16 +59,26 @@ impl Viewport {
     }
     fn layout(self, mut layout: PlotLayout, w: f64) -> PlotLayout {
         let (_, _, start, end) = layout.x_bounds;
-        let left = 72.;
-        let right = if layout.right.is_some() { 72. } else { 9. };
+        layout.left = self.scale_axis(&layout.left);
+        layout.right = layout.right.as_ref().map(|axis| self.scale_axis(axis));
+        let left = layout.left.width().max(56.);
+        let right = layout
+            .right
+            .as_ref()
+            .map_or(14., |axis| axis.width().max(56.));
+        let avail = w - left - right - 60.;
+        let gutter = if avail >= 58. && layout.gutter > 0. {
+            layout.gutter.min(82.).min(avail)
+        } else {
+            0.
+        };
+        layout.gutter = gutter;
         layout.x_bounds = (
             left,
-            (w - left - right).max(60.),
+            (w - left - right - gutter).max(60.),
             start + self.x.0 * (end - start),
             start + self.x.1 * (end - start),
         );
-        layout.left = self.scale_axis(&layout.left);
-        layout.right = layout.right.as_ref().map(|axis| self.scale_axis(axis));
         layout
     }
 }
@@ -186,16 +196,14 @@ pub fn characteristic_view(plot: ScopePlot, id: &'static str) -> AnyElement {
         let (w, h) = size.get();
         paint_chart_base(&base_plot, w, h, dark(), &layout.get()).finish()
     });
-    let drawing = computed(move || {
-        let base = base_drawing.get();
+    let overlay_drawing = computed(move || {
         let mouse = hover.get();
         let gesture = drag.get();
         let hx = mouse.filter(|_| gesture.is_none()).map(|p| p.0);
         if hx.is_none() && gesture.is_none() {
-            return base;
+            return Painter::new().finish();
         }
-        let painter =
-            paint_scope_hover(Painter::from(base), &plot, dark(), hx, None, &layout.get()).0;
+        let painter = paint_scope_hover(Painter::new(), &plot, dark(), hx, None, &layout.get()).0;
         match (gesture, mouse) {
             (Some(d), Some(to)) => d.paint(painter, area.get(), to),
             _ => painter,
@@ -211,6 +219,7 @@ pub fn characteristic_view(plot: ScopePlot, id: &'static str) -> AnyElement {
         }
     };
     view()
+        .relative()
         .flex_1()
         .min_h(px(0.))
         .w_full()
@@ -280,7 +289,14 @@ pub fn characteristic_view(plot: ScopePlot, id: &'static str) -> AnyElement {
             drag.set(None);
             hover.set(None);
         })
-        .child(canvas(move || Painter::from(drawing.get())).size_full())
+        .child(canvas(move || Painter::from(base_drawing.get())).size_full())
+        .child(
+            view()
+                .pointer_events(PointerEvents::None)
+                .absolute()
+                .inset(px(0.))
+                .child(canvas(move || Painter::from(overlay_drawing.get())).size_full()),
+        )
         .into_element()
 }
 

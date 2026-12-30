@@ -1,6 +1,7 @@
 #ifndef CURRENT_CONTROLLER_H
 #define CURRENT_CONTROLLER_H
 
+#include "math_constants.h"
 #include <stdbool.h>
 
 typedef struct {
@@ -29,7 +30,7 @@ typedef struct {
 static inline CurrentVector current_clarke(const float phase_a[3]) {
     return (CurrentVector){
         .alpha_a = (2.0f * phase_a[0] - phase_a[1] - phase_a[2]) * 0.3333333432674408f,
-        .beta_a = (phase_a[1] - phase_a[2]) * 0.5773502691896258f,
+        .beta_a = (phase_a[1] - phase_a[2]) * MATH_INV_SQRT3,
     };
 }
 

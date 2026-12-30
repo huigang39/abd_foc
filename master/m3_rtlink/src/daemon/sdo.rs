@@ -76,7 +76,7 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
     let flags = word(reply, 10);
     let min = f32::from_bits(word(reply, 14));
     let max = f32::from_bits(word(reply, 15));
-    let name = text_field(&reply[96..160]);
+    let name = text_field(&reply[112..160]);
     if name.is_empty()
         || !min.is_finite()
         || !max.is_finite()
@@ -112,7 +112,7 @@ fn description(reply: &[u8; 256]) -> Result<Value, String> {
         1 => "需停机修改",
         _ => "在线调整",
     };
-    let group = text_field(&reply[64..96]);
+    let group = text_field(&reply[64..112]);
     let mut entry = json!({
         "id":format!("sdo.{id:04X}"), "sdoId":id,"name":name,"label":name,
         "index":format!("0x{id:04X}"),"group":group,"section":section,
@@ -253,6 +253,15 @@ impl Client {
 
     pub fn has_pending_probe(&self) -> bool {
         self.startup_sound_requested
+    }
+
+    pub fn background_probe_active(&self) -> bool {
+        self.friction_requested
+            || self.startup_sound_requested
+            || self.job.as_ref().is_some_and(|job| {
+                job.command[2] == FRICTION
+                    || matches!(&job.completed, Completion::StartupSound(op) if op.is_background())
+            })
     }
 
     pub fn clear_friction(&mut self) {
@@ -637,15 +646,15 @@ impl Client {
 fn read_friction_table(reply: &[u8]) -> Result<Vec<Value>, String> {
     let tag = word(reply, 9);
     let mut models = Vec::new();
-    if tag & !15 != 0x3154_4600 {
+    if tag & !7 != 0x3154_4600 {
         return Ok(models);
     }
-    for slot in 0..4 {
+    for slot in 0..3 {
         if tag & (1 << slot) == 0 {
             continue;
         }
         let p: [f32; 8] = std::array::from_fn(|i| f32::from_bits(word(reply, 10 + slot * 8 + i)));
-        let target = 20 + 20 * slot;
+        let target = 30 + 20 * slot;
         let stribeck_ok =
             (p[3] == 0. && p[4] == 0. && p[5] == 0.) || (p[3] >= p[1] && p[4] >= p[1] && p[5] > 0.);
         let dynamic_ok =
@@ -682,11 +691,11 @@ impl Job {
         let thermal = meta >> 24 == 0x54;
         let mask = (meta >> 20) & 15;
         let slot = (meta >> 16) & 15;
-        let target = 20 + 20 * slot;
+        let target = 30 + 20 * slot;
         let mean = f64::from(meta & 0xffff) / 100.;
-        let all = thermal && mask == 15;
+        let all = thermal && mask == 7;
         if thermal
-            && (slot >= 4
+            && (slot >= 3
                 || (mask != 1 << slot && !all)
                 || (all && slot != self.command[3] / 3)
                 || (mean - target as f64).abs() > 10.0)
@@ -914,8 +923,8 @@ impl Job {
             if self.command[2] == FRICTION {
                 self.friction_page(&reply)?;
                 self.command[3] += 1;
-                let points = if self.staged[0]["temperatureMask"] == 15 {
-                    4
+                let points = if self.staged[0]["temperatureMask"] == 7 {
+                    3
                 } else {
                     1
                 };
@@ -1107,7 +1116,11 @@ pub(super) fn guarded_write(params: &Value) -> bool {
 
 fn check_write_context(state: &RtlinkDaemonState, params: &Value) -> Result<(), String> {
     if let Some(token) = params.get("expectedSdoVersion") {
-        let current_version = if let Some(tchl) = &state.tchl_active {
+        let current_version = if let Some(fsa) = &state.fsa_active {
+            json!([0, fsa.sdo.generation])
+        } else if let Some(co) = &state.canopen_active {
+            json!([0, co.sdo.generation])
+        } else if let Some(tchl) = &state.tchl_active {
             json!([0, tchl.sdo.generation])
         } else if let Some(huayan) = &state.huayan_active {
             json!([0, huayan.sdo.generation])
@@ -1155,11 +1168,7 @@ fn check_write_context(state: &RtlinkDaemonState, params: &Value) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn dispatch(
-    shared: &Mutex<RtlinkDaemonState>,
-    method: &str,
-    params: &Value,
-) -> Result<Value, String> {
+pub(super) fn dispatch(shared: &StateMutex, method: &str, params: &Value) -> Result<Value, String> {
     let mut session = None;
     let mut run = || -> Result<Value, String> {
         if method.starts_with("band.") {
@@ -1179,8 +1188,10 @@ pub(super) fn dispatch(
             if state.tchl_active.is_some()
                 || state.huayan_active.is_some()
                 || state.yt_active.is_some()
+                || state.fsa_active.is_some()
+                || state.canopen_active.is_some()
             {
-                return Err("当前外部 EtherCAT 设备暂不支持参数历史备份".into());
+                return Err("当前外部总线设备暂不支持参数历史备份".into());
             }
             let wait_deadline = Instant::now() + Duration::from_millis(250);
             while (state.sdo.running() || state.sdo.calibration_refresh.is_some())
@@ -1212,7 +1223,17 @@ pub(super) fn dispatch(
             drop(state);
             let (prof, path_opt, background) =
                 super::actions::parse_profile_description(&params_snapshot)?;
-            let preloaded_elf = preload_profile_elf(&prof, path_opt.as_deref());
+            let skip_preload = background
+                && shared
+                    .lock()
+                    .map(|g| g.should_skip_background_profile(&prof, path_opt.as_deref()))
+                    .unwrap_or(false);
+            let preloaded_elf = if skip_preload {
+                None
+            } else {
+                preload_profile_elf(&prof, path_opt.as_deref())
+            };
+            let scope_profile = params_snapshot.get("scopeProfile").cloned();
             let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
             let result = super::actions::finish_load_description(
                 &mut state,
@@ -1220,6 +1241,7 @@ pub(super) fn dispatch(
                 path_opt,
                 background,
                 preloaded_elf,
+                scope_profile,
             );
             return Ok(result);
         }
@@ -1341,20 +1363,147 @@ pub(super) fn dispatch(
             }
             return execute_state_action(&mut state, method, &sanitized);
         }
+        if method == "device.optimize_host" {
+            super::actions::check_assistant_context(&state, method, params)?;
+            let (target, nic, nic_label) =
+                super::actions::prepare_host_optimize(&mut state, params)?;
+            let elevated = realtime::is_process_elevated();
+            drop(state);
+            let outcome = crate::transport::host_tuning::optimize_host_realtime(
+                target,
+                &nic,
+                nic_label.as_deref(),
+                elevated,
+            )?;
+            let refreshed = matches!(
+                outcome,
+                crate::transport::host_tuning::HostOptimizeOutcome::Applied {
+                    restarted_nic: true,
+                    ..
+                }
+            )
+            .then(HardwareOptions::network_list);
+            let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+            return Ok(super::actions::apply_host_optimize_outcome(
+                &mut state, outcome, refreshed,
+            ));
+        }
         if method == "device.discover" {
             let kind = params["kind"].as_str().unwrap_or("probes").to_owned();
+            if kind == "ota_versions" {
+                drop(state);
+                let cat = crate::transport::ethernet::ota::fetch_cloud_version_catalog()?;
+                let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+                let count = state.apply_ota_version_catalog(cat);
+                state.revision += 1;
+                return Ok(json!({
+                    "kind": kind,
+                    "count": count,
+                    "state": state.build_full_state()
+                }));
+            }
+            if kind == "ethernet_devices" {
+                let host_hint = state.ethernet_host.clone();
+                let filter = crate::transport::ethernet::EthernetProtocol::try_parse(
+                    &state.ethernet_protocol,
+                )
+                .filter(|p| p.is_fsa());
+                drop(state);
+                let hint = (!host_hint.trim().is_empty()).then_some(host_hint.as_str());
+                let list = crate::transport::ethernet::discover_fsa_devices(
+                    hint,
+                    filter,
+                    Duration::from_millis(320),
+                );
+                let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+                let count = state.apply_discovered_fsa_devices(list, false);
+                state.revision += 1;
+                return Ok(json!({
+                    "kind": kind,
+                    "count": count,
+                    "state": state.build_full_state()
+                }));
+            }
+            if matches!(kind.as_str(), "auto" | "auto_poll") {
+                let poll_only = kind == "auto_poll";
+                if state.connected {
+                    return Ok(json!({
+                        "kind": kind,
+                        "changed": false,
+                        "count": 0,
+                        "state": Value::Null
+                    }));
+                }
+                let target_opt = params["target"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                let scope = target_opt
+                    .as_deref()
+                    .unwrap_or(state.transport.as_str())
+                    .to_owned();
+                let want_probes = matches!(scope.as_str(), "debugger" | "probes" | "startup");
+                let eff_transport = if scope == "startup" {
+                    state.transport.clone()
+                } else {
+                    scope
+                };
+                let eth_proto = state.ethernet_protocol.clone();
+                let eth_host = state.ethernet_host.clone();
+                let eth_devs_empty = state.ethernet_devices.is_empty();
+                let active_canfd = state.has_active_canfd_session();
+                drop(state);
+
+                let probes = want_probes.then(list_debugger_probes);
+                let adapters = (eff_transport == "ethernet").then(HardwareOptions::network_list);
+                let serials = (eff_transport == "serial").then(crate::serial::list_ports);
+                let canfds = (eff_transport == "can").then(|| {
+                    if active_canfd {
+                        crate::canfd::cached_or_active_adapters()
+                    } else {
+                        crate::canfd::list_adapters()
+                    }
+                });
+                let fsa_devices = (eff_transport == "ethernet"
+                    && eth_proto != "ethercat"
+                    && (!poll_only || eth_devs_empty))
+                    .then(|| {
+                        let filter =
+                            crate::transport::ethernet::EthernetProtocol::try_parse(&eth_proto)
+                                .filter(|p| p.is_fsa());
+                        let hint = (!eth_host.trim().is_empty()).then_some(eth_host.as_str());
+                        crate::transport::ethernet::discover_fsa_devices(
+                            hint,
+                            filter,
+                            Duration::from_millis(320),
+                        )
+                    });
+
+                let mut state = shared.lock().map_err(|_| "服务状态不可用")?;
+                return super::actions::apply_auto_discovered_hardware(
+                    &mut state,
+                    poll_only,
+                    target_opt.as_deref(),
+                    probes,
+                    adapters,
+                    serials,
+                    canfds,
+                    fsa_devices,
+                );
+            }
             if matches!(
                 kind.as_str(),
-                "probes" | "adapters" | "serial" | "canfd" | "all"
+                "probes" | "adapters" | "serial" | "can" | "all"
             ) {
                 let active_canfd = state.has_active_canfd_session();
                 drop(state);
-                let probes = matches!(kind.as_str(), "probes" | "all").then(list_probes);
+                let probes = matches!(kind.as_str(), "probes" | "all").then(list_debugger_probes);
                 let adapters =
                     matches!(kind.as_str(), "adapters" | "all").then(HardwareOptions::network_list);
                 let serials =
                     matches!(kind.as_str(), "serial" | "all").then(crate::serial::list_ports);
-                let canfds = if matches!(kind.as_str(), "canfd" | "all") {
+                let canfds = if matches!(kind.as_str(), "can" | "all") {
                     Some(if active_canfd {
                         crate::canfd::cached_or_active_adapters()
                     } else {
@@ -1409,6 +1558,15 @@ pub(super) fn dispatch(
                 | "sound.startup_clear"
                 | "sound.startup_preview"
         ) {
+            let wait_deadline = Instant::now() + Duration::from_millis(250);
+            while state.connected
+                && state.sdo.background_probe_active()
+                && Instant::now() < wait_deadline
+            {
+                drop(state);
+                thread::sleep(Duration::from_millis(2));
+                state = shared.lock().map_err(|_| "服务状态不可用")?;
+            }
             session = state.device_session.as_ref().map(|s| s.id);
             let (rx, device, log_msg) = startup_sound::begin(&mut state, method, params)?;
             session = Some(device);
@@ -1644,6 +1802,76 @@ pub(super) fn dispatch(
             }
             return Ok(res);
         }
+        if method.starts_with("sdo.") && state.connected && state.fsa_active.is_some() {
+            if state.fault_reset.is_some() && method != "sdo.read" {
+                return Err("正在清除故障, 请等待设备确认".into());
+            }
+            check_write_context(&state, params)?;
+            let silent = params["silent"] == true;
+            let msg = {
+                let fsa = state.fsa_active.as_mut().unwrap();
+                match method {
+                    "sdo.read" => {
+                        fsa.refresh_sdo()?;
+                        None
+                    }
+                    "sdo.write" => {
+                        let key = params["key"].as_str().ok_or("缺少参数 key")?;
+                        let val = as_f64(&params["value"])
+                            .or_else(|| params["value"].as_bool().map(|b| f64::from(u8::from(b))))
+                            .ok_or("参数须为有效数值")?;
+                        Some(fsa.write_sdo(key, val)?)
+                    }
+                    "sdo.save" => Some(fsa.save_sdo()?),
+                    _ => return Err("当前 FSA 执行器不支持该 SDO 操作".into()),
+                }
+            };
+            if !silent && let Some(m) = msg {
+                state.push_log("info", LogSource::Sdo, m);
+            }
+            state.revision += 1;
+            let res = state.build_full_state();
+            if !silent {
+                state.record_parameters(method, &res);
+            }
+            return Ok(res);
+        }
+        if method.starts_with("sdo.") && state.connected && state.canopen_active.is_some() {
+            if state.fault_reset.is_some() && method != "sdo.read" {
+                return Err("正在清除故障, 请等待设备确认".into());
+            }
+            check_write_context(&state, params)?;
+            let silent = params["silent"] == true;
+            let enabled = state.disable_available();
+            let msg = {
+                let co = state.canopen_active.as_mut().unwrap();
+                match method {
+                    "sdo.read" => {
+                        co.sdo.refresh(&mut co.master);
+                        None
+                    }
+                    "sdo.write" => {
+                        let key = params["key"].as_str().ok_or("缺少参数 key")?;
+                        let val = as_f64(&params["value"])
+                            .or_else(|| params["value"].as_bool().map(|b| f64::from(u8::from(b))))
+                            .ok_or("参数须为有效数值")?;
+                        Some(co.sdo.write(&mut co.master, key, val, enabled)?)
+                    }
+                    "sdo.save" => Some(co.sdo.save(&mut co.master, enabled)?),
+                    "sdo.restore" => Some(co.sdo.restore(&mut co.master, enabled)?),
+                    _ => return Err("未知 CANopen SDO 操作".into()),
+                }
+            };
+            if !silent && let Some(m) = msg {
+                state.push_log("info", LogSource::Sdo, m);
+            }
+            state.revision += 1;
+            let res = state.build_full_state();
+            if !silent {
+                state.record_parameters(method, &res);
+            }
+            return Ok(res);
+        }
         if method.starts_with("sdo.") && state.connected && state.yt_active.is_some() {
             if state.fault_reset.is_some() && method != "sdo.read" {
                 return Err("正在清除故障, 请等待设备确认".into());
@@ -1704,6 +1932,15 @@ pub(super) fn dispatch(
         }
         if !method.starts_with("sdo.") || !state.connected || !state.has_seqlock_mailbox() {
             return execute_state_action(&mut state, method, params);
+        }
+        let wait_deadline = Instant::now() + Duration::from_millis(250);
+        while state.connected
+            && state.sdo.background_probe_active()
+            && Instant::now() < wait_deadline
+        {
+            drop(state);
+            thread::sleep(Duration::from_millis(2));
+            state = shared.lock().map_err(|_| "服务状态不可用")?;
         }
         let silent = params["silent"] == true;
         if state.fault_reset.is_some() && method != "sdo.read" {

@@ -1132,8 +1132,8 @@ pub(super) fn header(values: &Value) -> Result<String, String> {
             || (f.value as f32) < f.min as f32
             || (f.value as f32) > f.max as f32
             || !f.value.is_finite()
-            || f.name.len() >= 64
-            || f.group.len() >= 32
+            || f.name.len() >= 48
+            || f.group.len() >= 48
             || f.unit.len() >= 16
         {
             return Err(format!(

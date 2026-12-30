@@ -427,7 +427,7 @@ static void test_nan_and_calibration_kind_guards(void) {
     d.config.calibration_enabled = false;
     d.config.encoder_calibration_enabled = false;
     d.config.friction_identification_enabled = true;
-    d.config.torque_ripple_identification_enabled = false;
+    d.config.harmonic_reducer_torque_ripple_identification_enabled = false;
     d.command.valid = true;
     d.command.calibrate = true;
     d.command.calibration_kind = 4u;
@@ -439,7 +439,7 @@ static void test_nan_and_calibration_kind_guards(void) {
     d.reset_pending = true;
     d.command.calibrate = false;
     fault_update_diagnostics(&d, &(DriveMonitor){0}, 3000u, 1000u);
-    d.config.torque_ripple_identification_enabled = true;
+    d.config.harmonic_reducer_torque_ripple_identification_enabled = true;
     d.command.calibrate = true;
     d.command.calibration_kind = 5u;
     fault_update_diagnostics(&d, &(DriveMonitor){0}, 4000u, 1000u);

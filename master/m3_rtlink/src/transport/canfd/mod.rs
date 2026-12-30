@@ -1,10 +1,101 @@
+pub mod canopen;
+
 use crate::transport::profile::MailboxTargetRoute;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanProtocol {
+    #[default]
+    CanFd,
+    Canopen,
+}
+
+impl CanProtocol {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "canopen" | "cia402" | "cia301" | "can_open" => Self::Canopen,
+            _ => Self::CanFd,
+        }
+    }
+
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "canfd" | "can-fd" | "can_fd" => Some(Self::CanFd),
+            "canopen" | "cia402" | "cia301" | "can_open" => Some(Self::Canopen),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CanFd => "canfd",
+            Self::Canopen => "canopen",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CanFd => "CAN-FD",
+            Self::Canopen => "CANopen (CiA 301/402)",
+        }
+    }
+}
+
+pub trait CanBusIo: Send {
+    fn clear_rx(&mut self);
+    fn send_classic(&mut self, id: u32, extended: bool, payload: &[u8]) -> Result<(), String>;
+    fn receive_classic(&mut self, timeout_ms: i32) -> Result<Vec<CanFdFrame>, String>;
+}
+
+impl<T: CanBusIo + ?Sized> CanBusIo for Box<T> {
+    fn clear_rx(&mut self) {
+        (**self).clear_rx();
+    }
+
+    fn send_classic(&mut self, id: u32, extended: bool, payload: &[u8]) -> Result<(), String> {
+        (**self).send_classic(id, extended, payload)
+    }
+
+    fn receive_classic(&mut self, timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
+        (**self).receive_classic(timeout_ms)
+    }
+}
+
+#[derive(Default)]
+pub struct MemoryCanBus {
+    pub tx_frames: Vec<CanFdFrame>,
+    pub rx_queue: VecDeque<CanFdFrame>,
+}
+
+impl CanBusIo for MemoryCanBus {
+    fn clear_rx(&mut self) {
+        self.rx_queue.clear();
+    }
+
+    fn send_classic(&mut self, id: u32, extended: bool, payload: &[u8]) -> Result<(), String> {
+        if payload.len() > 8 {
+            return Err("经典 CAN 2.0 帧负载长度超过 8 字节".into());
+        }
+        self.tx_frames.push(CanFdFrame {
+            id,
+            extended,
+            brs: false,
+            data: payload.to_vec(),
+            timestamp_us: 0,
+        });
+        Ok(())
+    }
+
+    fn receive_classic(&mut self, _timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
+        Ok(self.rx_queue.drain(..).collect())
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -346,15 +437,15 @@ pub fn capability() -> crate::transport::AdapterCapability {
     {
         if find_zlgcan_library().is_some() {
             return crate::transport::AdapterCapability {
-                kind: crate::transport::TransportKind::CanFd,
-                name: "CAN-FD (ZLG USBCANFD)",
+                kind: crate::transport::TransportKind::Can,
+                name: "can",
                 available: true,
-                reason: crate::transport::tr("zlgcan.dll ready", "ZLG CAN-FD 驱动已就绪"),
+                reason: crate::transport::tr("zlgcan.dll ready", "ZLG CAN/CAN-FD 驱动已就绪"),
             };
         }
         crate::transport::AdapterCapability {
-            kind: crate::transport::TransportKind::CanFd,
-            name: "CAN-FD",
+            kind: crate::transport::TransportKind::Can,
+            name: "can",
             available: false,
             reason: crate::transport::tr(
                 "zlgcan.dll x64 SDK not found; set ZLGCAN_LIBRARY",
@@ -366,8 +457,8 @@ pub fn capability() -> crate::transport::AdapterCapability {
     {
         let adapters = linux::discover_socketcan_adapters();
         crate::transport::AdapterCapability {
-            kind: crate::transport::TransportKind::CanFd,
-            name: "CAN-FD (Linux SocketCAN)",
+            kind: crate::transport::TransportKind::Can,
+            name: "can",
             available: true,
             reason: if adapters.is_empty() {
                 crate::transport::tr(
@@ -385,12 +476,12 @@ pub fn capability() -> crate::transport::AdapterCapability {
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         crate::transport::AdapterCapability {
-            kind: crate::transport::TransportKind::CanFd,
-            name: "CAN-FD",
+            kind: crate::transport::TransportKind::Can,
+            name: "can",
             available: false,
             reason: crate::transport::tr(
-                "CAN-FD driver is supported on Windows (ZLG) and Linux (SocketCAN)",
-                "CAN-FD 驱动当前支持 Windows (ZLG) 与 Linux (SocketCAN)",
+                "CAN driver is supported on Windows (ZLG) and Linux (SocketCAN)",
+                "CAN 驱动当前支持 Windows (ZLG) 与 Linux (SocketCAN)",
             ),
         }
     }
@@ -420,6 +511,8 @@ mod win_zlg {
     const TX_ECHO_FLAG: u8 = 0x20;
     const CANFD_BRS: u8 = 0x01;
     const INIT_CFG_SIZE: usize = 32;
+    const TX_CLASSIC_DATA_SIZE: usize = 20;
+    const RX_CLASSIC_DATA_SIZE: usize = 24;
     const TX_FD_DATA_SIZE: usize = 76;
     const RX_FD_DATA_SIZE: usize = 80;
 
@@ -461,6 +554,8 @@ mod win_zlg {
         clear_buffer: DeviceCallFn,
         get_property: GetPropertyFn,
         release_property: ReleasePropertyFn,
+        transmit: TransmitFdFn,
+        receive: ReceiveFdFn,
         transmit_fd: TransmitFdFn,
         receive_fd: ReceiveFdFn,
     }
@@ -560,6 +655,8 @@ mod win_zlg {
                         clear_buffer: load_proc(module, "ZCAN_ClearBuffer")?,
                         get_property: load_proc(module, "GetIProperty")?,
                         release_property: load_proc(module, "ReleaseIProperty")?,
+                        transmit: load_proc(module, "ZCAN_Transmit")?,
+                        receive: load_proc(module, "ZCAN_Receive")?,
                         transmit_fd: load_proc(module, "ZCAN_TransmitFD")?,
                         receive_fd: load_proc(module, "ZCAN_ReceiveFD")?,
                     })
@@ -715,7 +812,9 @@ mod win_zlg {
         pub info: CanFdAdapterInfo,
         pub nominal_bps: u32,
         pub data_bps: u32,
+        pub classic_only: bool,
         rx_buf: Vec<u8>,
+        classic_rx_buf: Vec<u8>,
     }
 
     unsafe impl Send for ZlgCanFdChannel {}
@@ -726,6 +825,24 @@ mod win_zlg {
             nominal_bps: u32,
             data_bps: u32,
             termination: bool,
+        ) -> Result<Self, String> {
+            Self::open_with_mode(adapter_id, nominal_bps, data_bps, termination, false)
+        }
+
+        pub fn open_classic(
+            adapter_id: &str,
+            nominal_bps: u32,
+            termination: bool,
+        ) -> Result<Self, String> {
+            Self::open_with_mode(adapter_id, nominal_bps, nominal_bps, termination, true)
+        }
+
+        fn open_with_mode(
+            adapter_id: &str,
+            nominal_bps: u32,
+            data_bps: u32,
+            termination: bool,
+            classic_only: bool,
         ) -> Result<Self, String> {
             let api = get_api()?;
             let (dev_type, dev_idx, ch_idx) = parse_adapter_id(adapter_id);
@@ -798,21 +915,52 @@ mod win_zlg {
                 };
 
                 let cfg_res = (|| -> Result<*mut c_void, String> {
-                    set_prop(&format!("{ch_idx}/protocol"), "1")?;
-                    set_prop(&format!("{ch_idx}/canfd_standard"), "0")?;
-                    set_prop(
-                        &format!("{ch_idx}/canfd_abit_baud_rate"),
-                        &nominal_bps.to_string(),
-                    )?;
-                    set_prop(
-                        &format!("{ch_idx}/canfd_dbit_baud_rate"),
-                        &data_bps.to_string(),
-                    )?;
+                    if classic_only {
+                        if set_prop(&format!("{ch_idx}/protocol"), "0").is_ok() {
+                            let _ =
+                                set_prop(&format!("{ch_idx}/baud_rate"), &nominal_bps.to_string());
+                            let _ = set_prop(
+                                &format!("{ch_idx}/canfd_abit_baud_rate"),
+                                &nominal_bps.to_string(),
+                            );
+                            let _ = set_prop(
+                                &format!("{ch_idx}/canfd_dbit_baud_rate"),
+                                &nominal_bps.to_string(),
+                            );
+                        } else {
+                            set_prop(&format!("{ch_idx}/protocol"), "1")?;
+                            set_prop(&format!("{ch_idx}/canfd_standard"), "0")?;
+                            set_prop(
+                                &format!("{ch_idx}/canfd_abit_baud_rate"),
+                                &nominal_bps.to_string(),
+                            )?;
+                            set_prop(
+                                &format!("{ch_idx}/canfd_dbit_baud_rate"),
+                                &nominal_bps.to_string(),
+                            )?;
+                        }
+                    } else {
+                        set_prop(&format!("{ch_idx}/protocol"), "1")?;
+                        set_prop(&format!("{ch_idx}/canfd_standard"), "0")?;
+                        set_prop(
+                            &format!("{ch_idx}/canfd_abit_baud_rate"),
+                            &nominal_bps.to_string(),
+                        )?;
+                        set_prop(
+                            &format!("{ch_idx}/canfd_dbit_baud_rate"),
+                            &data_bps.to_string(),
+                        )?;
+                    }
 
                     let mut init_cfg = [0u8; INIT_CFG_SIZE];
-                    init_cfg[0..4].copy_from_slice(&1u32.to_le_bytes());
+                    let can_type_val = if classic_only { 0u32 } else { 1u32 };
+                    init_cfg[0..4].copy_from_slice(&can_type_val.to_le_bytes());
                     init_cfg[8..12].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
-                    let ch = (api.init_can)(dev, ch_idx, init_cfg.as_ptr());
+                    let mut ch = (api.init_can)(dev, ch_idx, init_cfg.as_ptr());
+                    if ch.is_null() && classic_only {
+                        init_cfg[0..4].copy_from_slice(&1u32.to_le_bytes());
+                        ch = (api.init_can)(dev, ch_idx, init_cfg.as_ptr());
+                    }
                     if ch.is_null() {
                         return Err(format!(
                             "初始化 CAN{ch_idx} 失败 (波特率 {} / {} bps)",
@@ -858,7 +1006,9 @@ mod win_zlg {
                     },
                     nominal_bps,
                     data_bps,
+                    classic_only,
                     rx_buf: vec![0u8; RX_FD_DATA_SIZE * 64],
+                    classic_rx_buf: vec![0u8; RX_CLASSIC_DATA_SIZE * 64],
                 })
             }
         }
@@ -869,6 +1019,86 @@ mod win_zlg {
                     let _ = (self.api.clear_buffer)(self.channel);
                 }
             }
+        }
+
+        pub fn send_classic(&self, id: u32, extended: bool, payload: &[u8]) -> Result<(), String> {
+            if self.channel.is_null() {
+                return Err("CAN 通道已关闭".into());
+            }
+            if payload.len() > 8 {
+                return Err("经典 CAN 2.0 帧负载长度超过 8 字节".into());
+            }
+            let mut raw = [0u8; TX_CLASSIC_DATA_SIZE];
+            let can_id = (id & if extended { 0x1FFF_FFFF } else { 0x7FF })
+                | if extended { CAN_EFF_FLAG } else { 0 };
+            raw[0..4].copy_from_slice(&can_id.to_le_bytes());
+            raw[4] = payload.len() as u8;
+            raw[8..8 + payload.len()].copy_from_slice(payload);
+            let sent = unsafe { (self.api.transmit)(self.channel, raw.as_ptr(), 1) };
+            if sent == 1 {
+                Ok(())
+            } else {
+                Err("CAN 2.0 帧发送失败, 请检查总线波特率与终端电阻及目标节点连接".into())
+            }
+        }
+
+        pub fn receive_classic_batch(
+            &mut self,
+            timeout_ms: i32,
+        ) -> Result<Vec<CanFdFrame>, String> {
+            if self.channel.is_null() {
+                return Err("CAN 通道已关闭".into());
+            }
+            let count = unsafe {
+                (self.api.receive)(
+                    self.channel,
+                    self.classic_rx_buf.as_mut_ptr(),
+                    64,
+                    timeout_ms,
+                )
+            };
+            if count == 0xFFFF_FFFF {
+                return Err("CAN 接收异常, 适配器可能已断开".into());
+            }
+            let mut out = Vec::new();
+            if (1..=64).contains(&count) {
+                out.reserve(count as usize);
+                for i in 0..(count as usize) {
+                    let off = i * RX_CLASSIC_DATA_SIZE;
+                    let raw_id = u32::from_le_bytes(
+                        self.classic_rx_buf[off..off + 4]
+                            .try_into()
+                            .unwrap_or([0; 4]),
+                    );
+                    let len = (self.classic_rx_buf[off + 4] as usize).min(8);
+                    let pad = self.classic_rx_buf[off + 5];
+                    if (raw_id & CAN_INVALID_FLAGS) != 0 || (pad & TX_ECHO_FLAG) != 0 {
+                        continue;
+                    }
+                    let ts = u64::from_le_bytes(
+                        self.classic_rx_buf[off + 16..off + 24]
+                            .try_into()
+                            .unwrap_or([0; 8]),
+                    );
+                    out.push(CanFdFrame {
+                        id: raw_id & 0x1FFF_FFFF,
+                        extended: (raw_id & CAN_EFF_FLAG) != 0,
+                        brs: false,
+                        data: self.classic_rx_buf[off + 8..off + 8 + len].to_vec(),
+                        timestamp_us: ts,
+                    });
+                }
+            }
+            if out.is_empty()
+                && let Ok(fd_frames) = self.receive_batch(0)
+            {
+                for f in fd_frames {
+                    if f.data.len() <= 8 {
+                        out.push(f);
+                    }
+                }
+            }
+            Ok(out)
         }
 
         pub fn send_fd(
@@ -1170,10 +1400,26 @@ impl ZlgCanFdChannel {
         _data_bps: u32,
         _termination: bool,
     ) -> Result<Self, String> {
-        Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
+        Err("CAN 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
+    }
+
+    pub fn open_classic(
+        _adapter_id: &str,
+        _nominal_bps: u32,
+        _termination: bool,
+    ) -> Result<Self, String> {
+        Err("CAN 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
     }
 
     pub fn clear_buffer(&self) {}
+
+    pub fn send_classic(&self, _id: u32, _extended: bool, _payload: &[u8]) -> Result<(), String> {
+        Err("CAN 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
+    }
+
+    pub fn receive_classic_batch(&mut self, _timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
+        Err("CAN 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
+    }
 
     pub fn send_fd(
         &self,
@@ -1238,6 +1484,20 @@ impl ZlgCanFdChannel {
 
     pub fn send_software_reboot(&self, _node_id: u8, _sdo_req_base: u16) -> Result<(), String> {
         Err("CAN-FD 驱动当前支持 Windows x64 与 Linux SocketCAN".into())
+    }
+}
+
+impl CanBusIo for ZlgCanFdChannel {
+    fn clear_rx(&mut self) {
+        self.clear_buffer();
+    }
+
+    fn send_classic(&mut self, id: u32, extended: bool, payload: &[u8]) -> Result<(), String> {
+        ZlgCanFdChannel::send_classic(self, id, extended, payload)
+    }
+
+    fn receive_classic(&mut self, timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
+        self.receive_classic_batch(timeout_ms)
     }
 }
 

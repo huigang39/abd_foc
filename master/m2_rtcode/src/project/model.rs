@@ -374,7 +374,7 @@ mod fingerprint_tests {
     #[test]
     fn zero_clone_configuration_fingerprint_matches_legacy_json_tree() {
         let root = crate::workspace_root();
-        for name in ["NEO_75H_LD", "YITA_100P"] {
+        for name in ["NEO_75H_LD", "YITA_100P_C"] {
             let path = root.join(format!("projects/{name}/{name}.rtcode.json"));
             let raw: Value =
                 serde_json::from_slice(&std::fs::read(&path).unwrap()).expect("valid json");

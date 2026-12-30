@@ -51,8 +51,14 @@ bool algorithm_friction_step(
     return friction_step(config, state, velocity, reference, reference_valid, dt, output);
 }
 
-bool algorithm_harmonic_correction(
-    const TorqueHarmonicConfig *config, float phase, float velocity, float output_phase,
-    float output_velocity, float dt, float *output) {
-    return torque_harmonic_correction(config, phase, velocity, output_phase, output_velocity, dt, output);
+bool algorithm_harmonic_reducer_torque_harmonic_correction(
+    const HarmonicReducerTorqueHarmonicConfig *config,
+    float phase,
+    float velocity,
+    float output_phase,
+    float output_velocity,
+    float dt,
+    float *output) {
+    return harmonic_reducer_torque_harmonic_correction(
+        config, phase, velocity, output_phase, output_velocity, dt, output);
 }

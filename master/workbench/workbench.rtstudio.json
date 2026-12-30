@@ -161,6 +161,12 @@
       "file": "pages/operate_stats.json"
     },
     {
+      "id": "op::bench",
+      "workspace": "operate",
+      "title": "志方台架",
+      "file": "pages/operate_bench.json"
+    },
+    {
       "id": "test",
       "workspace": "test",
       "title": "测试",
@@ -267,7 +273,7 @@
       "target": "settings",
       "title": "打开连接设置",
       "action": "点击顶部\"连接设置\"",
-      "hint": "查看 J-Link, EtherCAT, CAN-FD 或 Serial 的连接选项. 这一步不会连接设备.",
+      "hint": "查看调试器, 以太网, CAN 或串口的连接选项. 这一步不会连接设备.",
       "icon": "settings",
       "popover": "connection"
     },
@@ -495,20 +501,20 @@
       "valuePath": "$link/transport",
       "options": [
         {
-          "value": "jlink",
-          "label": "J-Link"
+          "value": "debugger",
+          "label": "调试器"
         },
         {
-          "value": "ethercat",
-          "label": "EtherCAT"
+          "value": "ethernet",
+          "label": "以太网"
         },
         {
-          "value": "canfd",
-          "label": "CAN-FD"
+          "value": "can",
+          "label": "CAN"
         },
         {
           "value": "serial",
-          "label": "Serial"
+          "label": "串口"
         }
       ],
       "onChange": {
@@ -923,6 +929,10 @@
         {
           "id": "op::stats",
           "file": "pages/operate_stats.json"
+        },
+        {
+          "id": "op::bench",
+          "file": "pages/operate_bench.json"
         }
       ]
     },

@@ -28,6 +28,16 @@
       "source": "https://static.crates.io/crates/enumn/enumn-0.1.14.crate",
       "sha256": "2f9ed6b3789237c8a0c1c505af1c7eb2c560df6186f01b098c3a1064ea532f38",
       "changes": ["Remove development dependencies for offline application builds."]
+    },
+    {
+      "name": "nsh-platform-windows",
+      "version": "0.9.0",
+      "source": "https://static.crates.io/crates/nsh-platform-windows/nsh-platform-windows-0.9.0.crate",
+      "sha256": "cc4854f4c7d23fa6d0633adafcb60abbeeb3c626470ae142f008a3dc2018c999",
+      "changes": [
+        "Disable RichEdit IMF_AUTOFONT, IMF_AUTOFONTSIZEADJUST, and IMF_DUALFONT so East Asian IME and non-ANSI runs never substitute Calibri for newly typed characters.",
+        "Reset committed and newly inserted plain-text input runs to the host default CHARFORMAT2W via TOM without affecting selection, neighboring runs, keyboard layout, or undo grouping."
+      ]
     }
   ]
 }

@@ -44,7 +44,7 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                         .items_center()
                         .w_full()
                         .gap(px(4.0))
-                        .indicator_class("inset-x-0 rounded-[8px] shadow-xs transition-all ease-spring-[560,36]")
+                        .indicator_class(crate::ui::theme::RAIL_INDICATOR_CLASS)
                         .indicator_style(|s| {
                             s.bg(pal::brand_soft())
                                 .border_1()
@@ -73,7 +73,7 @@ pub(super) fn render_activity_rail(ctx: &StudioCtx) -> AnyElement {
                         palette_tabs = palette_tabs.child(
                             tab()
                                 .selected(move || ws_sig_sel.get() == id_sel)
-                                .app_class("transition-transform duration-150 ease-out active:scale-[0.90]")
+                                .app_class(crate::ui::theme::NAV_RAIL_ITEM_HOVER_CLASS)
                                 .relative()
                                 .flex()
                                 .items_center()

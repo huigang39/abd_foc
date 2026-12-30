@@ -991,7 +991,7 @@ pub(super) fn start_with_dc_fallback(
         let _ = master.exchange_cycle(2_000);
         return Ok((false, 0));
     }
-    let _ = master.stop();
+    master.enter_preop()?;
     let period_us = dc_period_for_hz(sample_hz);
     master.map()?;
     let _ = master.set_watchdog(slave, SM_WATCHDOG_TIMEOUT_MS);
@@ -1032,6 +1032,7 @@ pub(super) struct HuayanRuntimeState {
     pub(super) host_command_entries: Vec<Value>,
     pub(super) tuning_groups: Vec<Value>,
     pub(super) diagnostic_profile: Value,
+    pub(super) scope_profile: Value,
     pub(super) workflows: Vec<Value>,
     pub(super) latched_1f: bool,
     pub(super) last_raw_pos_counts: Option<i32>,
@@ -1064,6 +1065,7 @@ impl HuayanRuntimeState {
             host_command_entries: Vec::new(),
             tuning_groups: Vec::new(),
             diagnostic_profile: Value::Null,
+            scope_profile: Value::Null,
             workflows: Vec::new(),
             latched_1f: false,
             last_raw_pos_counts: Some(initial_pos),
@@ -1090,6 +1092,7 @@ impl HuayanRuntimeState {
         self.host_command_entries = catalog::build_host_command_entries(&mode_labels);
         self.tuning_groups = catalog::build_tuning_groups(&self.sdo.entries);
         self.diagnostic_profile = diagnostics::build_profile(&self.info);
+        self.scope_profile = catalog::build_scope_profile(&self.info, &self.layout);
         self.workflows = catalog::build_workflows();
         self.mode_options = mode_options;
         self.mode_labels = mode_labels;

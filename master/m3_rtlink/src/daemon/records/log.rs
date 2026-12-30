@@ -45,8 +45,13 @@ impl LogSource {
 
     pub fn from_action(action: &str) -> Self {
         match action {
-            "device.connect" | "device.disconnect" | "device.discover" | "device.identify"
-            | "device.configure" | "device.reboot" => Self::Connect,
+            "device.connect"
+            | "device.disconnect"
+            | "device.discover"
+            | "device.identify"
+            | "device.configure"
+            | "device.reboot"
+            | "device.optimize_host" => Self::Connect,
             "device.enable" | "device.disable" | "device.toggle" | "device.clear_fault" => {
                 Self::Control
             }
@@ -66,6 +71,7 @@ impl LogSource {
             _ if action.starts_with("flash.") || action.starts_with("update.") => Self::Flash,
             _ if action.starts_with("pdo.")
                 || action.starts_with("waveform.")
+                || action.starts_with("trajectory.")
                 || action.starts_with("control.") =>
             {
                 Self::Control
@@ -116,6 +122,10 @@ mod tests {
             LogSource::Connect
         );
         assert_eq!(LogSource::from_action("device.reboot"), LogSource::Connect);
+        assert_eq!(
+            LogSource::from_action("device.optimize_host"),
+            LogSource::Connect
+        );
         assert_eq!(LogSource::from_action("device.enable"), LogSource::Control);
         assert_eq!(
             LogSource::from_action("device.clear_fault"),

@@ -87,11 +87,13 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
         .collect();
     let c = ctx.clone();
     let saved_toc = use_context::<PageTocRegistry>();
+    let saved_cols = use_context::<PageParamColumns>().unwrap_or_else(PageParamColumns::new);
 
     dynamic(move || {
         if let Some(ref t) = saved_toc {
             provide_context(t.clone());
         }
+        provide_context(saved_cols.clone());
         with_tracked_data(&c, false, false, |dc| {
             let Some(mod_doc) = dc.code["moduleCatalog"]
                 .as_array()

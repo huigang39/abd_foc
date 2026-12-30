@@ -1,28 +1,56 @@
 use super::*;
 pub(super) fn channel_picker(
+    ctx: &StudioCtx,
+    panel_id: &str,
     controls: ChannelControls,
+    group_channels: Option<&ScopeGroupChannels>,
     defs: Vec<Value>,
     vis: Vec<String>,
 ) -> AnyElement {
-    channel_picker_inner(controls, defs, vis, false)
+    channel_picker_inner(
+        ctx.clone(),
+        panel_id.to_owned(),
+        controls,
+        group_channels.cloned(),
+        defs,
+        vis,
+        false,
+    )
 }
 
-pub(super) fn channel_picker_compact(controls: ChannelControls) -> AnyElement {
+pub(super) fn channel_picker_compact(
+    ctx: &StudioCtx,
+    panel_id: &str,
+    controls: ChannelControls,
+) -> AnyElement {
     let local_controls = ChannelControls {
         add_ch_pop_open: signal(false),
         add_ch_query: signal(String::new()),
         ..controls
     };
+    let c = ctx.clone();
+    let pid = panel_id.to_owned();
     dynamic(move || {
         let defs = local_controls.channel_defs_memo.get();
         let vis = local_controls.visible_channels.get();
-        channel_picker_inner(local_controls, defs, vis, true)
+        channel_picker_inner(
+            c.clone(),
+            pid.clone(),
+            local_controls,
+            None,
+            defs,
+            vis,
+            true,
+        )
     })
     .into_element()
 }
 
 fn channel_picker_inner(
+    ctx: StudioCtx,
+    panel_id: String,
     controls: ChannelControls,
+    group_channels: Option<ScopeGroupChannels>,
     defs: Vec<Value>,
     vis: Vec<String>,
     compact: bool,
@@ -266,17 +294,57 @@ fn channel_picker_inner(
                     results,
                     move |chosen: &SharedString| {
                         let cid = chosen.to_string();
+                        if !compact && let Some(ref gc) = group_channels {
+                            let sub_ids = gc.group.get_untracked();
+                            let ordered_keys = std::iter::once(gc.root.clone()).chain(
+                                sub_ids
+                                    .into_iter()
+                                    .map(|id| format!("{}::sub{id}", gc.root)),
+                            );
+                            let existing_owner = {
+                                let map = gc.panes.borrow();
+                                ordered_keys.into_iter().find_map(|k| {
+                                    let ctrl = *map.get(&k)?;
+                                    ctrl.visible_channels
+                                        .get_untracked()
+                                        .iter()
+                                        .any(|x| x == &cid)
+                                        .then_some(ctrl)
+                                })
+                            };
+                            if let Some(owner_ctrl) = existing_owner {
+                                let mut next = owner_ctrl.visible_channels.get_untracked();
+                                let mut set = owner_ctrl.hidden_channels.get_untracked();
+                                if !set.remove(&cid) {
+                                    next.retain(|x| x != &cid);
+                                    owner_ctrl.visible_channels.set(next);
+                                }
+                                owner_ctrl.hidden_channels.set(set);
+                                owner_ctrl.user_customized.set(true);
+                                return;
+                            }
+                        }
                         let mut next = visible_channels.get_untracked();
-                        if let Some(pos) = next.iter().position(|x| x == &cid) {
-                            next.remove(pos);
+                        let mut set = hidden_channels.get_untracked();
+                        let was_hidden = set.remove(&cid);
+                        let added_or_shown = if let Some(pos) = next.iter().position(|x| x == &cid)
+                        {
+                            if was_hidden {
+                                true
+                            } else {
+                                next.remove(pos);
+                                false
+                            }
                         } else {
                             next.push(cid.clone());
-                        }
-                        let mut set = hidden_channels.get_untracked();
-                        set.remove(&cid);
+                            true
+                        };
                         hidden_channels.set(set);
                         user_customized.set(true);
                         visible_channels.set(next);
+                        if added_or_shown {
+                            ctx.remove_channel_from_sibling_panes(&panel_id, &cid);
+                        }
                     },
                 )),
         )

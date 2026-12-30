@@ -5,8 +5,9 @@ use super::*;
 use crate::ui::{
     theme::{dark, icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, action_btn_flex, choice_bar_reactive, dropdown_select,
-        instrument_panel, num_input_box, section_card, status_badge, toggle_reactive,
+        BtnTone, action_btn, action_btn_flex, choice_bar_reactive, compact_icon_btn_stateful,
+        dropdown_select, instrument_panel, num_input_box, section_card, status_badge,
+        toggle_reactive,
     },
 };
 use bode_canvas::{BodeRenderInput, paint_bode_canvas};
@@ -353,10 +354,10 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                     );
                                 },
                             ))
-                            .child(action_btn(
-                                "清空",
-                                Some("trash"),
-                                BtnTone::Outline,
+                            .child(compact_icon_btn_stateful(
+                                "trash",
+                                "清空辨识数据",
+                                false,
                                 !has_pts || st.running,
                                 move || {
                                     c_clr.call_rtlink("sysid.clear", json!({}), None);
@@ -515,23 +516,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         if !st.points.is_empty() || st.reference.is_some() || st.running {
                             return view().into_element();
                         }
-                        view()
-                            .pointer_events(PointerEvents::None)
-                            .absolute()
-                            .inset_0()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .gap_1p5()
-                            .child(icon_svg("bode", 26.0).text_color(pal::TEXT_FAINT))
-                            .child(
-                                text("暂无频率响应曲线")
-                                    .text_sm()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(pal::TEXT_SECONDARY),
-                            )
-                            .into_element()
+                        crate::ui::widgets::empty_state_overlay("bode", "暂无频率响应曲线")
                     })),
             )
             .child(dynamic(move || {
@@ -728,6 +713,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .gap_1()
                 .child(
                     view()
+                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .items_center()
@@ -741,6 +727,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 )
                 .child(
                     view()
+                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .items_center()
@@ -793,6 +780,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .child(spacing_bar)
                 .child(
                     view()
+                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .w_full()
@@ -822,6 +810,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 )
                 .child(
                     view()
+                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .w_full()
@@ -865,6 +854,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 )
                 .child(
                     view()
+                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .w_full()
@@ -894,6 +884,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 )
                 .child(
                     view()
+                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
                         .w_full()
@@ -920,9 +911,13 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         return view().into_element();
                     }
                     view()
+                        .test_id("sysid-aliasing-warn")
                         .flex()
                         .flex_row()
-                        .items_center()
+                        .items_start()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
                         .gap_1p5()
                         .px_2p5()
                         .py_1p5()
@@ -930,11 +925,18 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         .bg(pal::WARNING_SOFT)
                         .border_1()
                         .border_color(pal::WARNING_BORDER)
-                        .child(icon_svg("triangle-alert", 13.0).text_color(pal::WARNING))
+                        .child(
+                            icon_svg("triangle-alert", 13.0)
+                                .flex_shrink_0()
+                                .mt(px(1.5))
+                                .text_color(pal::WARNING),
+                        )
                         .child(
                             text(format!(
                                 "终止频率接近当前采样率 ({live_hz:.0} Hz) 混叠区, 建议提高采样率或降低终止频率"
                             ))
+                            .flex_1()
+                            .min_w(px(0.0))
                             .text_xs()
                             .text_color(pal::WARNING),
                         )
@@ -957,31 +959,38 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .flex_col()
                 .w_full()
                 .gap_2()
-                .child(if st.running {
-                    action_btn_flex(
-                        "停止扫频",
-                        Some("stop"),
-                        BtnTone::Danger,
-                        false,
-                        true,
-                        false,
-                        move || {
-                            c_stop.call_rtlink("sysid.stop", json!({}), None);
-                        },
-                    )
-                } else {
-                    action_btn_flex(
-                        "开始扫频",
-                        Some("play"),
-                        BtnTone::Primary,
-                        !st.connected,
-                        true,
-                        false,
-                        move || {
-                            c_start.call_rtlink("sysid.start", json!({}), None);
-                        },
-                    )
-                })
+                .child(
+                    view()
+                        .test_id("sysid-aliasing-warn")
+                        .flex()
+                        .flex_row()
+                        .w_full()
+                        .child(if st.running {
+                            action_btn_flex(
+                                "停止扫频",
+                                Some("stop"),
+                                BtnTone::Danger,
+                                false,
+                                true,
+                                false,
+                                move || {
+                                    c_stop.call_rtlink("sysid.stop", json!({}), None);
+                                },
+                            )
+                        } else {
+                            action_btn_flex(
+                                "开始扫频",
+                                Some("play"),
+                                BtnTone::Primary,
+                                !st.connected,
+                                true,
+                                false,
+                                move || {
+                                    c_start.call_rtlink("sysid.start", json!({}), None);
+                                },
+                            )
+                        }),
+                )
                 .when(st.running, |col| {
                     col.child(dynamic(move || {
                         let live = state_memo.get();
@@ -1128,5 +1137,77 @@ mod tests {
         let target = crate::ui::workbench::panels::find(&doc, "sysid_panel", "operate").unwrap();
         assert_eq!(target.workspace, "operate");
         assert_eq!(target.id, "op::sysid");
+    }
+
+    #[test]
+    fn aliasing_warning_wraps_inside_narrow_sidebar_without_overflowing() {
+        use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+        crate::install();
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct SysIdWarnProps {}
+
+        #[component]
+        fn SysIdWarnHarness(_props: SysIdWarnProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let doc = crate::ui::workbench::load_repo_workbench();
+            let ctx = StudioCtx::new_headless(doc, true);
+            ctx.link_fast.set(Rc::new(json!({
+                "connected": true,
+                "actualSampleHz": 3794.0,
+                "sysid": {
+                    "phase": "idle",
+                    "running": false,
+                    "gridCount": 30,
+                    "estimatedTotalS": 15.0,
+                    "config": {
+                        "preset": "velocity_closed",
+                        "spacing": "log",
+                        "startHz": 1.0,
+                        "endHz": 1800.0,
+                        "points": 30,
+                        "dwellS": 0.5,
+                        "settleS": 0.2,
+                        "amplitude": 1.0,
+                        "offset": 0.0,
+                        "autoDisable": true
+                    }
+                }
+            })));
+            view().w(px(900.0)).h(px(720.0)).child(render(&ctx))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(900.0), px(720.0)));
+        core.mount_root(&Root::new::<SysIdWarnHarness>(SysIdWarnProps::default));
+        let batch = core.commit().expect("mount sysid");
+        let box_id = batch
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("sysid-aliasing-warn") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .expect("aliasing warning container");
+        let txt_id = batch
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::Text { id, text, .. } if text.text.contains("混叠区") => Some(*id),
+                _ => None,
+            })
+            .expect("aliasing warning text");
+
+        let box_m = core.measure(box_id).expect("measure warning box");
+        let txt_m = core.measure(txt_id).expect("measure warning text");
+        assert!(
+            txt_m.frame.origin.x.0 + txt_m.frame.size.width.0 <= box_m.frame.size.width.0 + 0.5,
+            "warning text overflowed box: text={:?}, box={:?}",
+            txt_m.frame,
+            box_m.frame
+        );
     }
 }

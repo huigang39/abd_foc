@@ -3,4 +3,4 @@
     if (drive->observer.config.method != drive_config->velocity_observer.method)
         velocity_observer_reset(&drive->observer);
     drive->observer.config = drive_config->velocity_observer;
-    drive->observer.pole_rad_s = 6.28318530717958647692f * drive_config->velocity_observer.bandwidth_hz;
+    drive->observer.pole_rad_s = MATH_TAU * drive_config->velocity_observer.bandwidth_hz;

@@ -216,19 +216,23 @@ fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
         comp_children.retain(|c| {
             !matches!(
                 c["type"].as_str(),
-                Some("torque_harmonic" | "vibration_damping")
+                Some(
+                    "harmonic_reducer_torque_harmonic"
+                        | "vibration_damping"
+                        | "torque_thermal_gradient"
+                )
             )
         });
     } else if !comp_children
         .iter()
-        .any(|c| c["type"].as_str() == Some("torque_harmonic"))
+        .any(|c| c["type"].as_str() == Some("harmonic_reducer_torque_harmonic"))
     {
         comp_children.insert(
             0,
             json!({
-                "id": "torque_harmonic",
-                "type": "torque_harmonic",
-                "name": "负载力矩倍频补偿",
+                "id": "harmonic_reducer_torque_harmonic",
+                "type": "harmonic_reducer_torque_harmonic",
+                "name": "谐波减速机力矩倍频补偿",
                 "compiled": true,
                 "enabled": true,
                 "routing": {},
@@ -278,7 +282,11 @@ fn filters(config: &mut Value, has_tq: bool) {
         .cloned()
         .unwrap_or_default();
     if !has_tq {
-        filt_children.retain(|c| !c["type"].as_str().unwrap_or("").starts_with("load_torque_"));
+        filt_children.retain(|c| {
+            let ty = c["type"].as_str().unwrap_or("");
+            !ty.starts_with("load_torque_")
+                && ty != "harmonic_reducer_load_torque_motor_velocity_notch"
+        });
     } else if !filt_children
         .iter()
         .any(|c| c["type"].as_str() == Some("load_torque_low_pass"))
@@ -313,7 +321,7 @@ fn calibration(
         json!("friction"),
     ];
     if has_tq {
-        procs.push(json!("torque_ripple"));
+        procs.push(json!("harmonic_reducer_torque_ripple"));
     }
     let round_current = |v: f64| {
         if v < 1.0 {
@@ -412,19 +420,19 @@ fn calibration(
         cal_p["frictionHeatLimitA"] = json!(0.0);
     }
     if has_tq {
-        if cal_p["rippleCurrentA"]
+        if cal_p["harmonicReducerTorqueRippleCurrentA"]
             .as_f64()
             .filter(|v| *v > 0.0 && *v <= rated_i)
             .is_none()
         {
-            cal_p["rippleCurrentA"] = json!(fric_i);
+            cal_p["harmonicReducerTorqueRippleCurrentA"] = json!(fric_i);
         }
-        if cal_p["rippleVelocityRadS"]
+        if cal_p["harmonicReducerTorqueRippleVelocityRadS"]
             .as_f64()
             .filter(|v| *v > 0.0)
             .is_none()
         {
-            cal_p["rippleVelocityRadS"] = json!(0.1);
+            cal_p["harmonicReducerTorqueRippleVelocityRadS"] = json!(0.1);
         }
     }
 }

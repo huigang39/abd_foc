@@ -44,12 +44,13 @@ pub(super) fn coerce_like(existing: &Value, incoming: Value) -> Value {
     if existing.is_number()
         && let Some(s) = incoming.as_str()
     {
+        let cleaned = rt_shared::strip_number_separators(s);
         if (existing.is_i64() || existing.is_u64())
-            && let Ok(i) = s.trim().parse::<i64>()
+            && let Ok(i) = cleaned.parse::<i64>()
         {
             return json!(i);
         }
-        if let Ok(f) = s.trim().parse::<f64>() {
+        if let Ok(f) = cleaned.parse::<f64>() {
             if f.is_finite() && f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_991.0 {
                 return json!(f as i64);
             }

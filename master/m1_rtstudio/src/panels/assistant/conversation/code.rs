@@ -1,5 +1,5 @@
 use super::*;
-use crate::ui::widgets::editable_input;
+use crate::ui::widgets::search_filter_box;
 use nsh_base::{
     EditorSearch, editor,
     text_view::{Block, CodeBlock, Document},
@@ -147,22 +147,13 @@ fn panel(files: Files, index: usize, large: bool) -> AnyElement {
                         .text_color(pal::TEXT_MUTED),
                 );
             if large {
-                bar = bar.child(
-                    view()
-                        .w(px(246.))
-                        .h(px(28.))
-                        .px_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(pal::control_border())
-                        .bg(pal::card_bg())
-                        .child(
-                            editable_input(query, element_ref())
-                                .w_full()
-                                .text_xs()
-                                .placeholder("查找内容"),
-                        ),
-                );
+                bar = bar.child(view().w(px(246.)).child(search_filter_box(
+                    query,
+                    "查找内容",
+                    28.0,
+                    "assistant_code",
+                    None,
+                )));
             } else {
                 bar = bar
                     .child(dynamic(move || {

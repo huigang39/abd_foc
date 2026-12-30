@@ -9,6 +9,7 @@ _Static_assert(sizeof(CurrentFeedback) <= CORE_EXCHANGE_WORDS * 4u, "current fee
 PLATFORM_RAMFUNC static void disabled(DriveOutput *output) {
     output->gate_enabled = output->short_circuit = false;
     output->duty[0] = output->duty[1] = output->duty[2] = .5f;
+    output->input_power_w = 0.0f;
 }
 
 PLATFORM_RAMFUNC static const CurrentReference *active_reference(const CurrentClient *client) {

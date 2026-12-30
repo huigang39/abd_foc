@@ -7,7 +7,7 @@ fn payload(key: &str, value: &Value) -> Result<String, String> {
     }
     let scalar = match value {
         Value::Bool(b) => json!(u8::from(*b)),
-        Value::String(s) => match s.trim().parse::<f64>() {
+        Value::String(s) => match rt_shared::strip_number_separators(s).parse::<f64>() {
             Ok(n) if n.is_finite() => json!(n),
             Ok(_) => {
                 return Err(

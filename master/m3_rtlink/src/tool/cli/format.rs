@@ -271,7 +271,7 @@ fn render_pdo_map(p: Palette, value: &Value) -> String {
                     item["group"].as_str().unwrap_or("-").to_owned(),
                     item["name"].as_str().unwrap_or("-").to_owned(),
                     item["type"].as_str().unwrap_or("-").to_owned(),
-                    item["jlink"].as_str().unwrap_or("-").to_owned(),
+                    item["debugger"].as_str().unwrap_or("-").to_owned(),
                     item["bus"].as_str().unwrap_or("-").to_owned(),
                     fmt_num(&item["hz"], 0),
                 ]
@@ -284,7 +284,7 @@ fn render_pdo_map(p: Palette, value: &Value) -> String {
                 tr("Group", "分组"),
                 tr("Name", "名称"),
                 tr("Type", "类型"),
-                tr("J-Link Binding", "J-Link 绑定"),
+                tr("Debugger Binding", "调试器绑定"),
                 tr("Bus Index", "总线索引"),
                 "Hz",
             ],

@@ -81,7 +81,9 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
     periods.push(temperature_period);
     config["task_period_us"] = json!(periods);
     crate::generator::foc_torque_control::configure_friction(project, config)?;
-    crate::generator::foc_torque_control::configure_ripple(project, config)?;
+    crate::generator::foc_torque_control::configure_harmonic_reducer_torque_ripple(
+        project, config,
+    )?;
     crate::generator::foc_torque_control::configure_cogging(project, config)?;
     let tasks = crate::generator::schedule::scheduled_tasks(project)?;
     let priorities = crate::schedule::BACKGROUND_TASKS
@@ -649,10 +651,10 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
                     v != "electrical_zero"
                         && v != "motor_encoder_nonlinear"
                         && v != "friction"
-                        && v != "torque_ripple"
+                        && v != "harmonic_reducer_torque_ripple"
                 }),
         "algo-calibration.enabledProcedures",
-        "当前固件支持电角度零位, 弓望标定, 摩擦与齿槽辨识和倍频辨识",
+        "当前固件支持电角度零位, 弓望标定, 摩擦与齿槽辨识和谐波减速机力矩倍频辨识",
     );
     reject(
         calibration["enabled"] == true

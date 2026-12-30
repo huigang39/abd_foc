@@ -1,7 +1,7 @@
 pub(crate) mod records;
 use crate::ui::{
     state::StudioCtx,
-    theme::pal,
+    theme::{icon_svg, pal},
     widgets::{BtnTone, action_btn, editable_input},
 };
 use nsh_core::{
@@ -38,6 +38,7 @@ pub(super) struct IdentifyInfo {
     pub(super) other_unit_sn: Option<String>,
     pub(super) model: Option<String>,
     pub(super) target_name: Option<String>,
+    pub(super) model_identified: bool,
 }
 
 impl IdentifyInfo {
@@ -49,16 +50,27 @@ impl IdentifyInfo {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
         };
+        let model = opt_str("model");
+        let target_name = opt_str("targetName");
+        let model_identified = v
+            .get("modelIdentified")
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| model.is_some() || target_name.is_some());
+        let mcu_uid = opt_str("mcuUid");
+        let label = opt_str("label").and_then(|l| {
+            device_sn::distinct_label(Some(&l), mcu_uid.as_deref()).map(str::to_owned)
+        });
         Self {
-            mcu_uid: opt_str("mcuUid"),
+            mcu_uid,
             unit_sn: opt_str("unitSn"),
-            label: opt_str("label"),
+            label,
             known: v["known"] == true,
             other_model: opt_str("otherModel"),
             other_label: opt_str("otherLabel"),
             other_unit_sn: opt_str("otherUnitSn"),
-            model: opt_str("model"),
-            target_name: opt_str("targetName"),
+            model,
+            target_name,
+            model_identified,
         }
     }
 
@@ -113,6 +125,7 @@ fn recent_devices(db_path: &Path, model: &str) -> Vec<RecentDevice> {
             let label = device_sn::normalize(&raw_label)
                 .ok()
                 .flatten()
+                .and_then(|lbl| device_sn::distinct_label(Some(lbl), Some(&uid)))
                 .map(str::to_owned);
             if !meta_by_unit.contains_key(&key) {
                 uid_order.push(key.clone());
@@ -178,25 +191,38 @@ fn recent_devices(db_path: &Path, model: &str) -> Vec<RecentDevice> {
     result
 }
 
-fn connect(ctx: &StudioCtx, input: &str, id_state: &IdentifyState) {
+fn connect(ctx: &StudioCtx, input: &str, model_input: &str, id_state: &IdentifyState) {
     let Some(request) = ctx.connection_prompt.get_untracked() else {
         return;
     };
     let Ok(normalized) = device_sn::normalize(input) else {
         return;
     };
+    let manual_model = match id_state {
+        IdentifyState::Done(info) if !info.model_identified => {
+            let Ok(Some(m)) = device_sn::normalize(model_input) else {
+                return;
+            };
+            Some(m.to_owned())
+        }
+        _ => None,
+    };
     ctx.connection_prompt.set(None);
     if ctx.link_fast.get_untracked()["connected"] == true {
-        return;
-    }
-    let project_bound = ctx.link_full.get_untracked()["deviceProjectBound"] != false;
-    if project_bound && request["project"] != ctx.code_state.get_untracked()["projectPath"] {
-        ctx.push_toast("warning", "当前工程已切换", "请重新连接设备");
         return;
     }
     let mut params = request["params"].clone();
     if !params.is_object() {
         params = json!({});
+    }
+    if let Some(m) = manual_model {
+        params["deviceModel"] = json!(m);
+    } else if let IdentifyState::Done(info) = id_state
+        && info.model_identified
+        && let Some(m) = info.model.as_deref()
+        && !matches!(m, "TCHL" | "Huayan" | "YT" | "ld_torque" | "smh_torque")
+    {
+        params["deviceModel"] = json!(m);
     }
     match id_state {
         IdentifyState::Done(info) if info.mcu_uid.is_some() => {
@@ -204,13 +230,15 @@ fn connect(ctx: &StudioCtx, input: &str, id_state: &IdentifyState) {
                 .effective_unit_sn()
                 .or(info.mcu_uid.as_deref())
                 .unwrap_or_default();
+            let clean_lbl = device_sn::distinct_label(normalized, info.mcu_uid.as_deref());
             params["deviceSn"] = json!(target_sn);
-            params["deviceLabel"] = json!(normalized);
+            params["deviceLabel"] = json!(clean_lbl);
             params["useUid"] = json!(true);
         }
         IdentifyState::Probing => {
+            let clean_lbl = normalized.filter(|s| !device_sn::is_uid_key(s));
             params["deviceSn"] = json!(normalized);
-            params["deviceLabel"] = json!(normalized);
+            params["deviceLabel"] = json!(clean_lbl);
             params["useUid"] = json!(true);
         }
         IdentifyState::Done(_) => {
@@ -218,6 +246,27 @@ fn connect(ctx: &StudioCtx, input: &str, id_state: &IdentifyState) {
         }
     }
     ctx.call_rtlink("device.connect", params, request["toast"].as_str());
+}
+
+pub(super) fn popover_shell(
+    header: AnyElement,
+    body: AnyElement,
+    footer: AnyElement,
+) -> AnyElement {
+    view()
+        .app_class(crate::ui::widgets::SEARCH_POPUP_CLASS)
+        .flex()
+        .flex_col()
+        .w(px(468.0))
+        .rounded(px(10.0))
+        .overflow_hidden()
+        .bg(pal::POPOVER_BG)
+        .border_1()
+        .border_color(pal::control_border())
+        .child(header)
+        .child(body)
+        .child(footer)
+        .into_element()
 }
 
 pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
@@ -235,9 +284,6 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         let cached_identified = request.get("identified").filter(|v| v.is_object()).cloned();
         let initial_identify = match &cached_identified {
             Some(v) => IdentifyState::Done(IdentifyInfo::from_value(v)),
-            None if ctx.link_full.get_untracked()["transport"] == "serial" => {
-                IdentifyState::Done(IdentifyInfo::default())
-            }
             None => IdentifyState::Probing,
         };
         let initial_draft = request["draft"]
@@ -249,7 +295,13 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 IdentifyState::Probing => None,
             })
             .unwrap_or_default();
+        let initial_model_draft = request["modelDraft"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_default();
         let draft = signal(initial_draft.clone());
+        let model_draft = signal(initial_model_draft);
         let user_edited = signal(
             request["draft"]
                 .as_str()
@@ -257,32 +309,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
         );
         let filter_query = signal(String::new());
         let input = nsh_core::element::element_ref();
+        let model_input = nsh_core::element::element_ref();
         let link_full = ctx.link_full.get_untracked();
-        let unscanned_ethercat = link_full["transport"] == "ethercat"
-            && link_full["connection"]["slaves"]
-                .as_array()
-                .is_none_or(Vec::is_empty);
-        let project_bound = link_full["deviceProjectBound"] != false;
-        let initial_target_label = if unscanned_ethercat {
-            "EtherCAT 从站 (识别中...)".to_owned()
-        } else if !project_bound {
-            link_full["deviceTargetName"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .or_else(|| link_full["deviceCapabilities"]["label"].as_str())
-                .unwrap_or("外部设备")
-                .to_owned()
-        } else if link_full["transport"] == "serial" {
-            link_full["deviceCapabilities"]["label"]
-                .as_str()
-                .unwrap_or("串口设备")
-                .to_owned()
-        } else {
-            ctx.code_state.get_untracked()["projectName"]
-                .as_str()
-                .unwrap_or("当前工程")
-                .to_owned()
-        };
         let records_db = link_full["recordsDb"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -292,33 +320,18 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     &ctx.code_state.get_untracked(),
                 )
             });
-        let initial_model_key = link_full["deviceModel"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                ctx.code_state.get_untracked()["projectName"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("New FOC")
-                    .to_owned()
-            });
 
         let identified_raw = signal(cached_identified);
         let identify = signal(initial_identify);
 
         if matches!(identify.get_untracked(), IdentifyState::Probing) {
             let orch = Arc::clone(&ctx.orch);
-            let expected_project = request["project"].clone();
             ctx.spawn_task(async move {
                 let res = blocking(move || orch.call("rtlink", "device.identify", json!({})))
                     .await
                     .ok()
                     .and_then(Result::ok);
-                let still_open = prompt
-                    .get_untracked()
-                    .is_some_and(|p| p["project"] == expected_project);
-                if !still_open {
+                if prompt.get_untracked().is_none() {
                     return;
                 }
                 let info = match res {
@@ -339,27 +352,25 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             });
         }
 
-        let model_fallback = initial_model_key;
-        let active_model = computed(move || {
-            if let IdentifyState::Done(info) = identify.get()
-                && let Some(model) = info.model
-            {
-                return model;
+        let active_model = computed(move || match identify.get() {
+            IdentifyState::Done(info) if info.model_identified => {
+                info.model.or(info.target_name).unwrap_or_default()
             }
-            model_fallback.clone()
+            IdentifyState::Done(_) => device_sn::normalize(&model_draft.get())
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .to_owned(),
+            IdentifyState::Probing => String::new(),
         });
 
-        let target_fallback = initial_target_label;
-        let active_target = computed(move || {
-            if let IdentifyState::Done(info) = identify.get()
-                && let Some(name) = info.target_name
-            {
-                return name;
-            }
-            if unscanned_ethercat && matches!(identify.get(), IdentifyState::Done(_)) {
-                return "EtherCAT 从站 (连接时自动识别)".to_owned();
-            }
-            target_fallback.clone()
+        let active_target = computed(move || match identify.get() {
+            IdentifyState::Probing => "正在自动识别型号...".to_owned(),
+            IdentifyState::Done(info) if info.model_identified => info
+                .target_name
+                .or(info.model)
+                .unwrap_or_else(|| "已识别设备".to_owned()),
+            IdentifyState::Done(_) => "未自动识别到型号".to_owned(),
         });
 
         let db_for_history = records_db.clone();
@@ -371,49 +382,127 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 .unwrap_or_default()
         });
 
+        let enter_model = ctx.clone();
         let enter = ctx.clone();
         let dbl_ctx = ctx.clone();
         let submit = ctx.clone();
         let last_click: Rc<RefCell<Option<(String, Instant)>>> = Rc::new(RefCell::new(None));
-        on_key_with(
-            "escape",
-            KeyOptions {
-                when: nsh_core::keymap::When::Always,
-                over_focused: nsh_core::keymap::OverFocused::Always,
-                ..Default::default()
-            },
-            move |_| prompt.set(None),
-        );
 
-        let card = view()
+        let header = view()
             .flex()
-            .flex_col()
-            .w(px(500.))
-            .p_4()
-            .gap_3()
-            .rounded_xl()
-            .bg(pal::POPOVER_BG)
-            .border_1()
-            .border_color(pal::BORDER_STRONG)
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_3p5()
+            .py_2p5()
+            .border_b_1()
+            .border_color(pal::BORDER)
             .child(
                 view()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .justify_between()
                     .gap_2()
+                    .min_w(px(0.0))
+                    .child(
+                        icon_svg("connection", 15.0)
+                            .flex_shrink_0()
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
                     .child(
                         text("连接设备")
-                            .text_sm()
+                            .text_size(px(13.5))
                             .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(pal::TEXT_PRIMARY),
+                    ),
+            )
+            .child(
+                text(move || SharedString::from(active_target.get()))
+                    .flex_shrink(1.0)
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .text_xs()
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+            .into_element();
+
+        let body = view()
+            .flex()
+            .flex_col()
+            .w_full()
+            .px_3p5()
+            .py_3()
+            .gap_2p5()
+            .child(dynamic(move || {
+                let need_manual_model =
+                    matches!(identify.get(), IdentifyState::Done(ref info) if !info.model_identified);
+                if !need_manual_model {
+                    return view().into_element();
+                }
+                let enter_m = enter_model.clone();
+                view()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .child(
+                        text("设备型号")
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(pal::TEXT_PRIMARY),
                     )
                     .child(
-                        text(move || SharedString::from(active_target.get()))
-                            .text_xs()
-                            .text_color(pal::TEXT_SECONDARY),
-                    ),
-            )
+                        view()
+                            .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out")
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .w_full()
+                            .h(px(32.0))
+                            .px_2p5()
+                            .gap_2()
+                            .rounded(px(7.0))
+                            .bg(pal::field_bg())
+                            .border_1()
+                            .border_color(pal::FIELD_BORDER)
+                            .hover(|h| h.border_color(pal::brand_border()))
+                            .child(
+                                editable_input(model_draft, model_input)
+                                    .on_change(move |s: &str| {
+                                        model_draft.set(s.to_owned());
+                                    })
+                                    .test_id("device-model-input")
+                                    .flex_1()
+                                    .min_w(px(60.))
+                                    .bg(AdaptiveColor::TRANSPARENT)
+                                    .text_xs()
+                                    .text_color(pal::TEXT_PRIMARY)
+                                    .placeholder("未能自动识别, 请输入设备型号")
+                                    .auto_focus(true)
+                                    .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
+                                    .on_submit(move |s: &str| {
+                                        connect(
+                                            &enter_m,
+                                            &draft.get_untracked(),
+                                            s,
+                                            &identify.get_untracked(),
+                                        )
+                                    }),
+                            ),
+                    )
+                    .child(dynamic(move || {
+                        let val = model_draft.get();
+                        match device_sn::normalize(&val) {
+                            Err(e) => text(e.to_owned())
+                                .text_xs()
+                                .text_color(pal::DANGER)
+                                .into_element(),
+                            Ok(_) => view().into_element(),
+                        }
+                    }))
+                    .into_element()
+            }))
             .child(
                 view()
                     .flex()
@@ -432,19 +521,19 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     )
                     .child(
                         view()
-                            .app_class("transition-colors duration-150 ease-out")
+                            .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out")
                             .flex()
                             .flex_row()
                             .items_center()
                             .w_full()
-                            .h(px(34.))
+                            .h(px(32.0))
                             .px_2p5()
                             .gap_2()
-                            .rounded_md()
-                            .bg(pal::card_bg())
+                            .rounded(px(7.0))
+                            .bg(pal::field_bg())
                             .border_1()
-                            .border_color(pal::control_border())
-                            .hover(|h| h.border_color(pal::BORDER_STRONG))
+                            .border_color(pal::FIELD_BORDER)
+                            .hover(|h| h.border_color(pal::brand_border()))
                             .child(
                                 editable_input(draft, input)
                                     .on_change(move |s: &str| {
@@ -456,13 +545,18 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                     .flex_1()
                                     .min_w(px(60.))
                                     .bg(AdaptiveColor::TRANSPARENT)
-                                    .text_sm()
+                                    .text_xs()
                                     .text_color(pal::TEXT_PRIMARY)
                                     .placeholder("可选编号标记 (留空按 UID 区分)")
                                     .auto_focus(true)
                                     .submit_behavior(nsh_core::element::SubmitBehavior::Submit)
                                     .on_submit(move |s: &str| {
-                                        connect(&enter, s, &identify.get_untracked())
+                                        connect(
+                                            &enter,
+                                            s,
+                                            &model_draft.get_untracked(),
+                                            &identify.get_untracked(),
+                                        )
                                     }),
                             )
                             .child(dynamic(move || match identify.get() {
@@ -483,18 +577,16 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                 },
                             })),
                     )
-                    .child(view().min_h(px(16.0)).flex().items_center().child(dynamic(
-                        move || {
-                            let value = draft.get();
-                            match device_sn::normalize(&value) {
-                                Err(e) => text(e.to_owned())
-                                    .text_xs()
-                                    .text_color(pal::DANGER)
-                                    .into_element(),
-                                Ok(_) => view().into_element(),
-                            }
-                        },
-                    ))),
+                    .child(dynamic(move || {
+                        let value = draft.get();
+                        match device_sn::normalize(&value) {
+                            Err(e) => text(e.to_owned())
+                                .text_xs()
+                                .text_color(pal::DANGER)
+                                .into_element(),
+                            Ok(_) => view().into_element(),
+                        }
+                    })),
             )
             .child(dynamic(move || {
                 let mut history = history_memo.get();
@@ -552,8 +644,8 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         .items_center()
                         .gap_2()
                         .flex_shrink_0();
-                    if item.label.is_some()
-                        && let Some(uid) = &item.mcu_uid
+                    if let Some(uid) = &item.mcu_uid
+                        && device_sn::distinct_label(item.label.as_deref(), Some(uid)).is_some()
                     {
                         right = right.child(
                             text(device_sn::format_uid_badge(uid, 18))
@@ -597,9 +689,10 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
 
                     let interactive = !uid_mode || is_current_uid || item.mcu_uid.is_none();
                     let row_key = item.unit_sn.clone();
-                    let click_fill = if uid_mode {
+                    let probing = matches!(id_state, IdentifyState::Probing);
+                    let click_fill = if uid_mode || probing {
                         item.label.clone().unwrap_or_else(|| {
-                            if item.mcu_uid.is_none() {
+                            if item.mcu_uid.is_none() && !device_sn::is_uid_key(&item.unit_sn) {
                                 item.unit_sn.clone()
                             } else {
                                 String::new()
@@ -617,9 +710,9 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         .justify_between()
                         .gap_2()
                         .w_full()
-                        .h(px(29.))
-                        .px_2()
-                        .rounded_md()
+                        .h(px(28.0))
+                        .px_2p5()
+                        .rounded(px(6.0))
                         .bg(if selected {
                             pal::MUTED_BG
                         } else {
@@ -648,6 +741,7 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                                 connect(
                                                     &dbl,
                                                     &draft.get_untracked(),
+                                                    &model_draft.get_untracked(),
                                                     &identify.get_untracked(),
                                                 );
                                             } else {
@@ -661,14 +755,25 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                                             input.focus();
                                         }
                                     } else {
-                                        user_edited.set(true);
+                                        if !click_fill.is_empty() {
+                                            user_edited.set(true);
+                                            draft.set(click_fill.clone());
+                                        }
                                         if double {
                                             *last_click.borrow_mut() = None;
-                                            draft.set(click_fill.clone());
-                                            connect(&dbl, &click_fill, &identify.get_untracked());
+                                            let target = if click_fill.is_empty() {
+                                                &row_key
+                                            } else {
+                                                &click_fill
+                                            };
+                                            connect(
+                                                &dbl,
+                                                target,
+                                                &model_draft.get_untracked(),
+                                                &identify.get_untracked(),
+                                            );
                                         } else {
                                             *last_click.borrow_mut() = Some((row_key.clone(), now));
-                                            draft.set(click_fill.clone());
                                             input.focus();
                                         }
                                     }
@@ -676,7 +781,9 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         })
                         .child(
                             text(title)
+                                .flex_1()
                                 .min_w(px(0.))
+                                .overflow_hidden()
                                 .truncate()
                                 .text_xs()
                                 .text_color(pal::TEXT_PRIMARY),
@@ -695,18 +802,24 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             "最近使用"
                         })
                         .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(pal::TEXT_SECONDARY),
                     )
-                    .child(scroll().w_full().max_h(px(150.)).child(list))
+                    .child(scroll().w_full().max_h(px(156.0)).child(list))
                     .into_element()
-            }));
+            }))
+            .into_element();
 
-        let buttons = view()
+        let footer = view()
             .flex()
             .flex_row()
-            .justify_end()
+            .justify_between()
             .items_center()
             .gap_2()
+            .px_3p5()
+            .py_2()
+            .border_t_1()
+            .border_color(pal::BORDER)
             .child(records::button_for(
                 &ctx,
                 records_db,
@@ -715,49 +828,64 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                 identify,
                 identified_raw,
             ))
-            .child(action_btn(
-                "取消",
-                None,
-                BtnTone::Outline,
-                false,
-                move || prompt.set(None),
-            ))
-            .child({
-                let submit_w = crate::ui::widgets::estimate_action_btn_width(
-                    &["确认连接", "连接", "不填 SN 连接"],
-                    true,
-                    false,
-                );
-                dynamic(move || {
-                    let value = draft.get();
-                    let ctx = submit.clone();
-                    let invalid = device_sn::normalize(&value).is_err();
-                    let id_state = identify.get();
-                    let label = match &id_state {
-                        IdentifyState::Done(info) if info.mcu_uid.is_some() => "确认连接",
-                        IdentifyState::Probing => "连接",
-                        IdentifyState::Done(_) if value.trim().is_empty() => "不填 SN 连接",
-                        IdentifyState::Done(_) => "连接",
-                    };
-                    crate::ui::widgets::action_btn_fixed(
-                        submit_w,
-                        label,
-                        Some("connection"),
-                        BtnTone::Primary,
-                        invalid,
-                        move || connect(&ctx, &draft.get_untracked(), &identify.get_untracked()),
-                    )
-                })
-            });
-        view()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(AdaptiveColor::rgb(0x000000, 0x000000).opacity(0.45))
-            .child(card.child(buttons))
-            .into_element()
+            .child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(action_btn(
+                        "取消",
+                        None,
+                        BtnTone::Outline,
+                        false,
+                        move || prompt.set(None),
+                    ))
+                    .child({
+                        let submit_w = crate::ui::widgets::estimate_action_btn_width(
+                            &["确认连接", "连接", "不填 SN 连接"],
+                            true,
+                            false,
+                        );
+                        dynamic(move || {
+                            let value = draft.get();
+                            let m_val = model_draft.get();
+                            let ctx = submit.clone();
+                            let id_state = identify.get();
+                            let need_manual_model =
+                                matches!(&id_state, IdentifyState::Done(info) if !info.model_identified);
+                            let model_invalid = need_manual_model
+                                && !matches!(device_sn::normalize(&m_val), Ok(Some(_)));
+                            let invalid = matches!(id_state, IdentifyState::Probing)
+                                || device_sn::normalize(&value).is_err()
+                                || model_invalid;
+                            let label = match &id_state {
+                                IdentifyState::Done(info) if info.mcu_uid.is_some() => "确认连接",
+                                IdentifyState::Probing => "连接",
+                                IdentifyState::Done(_) if value.trim().is_empty() => "不填 SN 连接",
+                                IdentifyState::Done(_) => "连接",
+                            };
+                            crate::ui::widgets::action_btn_fixed(
+                                submit_w,
+                                label,
+                                Some("connection"),
+                                BtnTone::Primary,
+                                invalid,
+                                move || {
+                                    connect(
+                                        &ctx,
+                                        &draft.get_untracked(),
+                                        &model_draft.get_untracked(),
+                                        &identify.get_untracked(),
+                                    )
+                                },
+                            )
+                        })
+                    }),
+            )
+            .into_element();
+
+        popover_shell(header, body, footer)
     })
     .into_element()
 }
@@ -870,7 +998,7 @@ mod tests {
             let doc = crate::ui::workbench::load_repo_workbench();
             let ctx = StudioCtx::new_headless(doc, true);
             ctx.link_full.set(Rc::new(json!({
-                "transport": "jlink",
+                "transport": "debugger",
                 "deviceModel": "NEO_75H_LD",
                 "deviceProjectBound": true
             })));
@@ -948,6 +1076,103 @@ mod tests {
         assert!(
             unlabeled_texts.iter().any(|t| t == "确认连接"),
             "{unlabeled_texts:?}"
+        );
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct PromptManualModelProps {
+        identified: bool,
+    }
+
+    #[test]
+    fn prompt_requests_manual_model_only_when_auto_identify_fails_and_never_uses_project_name() {
+        crate::install();
+
+        #[component]
+        fn PromptManualModelTest(
+            props: PromptManualModelProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            let doc = crate::ui::workbench::load_repo_workbench();
+            let ctx = StudioCtx::new_headless(doc, true);
+            ctx.code_state.set(Rc::new(json!({
+                "projectName": "NEO_80E_GaN_FLYROUN_5010",
+                "projectPath": "projects/NEO_80E_GaN_FLYROUN_5010/NEO_80E_GaN_FLYROUN_5010.rtcode.json"
+            })));
+            ctx.link_full.set(Rc::new(json!({
+                "transport": "ethernet",
+                "deviceModel": "NEO_80E_GaN_FLYROUN_5010",
+                "deviceProjectBound": true
+            })));
+            let identified = if props.identified {
+                json!({
+                    "mcuUid": "0102030405060708090A0B0C",
+                    "unitSn": "0102030405060708090A0B0C",
+                    "model": "FSA_45_30E_BH",
+                    "targetName": "FSA_45_30E_BH",
+                    "modelIdentified": true
+                })
+            } else {
+                json!({
+                    "mcuUid": null,
+                    "unitSn": null,
+                    "model": null,
+                    "targetName": null,
+                    "modelIdentified": false
+                })
+            };
+            ctx.connection_prompt.set(Some(json!({
+                "identified": identified
+            })));
+            render(&ctx)
+        }
+
+        let collect = |identified: bool| {
+            let mut core = Core::new(ApproxTextEngine, Size::new(px(1000.0), px(700.0)));
+            let root =
+                Root::new::<PromptManualModelTest>(move || PromptManualModelProps { identified });
+            core.mount_root(&root);
+            let batch = core.commit().expect("prompt mounted");
+            batch
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    MountItem::Text { text, .. } => Some(text.text.to_string()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let auto_texts = collect(true);
+        assert!(
+            auto_texts.iter().any(|t| t == "FSA_45_30E_BH"),
+            "{auto_texts:?}"
+        );
+        assert!(
+            !auto_texts.iter().any(|t| t == "设备型号"),
+            "{auto_texts:?}"
+        );
+        assert!(
+            !auto_texts
+                .iter()
+                .any(|t| t.contains("NEO_80E_GaN_FLYROUN_5010")),
+            "{auto_texts:?}"
+        );
+
+        let manual_texts = collect(false);
+        assert!(
+            manual_texts.iter().any(|t| t == "未自动识别到型号"),
+            "{manual_texts:?}"
+        );
+        assert!(
+            manual_texts.iter().any(|t| t == "设备型号"),
+            "{manual_texts:?}"
+        );
+        assert!(
+            !manual_texts
+                .iter()
+                .any(|t| t.contains("NEO_80E_GaN_FLYROUN_5010")),
+            "{manual_texts:?}"
         );
     }
 }

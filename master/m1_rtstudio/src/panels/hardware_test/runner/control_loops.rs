@@ -216,7 +216,7 @@ pub(super) fn run_position_mode(
 
     let mut pd_tuned = false;
     if case_id == "ctrl_pd_loop" {
-        let fast = rpc_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
+        let fast = call_ok(orch, "rtlink", "device.query", json!({"view": "fast"}))?;
         if fast["pdoTuningSupported"] == true {
             let orig = fast["rxpdoValues"]["pd_kp"]
                 .as_f64()
@@ -227,14 +227,14 @@ pub(super) fn run_position_mode(
             } else {
                 (orig - 1.0).max(0.5)
             };
-            let _ = rpc_ok(
+            let _ = call_ok(
                 orch,
                 "rtlink",
                 "pdo.tune",
                 json!({"values": {"pd_kp": probe}}),
             );
             sleep_cancellable(Duration::from_millis(60), cancel)?;
-            let _ = rpc_ok(
+            let _ = call_ok(
                 orch,
                 "rtlink",
                 "pdo.tune",
@@ -548,7 +548,7 @@ pub(super) fn run_state_cia402_fsm(
     let session = drive.session_id();
 
     if suite_kind == TestSuiteKind::Release {
-        rpc_ok(
+        call_ok(
             orch,
             "rtlink",
             "pdo.write",
@@ -558,9 +558,9 @@ pub(super) fn run_state_cia402_fsm(
             }),
         )?;
         sleep_cancellable(Duration::from_millis(90), cancel)?;
-        let pre = rpc_ok(orch, "rtlink", "device.query", json!({"view": "feedback"}))?;
+        let pre = call_ok(orch, "rtlink", "device.query", json!({"view": "feedback"}))?;
         let pre_en = pre["enabled"] == true;
-        let _ = rpc_ok(
+        let _ = call_ok(
             orch,
             "rtlink",
             "pdo.write",

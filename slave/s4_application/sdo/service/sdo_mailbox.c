@@ -104,8 +104,8 @@ void sdo_respond(SdoService *sdo,
         response_words[13] = sdo_encode(definition, definition->default_value);
         response_words[14] = sdo_float_bits(definition->minimum);
         response_words[15] = sdo_float_bits(definition->maximum);
-        copy_bounded_text((uint8_t *)response_words + 64, definition->group, 31u);
-        copy_bounded_text((uint8_t *)response_words + 96, definition->name, 63u);
+        copy_bounded_text((uint8_t *)response_words + 64, definition->group, 47u);
+        copy_bounded_text((uint8_t *)response_words + 112, definition->name, 47u);
         copy_bounded_text((uint8_t *)response_words + 160, definition->unit, 15u);
     }
     if (request[2] == SDO_OP_FRICTION && status == SDO_OK) {

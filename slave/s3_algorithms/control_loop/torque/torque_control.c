@@ -9,9 +9,10 @@
 bool torque_control_validate(const TorqueControlConfig *config) {
     if (!config || !torque_controller_validate(&config->controller) ||
         !torque_filter_validate(&config->filter) || !torque_dob_validate(&config->dob) ||
-        !torque_harmonic_validate(&config->harmonic) || !friction_validate(&config->friction) ||
-        !cogging_validate(&config->cogging) ||
+        !harmonic_reducer_torque_harmonic_validate(&config->harmonic_reducer_torque_harmonic) ||
+        !friction_validate(&config->friction) || !cogging_validate(&config->cogging) ||
         !vibration_damping_validate(&config->vibration_damping) ||
+        !torque_thermal_gradient_validate(&config->thermal_gradient) ||
         !torque_residual_validate(
             &config->residual, config->zero.output_step_rad, config->zero.pair_gap_nm) ||
         (config->residual.mode && (!config->zero_output_encoder || !config->zero_enabled)) ||
@@ -68,6 +69,7 @@ static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
     state->sequence = frame->load_torque_sequence;
     state->sample_ready = true;
     state->harmonic_nm = 0;
+    state->thermal_nm = 0;
 
     const float skew =
         (float)(int32_t)(frame->load_torque_sample_us - frame->motor_sample_us) * 1e-6f;
@@ -82,17 +84,30 @@ static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
             : NAN;
     state->feedback_error =
         (!elapsed || elapsed >= 0x80000000u ? TORQUE_FEEDBACK_TIME : 0u) |
-        (!sensorless && config->harmonic.gain != 0 && !motion.motor_ready ? TORQUE_FEEDBACK_MOTOR
-                                                                          : 0u);
+        (!sensorless && config->harmonic_reducer_torque_harmonic.gain != 0 && !motion.motor_ready
+             ? TORQUE_FEEDBACK_MOTOR
+             : 0u);
     if (!sensorless && !state->feedback_error &&
-        !algorithm_harmonic_correction(&config->harmonic,
-                                       phase,
-                                       state->motor_velocity,
-                                       output_phase,
-                                       state->output_velocity,
-                                       state->sample_dt,
-                                       &state->harmonic_nm))
+        !algorithm_harmonic_reducer_torque_harmonic_correction(
+            &config->harmonic_reducer_torque_harmonic,
+            phase,
+            state->motor_velocity,
+            output_phase,
+            state->output_velocity,
+            state->sample_dt,
+            &state->harmonic_nm))
         state->feedback_error = TORQUE_FEEDBACK_HARMONIC;
+    const float thermal_velocity_rad_s =
+        motion.output_ready ? state->output_velocity
+                            : (motion.motor_ready ? motion.motor_at_output_rad_s : 0.0f);
+    if (!state->feedback_error && !torque_thermal_gradient_step(&config->thermal_gradient,
+                                                                &state->thermal_gradient,
+                                                                frame->motor_temperature_valid,
+                                                                frame->motor_temperature_c,
+                                                                thermal_velocity_rad_s,
+                                                                state->sample_dt,
+                                                                &state->thermal_nm))
+        state->feedback_error = TORQUE_FEEDBACK_THERMAL;
     return phase;
 }
 
@@ -101,13 +116,14 @@ static void process_measurement(DriveState *drive, TorqueMotion motion, float ph
     const TorqueControlConfig *config = &drive->config.torque;
     const DriveFrame *frame = &drive->sample.frame;
     const bool sensorless = drive->command.sensorless;
-    state->corrected_nm =
-        frame->raw_load_torque_nm * config->sensor_gain - config->zero_nm - state->harmonic_nm;
+    state->corrected_nm = frame->raw_load_torque_nm * config->sensor_gain - config->zero_nm -
+                          state->harmonic_nm - state->thermal_nm;
     if (!isfinite(state->corrected_nm))
         state->feedback_error |= TORQUE_FEEDBACK_NUMBER;
     state->filtered_nm = state->corrected_nm;
     float reported_raw_nm = state->corrected_nm;
-    if (!sensorless && !state->feedback_error && config->harmonic.gain > 0 && motion.motor_ready) {
+    if (!sensorless && !state->feedback_error &&
+        config->harmonic_reducer_torque_harmonic.gain > 0 && motion.motor_ready) {
         reported_raw_nm = report_harmonics_step(&state->report_harmonics,
                                                 phase,
                                                 state->motor_velocity,

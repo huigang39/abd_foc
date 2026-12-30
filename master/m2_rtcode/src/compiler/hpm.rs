@@ -141,7 +141,14 @@ fn fast_source(module: &str, source: &Path, layered: bool) -> bool {
             !matches!(
                 name,
                 "friction_identification.c" | "friction_heating.c" | "friction_thermal.c"
-            ) && (!layered || matches!(name, "vibration_damping.c" | "vibration_damping_config.c"))
+            ) && (!layered
+                || matches!(
+                    name,
+                    "vibration_damping.c"
+                        | "vibration_damping_config.c"
+                        | "torque_thermal_gradient.c"
+                        | "torque_thermal_gradient_config.c"
+                ))
         }
         "app-scheduler" => matches!(
             name,
@@ -1247,7 +1254,12 @@ mod tests {
             assert!(!fast_source("algo-calibration", source, layered));
             assert_eq!(fast_source("algo-filter", source, layered), !layered);
             assert_eq!(fast_source("algo-compensator", source, layered), !layered);
-            for name in ["vibration_damping.c", "vibration_damping_config.c"] {
+            for name in [
+                "vibration_damping.c",
+                "vibration_damping_config.c",
+                "torque_thermal_gradient.c",
+                "torque_thermal_gradient_config.c",
+            ] {
                 assert!(fast_source("algo-compensator", Path::new(name), layered));
                 assert!(!fast_source("algo-calibration", Path::new(name), layered));
             }

@@ -67,8 +67,8 @@
       },
       "mcu": "STM32H745"
     },
-    "YITA_100P": {
-      "board": "ytd-hpm5e3y-1",
+    "YITA_100P_C": {
+      "board": "ytd-hpm5e3y",
       "flashLayout": {
         "backup": {
           "fault-records": {

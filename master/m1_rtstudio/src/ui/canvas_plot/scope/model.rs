@@ -37,7 +37,7 @@ pub enum CurvePattern {
     Dotted,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct ScopeCurve {
     pub source_col: usize,
     pub normalization: Option<(f64, f64)>,
@@ -57,6 +57,23 @@ pub struct ScopeCurve {
 pub struct ScopePlot {
     pub axes: Value,
     pub curves: Vec<ScopeCurve>,
+}
+
+#[derive(Clone)]
+pub struct SharedScopePlot(pub std::rc::Rc<ScopePlot>);
+
+impl PartialEq for SharedScopePlot {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0) || *self.0 == *other.0
+    }
+}
+
+impl std::ops::Deref for SharedScopePlot {
+    type Target = ScopePlot;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 impl ScopePlot {

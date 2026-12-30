@@ -186,7 +186,7 @@ class HilAcceptanceTests(unittest.TestCase):
             self.assertAlmostEqual(clock.now, 0.25 + 5 * 0.18)
 
             with self.assertRaisesRegex(RuntimeError, "独立遥测帧不足: 4/5"):
-                stability("jlink")
+                stability("debugger")
 
     def test_sample_grace_preserves_the_window_and_bounds_repeated_frames(self) -> None:
         clock = FakeClock()

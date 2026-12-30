@@ -62,6 +62,7 @@ const FAST_FIELDS: &[&str] = &[
     "workflows",
     "logs",
     "waveforms",
+    "remote",
 ];
 
 pub(crate) fn path_needs_fast_link(path: &str) -> bool {

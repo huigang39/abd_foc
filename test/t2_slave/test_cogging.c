@@ -451,7 +451,7 @@ static void test_hfi_sensorless_cogging_and_friction_end_to_end(void) {
 
     drive.friction_table = (FrictionTable){
         .mask = 1u << 1,
-        .point[1] = {40.0f, 0.18f, 0.02f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+        .point[1] = {50.0f, 0.18f, 0.02f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
     };
     drive.command = (DriveCommand){
         .valid = true,

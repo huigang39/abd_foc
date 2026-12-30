@@ -1809,7 +1809,7 @@ pub(in crate::daemon) fn build_txpdo_entries(
         } else {
             "0x6077:00"
         };
-        entries.push(json!({ "id": "iq_a", "label": "电机电流", "group": "电流电压", "type": "f32", "unit": "A", "binding": bind }));
+        entries.push(json!({ "id": "phase_current_rms_a", "label": "相电流有效值", "group": "电流电压", "type": "f32", "unit": "A", "binding": bind }));
     }
     if layout.has_tx(0x6079, 0) || layout.has_tx(0x300B, 0) {
         let bind = if layout.has_tx(0x6079, 0) {
@@ -2013,4 +2013,98 @@ pub(in crate::daemon) fn build_workflows(info: &TchlDeviceInfo) -> Vec<Value> {
         "requiresConfirm": false
     }));
     list
+}
+
+pub(in crate::daemon) fn build_scope_profile(
+    info: &TchlDeviceInfo,
+    layout: &TchlPdoLayout,
+    mit_mapped: bool,
+) -> Value {
+    let mut channels = vec![
+        json!({ "id": "output_position_rad", "label": "Tx 输出轴位置", "group": "TxPDO · 输出轴", "unit": "rad", "axisGroup": "angle", "color": "#8B5CF6", "defaultVisible": false, "dashed": false }),
+        json!({ "id": "output_velocity_rad_s", "label": "Tx 输出轴速度", "group": "TxPDO · 输出轴", "unit": "rad/s", "axisGroup": "velocity", "color": "#10B981", "defaultVisible": false, "dashed": false }),
+    ];
+    if info.torque_sensor_enabled && (layout.has_tx(0x3C1A, 0) || layout.has_tx(0x303A, 0)) {
+        channels.push(json!({ "id": "load_torque_nm", "label": "Tx 负载力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#EF4444", "defaultVisible": false, "dashed": false }));
+    }
+    if layout.has_tx(0x6077, 0) {
+        channels.push(json!({ "id": "em_torque_nm", "label": "Tx 电磁力矩", "group": "TxPDO · 输出轴", "unit": "N·m", "axisGroup": "torque", "color": "#D946EF", "defaultVisible": false, "dashed": false }));
+    }
+    channels.push(json!({ "id": "motor_position_rad", "label": "Tx 电机轴位置", "group": "TxPDO · 电机轴", "unit": "rad", "axisGroup": "angle", "color": "#EC4899", "defaultVisible": false, "dashed": false }));
+    channels.push(json!({ "id": "motor_velocity_rpm", "label": "Tx 电机轴速度", "group": "TxPDO · 电机轴", "unit": "rpm", "axisGroup": "rpm", "color": "#14B8A6", "defaultVisible": false, "dashed": false }));
+    let has_current = layout.has_tx(0x300C, 0) || layout.has_tx(0x6077, 0);
+    if has_current {
+        channels.push(json!({ "id": "phase_current_rms_a", "label": "Tx 相电流有效值", "group": "TxPDO · 电流电压", "unit": "A", "axisGroup": "current", "color": "#0EA5E9", "defaultVisible": false, "dashed": false }));
+    }
+    if layout.has_tx(0x6079, 0) || layout.has_tx(0x300B, 0) {
+        channels.push(json!({ "id": "bus_voltage_v", "label": "Tx 母线电压", "group": "TxPDO · 电流电压", "unit": "V", "axisGroup": "voltage", "color": "#EAB308", "defaultVisible": false, "dashed": false }));
+    }
+    if layout.has_tx(0x300F, 0) {
+        channels.push(json!({ "id": "inverter_temp_c", "label": "Tx 驱动板温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#94A3B8", "defaultVisible": false, "dashed": false }));
+    }
+    if layout.has_tx(0x3009, 0) || layout.has_tx(0x3008, 0) {
+        channels.push(json!({ "id": "motor_temp_c", "label": "Tx 电机温度", "group": "TxPDO · 温度", "unit": "°C", "axisGroup": "temp", "color": "#FB7185", "defaultVisible": false, "dashed": false }));
+    }
+    channels.extend([
+        json!({ "id": "rx_output_position_rad", "label": "Rx 输出轴位置", "group": "RxPDO · 实际接收", "unit": "rad", "axisGroup": "angle", "color": "#A78BFA", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_output_velocity_rad_s", "label": "Rx 输出轴速度", "group": "RxPDO · 实际接收", "unit": "rad/s", "axisGroup": "velocity", "color": "#34D399", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "rx_torque_nm", "label": "Rx 输出轴力矩", "group": "RxPDO · 实际接收", "unit": "N·m", "axisGroup": "torque", "color": "#F97316", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_output_position_rad", "label": "下发 输出轴位置", "group": "工作台 · 下发指令", "unit": "rad", "axisGroup": "angle", "color": "#C084FC", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_output_velocity_rad_s", "label": "下发 输出轴速度", "group": "工作台 · 下发指令", "unit": "rad/s", "axisGroup": "velocity", "color": "#6EE7B7", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "cmd_torque_nm", "label": "下发 输出轴力矩", "group": "工作台 · 下发指令", "unit": "N·m", "axisGroup": "torque", "color": "#FB923C", "defaultVisible": false, "dashed": true }),
+        json!({ "id": "valid_flags", "label": "有效标志", "unit": "", "hidden": true }),
+        json!({ "id": "feedback_mode", "label": "控制模式", "unit": "", "hidden": true }),
+        json!({ "id": "statusword", "label": "状态字", "unit": "", "hidden": true }),
+        json!({ "id": "error_code", "label": "故障码", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits", "label": "故障字 · 执行器", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_1", "label": "故障字 · 驱动板", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_2", "label": "故障字 · 软件", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_3", "label": "故障字 · 校准 · 编码器", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_4", "label": "故障字 · 校准 · 力矩传感器", "unit": "", "hidden": true }),
+        json!({ "id": "fault_bits_5", "label": "故障字 · 校准 · 摩擦与齿槽", "unit": "", "hidden": true }),
+        json!({ "id": "rx_mode", "label": "Rx 控制模式", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "rx_controlword", "label": "Rx 控制字", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "cmd_mode", "label": "下发控制模式", "unit": "", "hidden": true, "dashed": true }),
+        json!({ "id": "cmd_controlword", "label": "下发控制字", "unit": "", "hidden": true, "dashed": true }),
+    ]);
+    if mit_mapped {
+        channels.push(json!({ "id": "rx_pd_kp", "label": "Rx MIT Kp", "unit": "", "hidden": true, "dashed": true }));
+        channels.push(json!({ "id": "rx_pd_kd", "label": "Rx MIT Kd", "unit": "", "hidden": true, "dashed": true }));
+    }
+    let trigger_ch = if has_current {
+        "phase_current_rms_a"
+    } else {
+        "output_velocity_rad_s"
+    };
+    json!({
+        "schema": "rtscope-profile/v1",
+        "name": format!("TCHL · {}", info.display_model()),
+        "axisGroups": {
+            "current": { "title": "电流 (A)" },
+            "velocity": { "title": "速度 (rad/s)" },
+            "rpm": { "title": "速度 (rpm)" },
+            "angle": { "title": "角度 (rad)" },
+            "torque": { "title": "力矩 (N·m)" },
+            "voltage": { "title": "母线电压 (V)" },
+            "temp": { "title": "温度 (°C)" }
+        },
+        "channels": channels,
+        "presetTabs": [
+            {
+                "id": "main",
+                "title": "实时示波器",
+                "kind": "time",
+                "removable": false,
+                "windowSeconds": 2.0,
+                "scaleMode": "dual",
+                "trigger": { "mode": "auto", "channel": trigger_ch, "edge": "rising", "level": 0.0 }
+            },
+            {
+                "id": "fft",
+                "title": "FFT 频谱",
+                "kind": "fft",
+                "removable": false
+            }
+        ]
+    })
 }

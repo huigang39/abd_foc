@@ -1,0 +1,976 @@
+{
+  "schema": "actuator-project/v1",
+  "schemaVersion": 1,
+  "id": "yita_122p_c",
+  "name": "YITA_122P_C",
+  "revision": 1,
+  "updatedAt": "2026-12-28T00:00:00.000Z",
+  "board": {
+    "presetId": "ytd-hpm5e3y",
+    "id": "ytd-hpm5e3y",
+    "name": "YITA_122P_C",
+    "boardModel": "YTD-DRV-HPMMAIN62H-V101",
+    "vendor": "hpmicro",
+    "mcu": "HPM5E3Y",
+    "power": {
+      "busVoltageV": 48.0,
+      "busVoltageMinV": 24.0,
+      "busVoltageMaxV": 60.0,
+      "ratedCurrentA": 35.0,
+      "maxCurrentA": 110.0,
+      "pwmHz": 15625,
+      "deadtimeNs": 500,
+      "adcBits": 16,
+      "adcClockHz": 50000000,
+      "shuntResistanceOhm": 0.0015,
+      "currentAmplifierGain": 10.0,
+      "phaseCurrentScaleA": 66.66666666666667,
+      "busVoltageScaleV": 25,
+      "adcReferenceV": 3.3,
+      "flashKiB": 1024,
+      "eraseKiB": 4,
+      "firmwareReserveKiB": 896
+    },
+    "clocks": {
+      "architecture": "riscv",
+      "clockSource": "external",
+      "oscillatorHz": 24000000,
+      "busClockHz": 200000000,
+      "timerClockHz": 200000000,
+      "coreConfigs": {
+        "rv32": {
+          "clockHz": 480000000,
+          "systemTickHz": 1000,
+          "irqPriorityBits": 3,
+          "controlIrqPriority": "realtime",
+          "communicationIrqPriority": "normal",
+          "floatAbi": "hard",
+          "instructionCache": "enabled",
+          "dataCache": "enabled"
+        }
+      },
+      "cm7FaultSnapshot": false,
+      "cm4FaultSnapshot": false,
+      "rv32FaultSnapshot": false
+    },
+    "peripherals": [
+      {
+        "id": "iu",
+        "name": "U 相电流",
+        "kind": "adc",
+        "instance": "ADC0",
+        "preset": "phase-current",
+        "pins": {
+          "IN5": "PF28"
+        },
+        "settings": {
+          "adcBits": 16,
+          "sampleCycles": 20,
+          "trigger": "PWM0",
+          "currentGain": 0.015
+        }
+      },
+      {
+        "id": "iv",
+        "name": "V 相电流",
+        "kind": "adc",
+        "instance": "ADC1",
+        "preset": "phase-current",
+        "pins": {
+          "IN4": "PF29"
+        },
+        "settings": {
+          "adcBits": 16,
+          "sampleCycles": 20,
+          "trigger": "PWM0",
+          "currentGain": 0.015
+        }
+      },
+      {
+        "id": "iw",
+        "name": "W 相电流",
+        "kind": "adc",
+        "instance": "ADC0",
+        "preset": "phase-current",
+        "pins": {
+          "IN6": "PF30"
+        },
+        "settings": {
+          "adcBits": 16,
+          "sampleCycles": 20,
+          "trigger": "PWM0",
+          "currentGain": 0.015
+        }
+      },
+      {
+        "id": "vbus",
+        "name": "母线电压",
+        "kind": "adc",
+        "instance": "ADC1",
+        "preset": "bus-voltage",
+        "pins": {
+          "IN7": "PF31"
+        },
+        "settings": {
+          "adcBits": 16,
+          "sampleCycles": 20,
+          "trigger": "PWM0"
+        }
+      },
+      {
+        "id": "inverter-temperature",
+        "name": "驱动板温度",
+        "kind": "adc",
+        "instance": "ADC0",
+        "preset": "temperature",
+        "pins": {
+          "IN2": "PF21"
+        },
+        "settings": {
+          "adcBits": 16,
+          "sampleCycles": 20,
+          "trigger": "PWM0",
+          "ntcModel": "NCP15XV103J03RC",
+          "dividerOhm": 3300
+        }
+      },
+      {
+        "id": "motor-temperature",
+        "name": "电机温度",
+        "kind": "adc",
+        "instance": "ADC1",
+        "preset": "temperature",
+        "pins": {
+          "IN3": "PF20"
+        },
+        "settings": {
+          "adcBits": 16,
+          "sampleCycles": 20,
+          "trigger": "PWM0",
+          "ntcModel": "B3900_100K",
+          "dividerOhm": 10000
+        }
+      },
+      {
+        "id": "pwm",
+        "name": "三相 PWM",
+        "kind": "pwm",
+        "instance": "PWM0",
+        "preset": "pwm",
+        "pins": {
+          "P0": "PE00",
+          "P1": "PE01",
+          "P2": "PE02",
+          "P3": "PE03",
+          "P4": "PE04",
+          "P5": "PE05"
+        },
+        "settings": {
+          "alignment": "center",
+          "polarity": "high"
+        }
+      },
+      {
+        "id": "gw-uart",
+        "name": "弓望编码器 RS485",
+        "kind": "uart",
+        "instance": "UART0",
+        "pins": {
+          "TX": "PC00",
+          "RX": "PC01",
+          "DE": "PC02"
+        },
+        "settings": {
+          "physical": "rs485",
+          "bitrate": 2500000,
+          "parity": "none",
+          "stopBits": "1"
+        }
+      }
+    ],
+    "peripheralSettings": {
+      "currentTopology": "three_shunt",
+      "busVoltageV": 48.0,
+      "currentGain": 10,
+      "adcOffsetDurationMs": 50,
+      "adcReferenceV": 3.3,
+      "pwmHz": 15625,
+      "currentLoopDivider": 1,
+      "adcBits": 16,
+      "adcClockHz": 50000000,
+      "deadtimeNs": 500,
+      "hardwareTripCapability": "absent"
+    },
+    "driverChips": {
+      "gateDriverCapability": "present",
+      "gateDriverModel": "discrete",
+      "gateDriverEnablePin": "PF06",
+      "gateDriverEnableLevel": "low"
+    },
+    "bindings": {
+      "motorEncoder": "gw-uart",
+      "outputEncoder": "gw-uart",
+      "torqueSensor": null,
+      "gateDriver": null
+    }
+  },
+  "actuator": {
+    "presetId": "yita_122p_c",
+    "id": "yita_122p_c",
+    "name": "YITA_122P_C",
+    "motor": {
+      "polePairs": 16,
+      "resistanceOhm": 0.08505,
+      "inductanceDH": 5.08416667e-05,
+      "inductanceQH": 5.78e-05,
+      "fluxWb": 0.006867,
+      "ratedCurrentA": 35.0,
+      "maxCurrentA": 110.0,
+      "ratedVelocityRpm": 1000.0,
+      "maxVelocityRpm": 2500.0,
+      "ntcModel": "B3900_100K",
+      "inertiaKgM2": 1e-05,
+      "ratedTorqueNm": 7.9546,
+      "maxTorqueNm": 15.9091,
+      "warningTemperatureC": 85.0,
+      "maxTemperatureC": 105.0
+    },
+    "reducer": {
+      "ratio": 25.1428,
+      "ratedOutputTorqueNm": 200.0,
+      "maxOutputTorqueNm": 400.0,
+      "peakTorqueMargin": 1.2
+    },
+    "sensors": {
+      "motorEncoder": {
+        "encoderCapability": "present",
+        "motorEncoderType": "absolute",
+        "motorEncoderVendor": "gongwang",
+        "motorEncoderModel": "MC_ENCODER_GW_INNER",
+        "motorEncoderInterface": "uart",
+        "motorEncoderCommands": [
+          {
+            "id": "motor-data",
+            "name": "主数据",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "1A",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "1A",
+            "footerHex": "",
+            "frameBytes": 11,
+            "dataOffset": 2,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 4.7936899621426287e-05,
+            "valueOffset": 0.0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 9,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "motorEncoderAngleDomain": "mechanical",
+        "encoderBits": 17,
+        "motorEncoderCountsPerRev": 131072,
+        "motorEncoderTiming": "fast",
+        "motorEncoderRateHz": 15625,
+        "motorEncoderTimeoutUs": 500,
+        "motorEncoderBitrate": 2500000
+      },
+      "outputEncoder": {
+        "outputEncoderCapability": "present",
+        "outputEncoderType": "absolute",
+        "outputEncoderVendor": "gongwang",
+        "outputEncoderModel": "MC_ENCODER_GW_OUTER",
+        "outputEncoderInterface": "uart",
+        "outputEncoderCommands": [
+          {
+            "id": "output-data",
+            "name": "主数据",
+            "purpose": "data",
+            "mode": "request_response",
+            "requestHex": "1A",
+            "periodUs": null,
+            "startupDelayUs": 200000,
+            "headerHex": "1A",
+            "footerHex": "",
+            "frameBytes": 11,
+            "dataOffset": 6,
+            "dataType": "unsigned",
+            "dataBits": 24,
+            "byteOrder": "little",
+            "valueScale": 1.1984224905356572e-05,
+            "valueOffset": 0.0,
+            "checksum": "xor8",
+            "checksumStart": 0,
+            "statusOffset": 9,
+            "statusMask": 0,
+            "statusExpected": 0
+          }
+        ],
+        "outputEncoderAngleDomain": "mechanical",
+        "outputEncoderBits": 19,
+        "outputEncoderCountsPerRev": 524288,
+        "outputEncoderDirection": "positive",
+        "outputEncoderTiming": "fast",
+        "outputEncoderRateHz": 15625,
+        "outputEncoderTimeoutUs": 500,
+        "outputEncoderBitrate": 2500000
+      },
+      "torqueSensor": {
+        "torqueCapability": "absent",
+        "enabled": false
+      }
+    }
+  },
+  "firmware": {
+    "modules": {
+      "app-scheduler": {
+        "enabled": true
+      },
+      "app-state": {
+        "enabled": true,
+        "parameters": {
+          "stateMachine": "cia402",
+          "cia402Modes": [
+            "pp",
+            "pv",
+            "pt",
+            "csp",
+            "csv",
+            "cst",
+            "pd",
+            "asc",
+            "hm"
+          ],
+          "profileAccelerationRadS2": 0.5,
+          "profileDecelerationRadS2": 1.0,
+          "profileTorqueSlopeNmS": 0.5,
+          "profilePositionWindowRad": 0.02,
+          "profileVelocityWindowRadS": 0.03,
+          "profileTorqueWindowNm": 0.03,
+          "profileTargetTimeMs": 100,
+          "homingMethod": "37",
+          "homeOffsetRad": 0,
+          "profileVelocityRadS": 0.3
+        }
+      },
+      "algo-control": {
+        "enabled": true,
+        "parameters": {
+          "controlLoops": [
+            "velocity",
+            "position",
+            "pd"
+          ],
+          "velocityKp": 5.0,
+          "velocityKi": 20.0,
+          "positionKp": 5.0,
+          "pdKp": 0.5,
+          "pdKd": 0.05,
+          "positionFeedback": "motor_reduction",
+          "activeMode": "velocity",
+          "commandSource": "local",
+          "velocityFeedback": {
+            "motor_reduction": {
+              "method": "pll",
+              "bandwidthHz": 159.0,
+              "filterHz": 500.0
+            }
+          },
+          "torqueReferenceCutoffHz": 0,
+          "torqueMeasurementCutoffHz": 200,
+          "torqueRateCutoffHz": 100,
+          "torqueDivider": 1,
+          "velocityDivider": 1,
+          "positionDivider": 1,
+          "pdDivider": 1,
+          "controlLoopSchemaVersion": 2
+        }
+      },
+      "app-communication": {
+        "enabled": true,
+        "parameters": {
+          "bus": "canfd",
+          "buses": [
+            {
+              "id": "comms-1",
+              "name": "CAN-FD",
+              "transport": "canfd",
+              "protocol": "raw"
+            }
+          ],
+          "protocolBusId": "comms-1"
+        }
+      },
+      "algo-calibration": {
+        "enabled": true,
+        "parameters": {
+          "procedures": [
+            "motor_encoder_nonlinear",
+            "electrical_zero",
+            "friction"
+          ],
+          "enabledProcedures": [
+            "motor_encoder_nonlinear",
+            "electrical_zero",
+            "friction"
+          ],
+          "electricalZeroCurrentA": 4.0,
+          "electricalZeroVelocityRadS": 0.02,
+          "nonlinearCurrentA": 4.0,
+          "nonlinearVelocityRadS": 0.3,
+          "frictionVelocityRadS": 5.0,
+          "frictionHeatRate": 0.2,
+          "frictionHeatLimitA": 0.0
+        }
+      },
+      "app-sdo": {
+        "enabled": true,
+        "parameters": {
+          "zeroing": [
+            "output_zero"
+          ],
+          "zeroSamples": 1000
+        }
+      },
+      "app-fault": {
+        "enabled": true,
+        "parameters": {
+          "busVoltageProtectionEnabled": true,
+          "phaseCurrentProtectionEnabled": true,
+          "faultAction": "disable",
+          "controlIrqBudgetPercent": 80.0,
+          "controlIrqIntervalLimitPercent": 150.0
+        }
+      },
+      "algo-current": {
+        "enabled": true,
+        "parameters": {
+          "bandwidthHz": 1000.0,
+          "angleSource": "encoder"
+        }
+      },
+      "algo-modulation": {
+        "enabled": true,
+        "parameters": {
+          "method": "svpwm",
+          "dutyMin": 0.04,
+          "dutyMax": 0.99
+        }
+      },
+      "algo-observer": {
+        "enabled": false,
+        "parameters": {
+          "sensorlessObserver": "flux"
+        }
+      },
+      "algo-filter": {
+        "enabled": true
+      },
+      "algo-compensator": {
+        "enabled": true,
+        "parameters": {
+          "children": [
+            {
+              "id": "angle-delay",
+              "name": "电角度延迟补偿",
+              "type": "angle_delay",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.angle"
+              },
+              "parameters": {
+                "delayCycles": 1.5
+              }
+            },
+            {
+              "id": "friction",
+              "type": "friction",
+              "name": "摩擦补偿",
+              "compiled": true,
+              "enabled": true,
+              "routing": {
+                "source": "feedback.velocity"
+              },
+              "parameters": {
+                "gain": 0.85,
+                "limitA": 5.0
+              }
+            }
+          ]
+        }
+      }
+    },
+    "memory": {
+      "placementMode": "firmware",
+      "placements": {
+        "hw": {
+          "bankId": "",
+          "sectorIds": []
+        },
+        "algo": {
+          "bankId": "",
+          "sectorIds": []
+        },
+        "app": {
+          "bankId": "",
+          "sectorIds": []
+        },
+        "parameters": {
+          "bankId": "xpi0",
+          "sectorRange": [
+            "s10",
+            "s10"
+          ]
+        },
+        "motion-calibration": {
+          "bankId": "xpi0",
+          "sectorRange": [
+            "s11",
+            "s11"
+          ]
+        },
+        "fault-records": {
+          "bankId": "xpi0",
+          "sectorRange": [
+            "s12",
+            "s12"
+          ]
+        }
+      },
+      "coreImages": {
+        "rv32": {
+          "bankId": "xpi0",
+          "sectorRange": [
+            "s13",
+            "s93"
+          ]
+        }
+      }
+    },
+    "schedule": {
+      "tasks": [
+        {
+          "id": "control",
+          "name": "控制环",
+          "trigger": "control",
+          "frequencyHz": 1000,
+          "priority": 3,
+          "budgetUs": null,
+          "entries": [
+            "state_machine.step",
+            "motion.step"
+          ]
+        }
+      ]
+    },
+    "faultRules": [
+      {
+        "id": "fault-motor_overtemperature",
+        "name": "电机过温",
+        "source": "hw-peripherals",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "电机有效温度达到警告阈值时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障",
+        "detection": {
+          "kind": "motor_overtemperature",
+          "warningC": 85.0,
+          "tripC": 105.0,
+          "recoveryC": 75.0
+        }
+      },
+      {
+        "id": "fault-encoder_timeout",
+        "name": "编码器通信超时",
+        "source": "hw-drivers",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "控制或校准所需的编码器未在规定时间内返回有效反馈, 或反馈数据超过有效期. 检查编码器供电, 接线及通信",
+        "detection": {
+          "kind": "encoder_timeout",
+          "motorTimeoutMs": 2,
+          "outputTimeoutMs": 2
+        }
+      },
+      {
+        "id": "fault-encoder_checksum",
+        "name": "编码器数据校验失败",
+        "source": "hw-drivers",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "控制或校准所需的编码器数据帧校验失败, 状态字段不符或角度数值无效. 检查通信干扰, 帧格式与编码器状态",
+        "detection": {
+          "kind": "encoder_checksum",
+          "failureDurationMs": 0
+        }
+      },
+      {
+        "id": "fault-phase-current-offset",
+        "name": "电流采样零偏超限",
+        "source": "hw-drivers",
+        "action": "stop",
+        "latched": false,
+        "recovery": "automatic",
+        "description": "上电自动测量电流零点时, 任一相 ADC 平均值偏离半量程的幅度超过零偏容差. 检查零电流状态, 传感器偏置和采样电路",
+        "detection": {
+          "kind": "phase_current_offset"
+        }
+      },
+      {
+        "id": "fault-overvoltage-bus_overvoltage",
+        "name": "母线过压",
+        "source": "app-fault",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "母线电压高于过压阈值",
+        "detection": {
+          "kind": "bus_overvoltage",
+          "thresholdV": 60.0
+        }
+      },
+      {
+        "id": "fault-overvoltage-bus_undervoltage",
+        "name": "母线欠压",
+        "source": "app-fault",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "母线电压低于欠压阈值",
+        "detection": {
+          "kind": "bus_undervoltage",
+          "thresholdV": 24.0
+        }
+      },
+      {
+        "id": "fault-inverter_overtemperature",
+        "name": "驱动板过温",
+        "source": "hw-peripherals",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "驱动板有效温度达到警告阈值时提示, 达到过温阈值时执行配置的故障动作. 降至恢复温度后才允许解除; 无效温度也会触发故障",
+        "detection": {
+          "kind": "inverter_overtemperature",
+          "warningC": 80.0,
+          "tripC": 105.0,
+          "recoveryC": 70.0
+        }
+      },
+      {
+        "id": "fault-adc",
+        "name": "电流采样异常",
+        "source": "hw-peripherals",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "电流 ADC 转换未完成, 发生溢出, 或采样值无效, 达到配置的量程边界. 检查采样通道, 采样时序和电流检测电路",
+        "detection": {
+          "kind": "adc"
+        }
+      },
+      {
+        "id": "fault-timing",
+        "name": "FOC 中断超时",
+        "source": "app-scheduler",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "整次 FOC 中断耗时超过配置上限. 上限为采样中断周期乘以(100% − 裕量百分比), 含采样处理, 算法计算和 PWM 更新",
+        "detection": {
+          "kind": "timing",
+          "marginPercent": 20
+        }
+      },
+      {
+        "id": "fault-encoder-electrical-offset",
+        "name": "电角度零位未校准",
+        "source": "app-fault",
+        "action": "stop",
+        "latched": true,
+        "recovery": "command",
+        "description": "使用编码器电角度反馈时, 尚未完成有效的电角度零位校准, 或校准偏置, 方向数据无效. 完成校准或恢复同设备的有效校准备份",
+        "detection": {
+          "kind": "encoder_electrical_offset"
+        }
+      },
+      {
+        "id": "fault-overvelocity",
+        "name": "超速",
+        "source": "app-fault",
+        "action": "brake",
+        "latched": true,
+        "recovery": "command",
+        "description": "输出轴或电机换算转速持续超过配置的超速阈值达到触发时间, 立即执行配置的保护动作(默认 ASC 主动短路制动), 检查控制极性, 反馈或指令后手动复位",
+        "detection": {
+          "kind": "overvelocity",
+          "maxVelocityRadS": 12.0,
+          "durationMs": 15.0
+        }
+      },
+      {
+        "id": "fault-control-oscillation",
+        "name": "振荡",
+        "source": "app-fault",
+        "action": "brake",
+        "latched": true,
+        "recovery": "command",
+        "description": "使能运行期间, q 轴电流指令或采样电流在检测窗口内发生超过配置幅值与周数的高频往复振荡, 立即执行配置的保护动作(默认 ASC 主动短路制动), 适当降低控制环增益后手动复位",
+        "detection": {
+          "kind": "control_oscillation",
+          "amplitudeA": 16.5,
+          "minCycles": 4,
+          "windowMs": 250.0
+        }
+      }
+    ],
+    "execution": {
+      "bootCore": "rv32"
+    },
+    "build": {
+      "compiler": "gcc",
+      "optimization": "O2",
+      "lto": true,
+      "firmwareTarget": "foc-v1",
+      "deployment": {
+        "boot": "managed",
+        "cores": {
+          "rv32": {
+            "ownership": "managed"
+          }
+        }
+      },
+      "bootloader": {
+        "enabled": true,
+        "core": "rv32",
+        "regions": {
+          "loader": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s0",
+              "s1",
+              "s2",
+              "s3",
+              "s4",
+              "s5",
+              "s6",
+              "s7"
+            ]
+          },
+          "journal-a": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s8"
+            ]
+          },
+          "journal-b": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s9"
+            ]
+          },
+          "package-a": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s94",
+              "s95",
+              "s96",
+              "s97",
+              "s98",
+              "s99",
+              "s100",
+              "s101",
+              "s102",
+              "s103",
+              "s104",
+              "s105",
+              "s106",
+              "s107",
+              "s108",
+              "s109",
+              "s110",
+              "s111",
+              "s112",
+              "s113",
+              "s114",
+              "s115",
+              "s116",
+              "s117",
+              "s118",
+              "s119",
+              "s120",
+              "s121",
+              "s122",
+              "s123",
+              "s124",
+              "s125",
+              "s126",
+              "s127",
+              "s128",
+              "s129",
+              "s130",
+              "s131",
+              "s132",
+              "s133",
+              "s134",
+              "s135",
+              "s136",
+              "s137",
+              "s138",
+              "s139",
+              "s140",
+              "s141",
+              "s142",
+              "s143",
+              "s144",
+              "s145",
+              "s146",
+              "s147",
+              "s148",
+              "s149",
+              "s150",
+              "s151",
+              "s152",
+              "s153",
+              "s154",
+              "s155",
+              "s156",
+              "s157",
+              "s158",
+              "s159",
+              "s160",
+              "s161",
+              "s162",
+              "s163",
+              "s164",
+              "s165",
+              "s166",
+              "s167",
+              "s168",
+              "s169",
+              "s170",
+              "s171",
+              "s172",
+              "s173",
+              "s174"
+            ]
+          },
+          "package-b": {
+            "bankId": "xpi0",
+            "sectorIds": [
+              "s175",
+              "s176",
+              "s177",
+              "s178",
+              "s179",
+              "s180",
+              "s181",
+              "s182",
+              "s183",
+              "s184",
+              "s185",
+              "s186",
+              "s187",
+              "s188",
+              "s189",
+              "s190",
+              "s191",
+              "s192",
+              "s193",
+              "s194",
+              "s195",
+              "s196",
+              "s197",
+              "s198",
+              "s199",
+              "s200",
+              "s201",
+              "s202",
+              "s203",
+              "s204",
+              "s205",
+              "s206",
+              "s207",
+              "s208",
+              "s209",
+              "s210",
+              "s211",
+              "s212",
+              "s213",
+              "s214",
+              "s215",
+              "s216",
+              "s217",
+              "s218",
+              "s219",
+              "s220",
+              "s221",
+              "s222",
+              "s223",
+              "s224",
+              "s225",
+              "s226",
+              "s227",
+              "s228",
+              "s229",
+              "s230",
+              "s231",
+              "s232",
+              "s233",
+              "s234",
+              "s235",
+              "s236",
+              "s237",
+              "s238",
+              "s239",
+              "s240",
+              "s241",
+              "s242",
+              "s243",
+              "s244",
+              "s245",
+              "s246",
+              "s247",
+              "s248",
+              "s249",
+              "s250",
+              "s251",
+              "s252",
+              "s253",
+              "s254",
+              "s255"
+            ]
+          }
+        }
+      }
+    },
+    "policy": {
+      "adcRailPercent": 0.2,
+      "calibrationStartS": 1.2,
+      "calibrationRampS": 1,
+      "calibrationSweepS": 1,
+      "calibrationHoldS": 1,
+      "calibrationRepeatDeg": 30,
+      "calibrationReverseDeg": 90,
+      "calibrationOutputMinRatio": 0.25,
+      "calibrationOutputMaxRatio": 4,
+      "calibrationCoherence": 0.5
+    },
+    "protocol": {
+      "transport": "canfd",
+      "nodeId": 1,
+      "bitrate": 1000000,
+      "dataBitrate": 4000000,
+      "timeoutMs": 50
+    }
+  }
+}

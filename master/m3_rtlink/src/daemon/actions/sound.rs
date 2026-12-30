@@ -107,15 +107,15 @@ pub(super) fn handle(
             if !state.connected {
                 return Err("尚未连接设备, 无法开启电机发声".into());
             }
-            if state.transport == "ethercat"
+            if state.transport == "ethernet"
                 && (!state.has_ethercat_pdo()
                     || (state.ethercat_pdo_active && !state.ethercat_has_rx_tuning))
             {
                 return Err(
                     if state.ethercat_pdo_active && !state.ethercat_has_rx_tuning {
-                        "当前 EtherCAT 协议/PDO 档位不含发声槽位 (请使用 J-Link 或包含调参组的原生 ABD-FOC EtherCAT)".into()
+                        "当前以太网协议/PDO 档位不含发声槽位 (请使用调试器或包含调参组的原生 EtherCAT)".into()
                     } else {
-                        "当前 EtherCAT 设备不支持周期 PDO 发声".into()
+                        "当前以太网设备不支持周期 PDO 发声".into()
                     },
                 );
             }
@@ -157,15 +157,15 @@ pub(super) fn handle(
             if !state.connected {
                 return Err("尚未连接设备, 无法试播片段".into());
             }
-            if state.transport == "ethercat"
+            if state.transport == "ethernet"
                 && (!state.has_ethercat_pdo()
                     || (state.ethercat_pdo_active && !state.ethercat_has_rx_tuning))
             {
                 return Err(
                     if state.ethercat_pdo_active && !state.ethercat_has_rx_tuning {
-                        "当前 EtherCAT 协议/PDO 档位不含发声槽位 (请使用 J-Link 或包含调参组的原生 ABD-FOC EtherCAT)".into()
+                        "当前以太网协议/PDO 档位不含发声槽位 (请使用调试器或包含调参组的原生 EtherCAT)".into()
                     } else {
-                        "当前 EtherCAT 设备不支持周期 PDO 发声".into()
+                        "当前以太网设备不支持周期 PDO 发声".into()
                     },
                 );
             }
@@ -236,15 +236,15 @@ pub(super) fn handle(
             if !state.connected {
                 return Err("尚未连接设备".into());
             }
-            if state.transport == "ethercat"
+            if state.transport == "ethernet"
                 && (!state.has_ethercat_pdo()
                     || (state.ethercat_pdo_active && !state.ethercat_has_rx_tuning))
             {
                 return Err(
                     if state.ethercat_pdo_active && !state.ethercat_has_rx_tuning {
-                        "当前 EtherCAT 协议/PDO 档位不含发声槽位 (请使用 J-Link 或包含调参组的原生 ABD-FOC EtherCAT)".into()
+                        "当前以太网协议/PDO 档位不含发声槽位 (请使用调试器或包含调参组的原生 EtherCAT)".into()
                     } else {
-                        "当前 EtherCAT 设备不支持周期 PDO 发声".into()
+                        "当前以太网设备不支持周期 PDO 发声".into()
                     },
                 );
             }
@@ -383,7 +383,7 @@ pub(super) fn handle(
 }
 
 pub(in crate::daemon) fn dispatch_shared(
-    shared: &Mutex<RtlinkDaemonState>,
+    shared: &crate::daemon::StateMutex,
     method: &str,
     params: &Value,
 ) -> Option<Result<Value, String>> {

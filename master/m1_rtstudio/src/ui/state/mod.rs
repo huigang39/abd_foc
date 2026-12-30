@@ -19,7 +19,7 @@ pub use jobs::JobProgress;
 pub use layout::*;
 pub use notifications::*;
 pub use parameters::{live_parameter, live_parameter_extra};
-pub(crate) use playback::{SCOPE_CLEAR_SHORTCUT_LABEL, collect_visible_scope_panels};
+pub(crate) use playback::{SCOPE_CLEAR_SHORTCUT_LABEL, collect_all_scope_panels};
 pub(crate) use position::PositionView;
 pub use samples::*;
 pub(crate) use scope::*;
@@ -173,6 +173,7 @@ pub struct StudioCtx {
     pub(crate) scope_spectra: Rc<RefCell<SpectrumViews>>,
     pub(crate) scope_groups: ScopeGroupMap,
     pub(crate) scope_selections: Rc<RefCell<BTreeMap<String, ScopeSelection>>>,
+    pub(crate) scope_save_seq: Rc<std::cell::Cell<u64>>,
     pub active_scope_channels: Signal<Vec<String>>,
     pub scope_channels_rev: Signal<u64>,
     pub media_panel: Signal<String>,
@@ -181,6 +182,8 @@ pub struct StudioCtx {
     pub active_job: Signal<Option<String>>,
     pub pending_edits: Signal<usize>,
     pub connection_pending: Signal<bool>,
+    pub(crate) auto_discover_busy: Rc<std::cell::Cell<bool>>,
+    pub(crate) auto_discover_pending: Rc<std::cell::Cell<bool>>,
     pub sdo_pending: Signal<Option<String>>,
     pub connection_prompt: Signal<Option<Value>>,
     pub(crate) job_reply: Rc<RefCell<Option<std::sync::mpsc::Sender<Value>>>>,
@@ -196,6 +199,7 @@ pub struct StudioCtx {
     pub motion_wave_channel: Signal<String>,
     pub show_exit_modal: Signal<bool>,
     pub show_connection_settings: Signal<bool>,
+    pub show_remote_collab: Signal<bool>,
     pub show_components: Signal<bool>,
     pub show_updates: Signal<bool>,
     pub(crate) component_jobs: Signal<components::ComponentJobs>,
@@ -239,7 +243,7 @@ impl StudioCtx {
         let win_w = wb_doc["window"]["width"].as_f64().unwrap_or(1380.0) as f32;
         let workbench = signal(Rc::new(wb_doc));
         let developer_mode = signal(developer_mode);
-        Self {
+        let ctx = Self {
             orch: Arc::new(crate::ui::cli_client::CliOrchestrator::empty()),
             app_owner: nsh_core::element::Owner::current(),
             headless: true,
@@ -268,7 +272,7 @@ impl StudioCtx {
             link_fast: signal(Rc::new(Value::Null)),
             device_diagnostics: signal(Rc::new(Value::Null)),
             scope_frame: signal(Rc::new(Value::Null)),
-            scope_buf: Rc::new(RefCell::new(ScopeSampleBuffer::default())),
+            scope_buf: Rc::new(RefCell::new(ScopeSampleBuffer::new_live())),
             history_scopes: Default::default(),
             history_scopes_rev: signal(0),
             scope_paints: Rc::new(std::cell::Cell::new(0)),
@@ -287,6 +291,7 @@ impl StudioCtx {
             scope_spectra: Default::default(),
             scope_selections: Default::default(),
             scope_groups: Default::default(),
+            scope_save_seq: Default::default(),
             active_scope_channels: signal(Vec::new()),
             scope_channels_rev: signal(0),
             media_panel: signal(String::new()),
@@ -294,6 +299,8 @@ impl StudioCtx {
             active_job: signal(None),
             pending_edits: signal(0),
             connection_pending: signal(false),
+            auto_discover_busy: Default::default(),
+            auto_discover_pending: Default::default(),
             sdo_pending: signal(None),
             connection_prompt: signal(None),
             job_reply: Default::default(),
@@ -309,6 +316,7 @@ impl StudioCtx {
             motion_wave_channel: signal("target".into()),
             show_exit_modal: signal(false),
             show_connection_settings: signal(false),
+            show_remote_collab: signal(false),
             show_components: signal(false),
             show_updates: signal(false),
             component_jobs: signal(Default::default()),
@@ -334,7 +342,9 @@ impl StudioCtx {
             active_recording: Rc::new(RefCell::new(None)),
             pending_captures: signal(BTreeMap::new()),
             next_capture_id: Rc::new(RefCell::new(0)),
-        }
+        };
+        provide_context(ctx.clone());
+        ctx
     }
 
     pub fn responsive(&self) -> crate::ui::theme::live::ResponsiveMetrics {

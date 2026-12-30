@@ -413,7 +413,7 @@ mod tests {
         let root = dir.parent().unwrap().parent().unwrap().to_owned();
         let mut project = rtcode::service::ProjectService::new(root, None).unwrap();
         let mut raw: Value =
-            serde_json::from_slice(&std::fs::read(dir.join("YITA_100P.rtcode.json")).unwrap())
+            serde_json::from_slice(&std::fs::read(dir.join("YITA_100P_C.rtcode.json")).unwrap())
                 .unwrap();
         let groups = groups();
         let fast = json!({"connected":false});

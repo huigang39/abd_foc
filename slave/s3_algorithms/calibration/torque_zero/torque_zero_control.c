@@ -13,7 +13,8 @@ static uint32_t zero_input_errors(const DriveState *drive, bool motor_ready, boo
            (drive->policy_faults ? 64u : 0u) | (!motor_ready ? 128u : 0u) |
            (!output->offset_ready ? 256u : 0u) |
            ((!drive->sample.frame.load_torque_valid ||
-             (drive->torque.feedback_error & (TORQUE_FEEDBACK_TIME | TORQUE_FEEDBACK_HARMONIC)))
+             (drive->torque.feedback_error &
+              (TORQUE_FEEDBACK_TIME | TORQUE_FEEDBACK_HARMONIC | TORQUE_FEEDBACK_THERMAL)))
                 ? 512u
                 : 0u) |
            (!position_valid ? 1024u : 0u) | (!limits_valid ? 2048u : 0u);
@@ -35,18 +36,19 @@ static bool torque_zero_control_update(DriveState *drive, TorqueMotion motion, b
     const bool output_axis = config->zero_output_encoder;
     const float limit_a =
         fminf(drive->config.calibration_current_a, drive->config.current.current_limit_a);
-    TorqueZeroInput input = {
-        .now_us = frame->now_us,
-        .sequence = frame->load_torque_sequence,
-        .position_rad = output_axis ? drive->sample.output_position_rad
-                                    : drive->sample.motor_position_rad / drive->config.ratio,
-        .velocity_rad_s = motion.motor_at_output_rad_s,
-        .measured_nm = frame->raw_load_torque_nm * config->sensor_gain - state->harmonic_nm,
-        .sensor_gain = config->sensor_gain,
-        .id_a = output->id_a,
-        .iq_a = output->iq_a,
-        .pwm_enabled = output->gate_enabled,
-        .stationary = stationary && (!output_axis || motion.output_ready)};
+    TorqueZeroInput input = {.now_us = frame->now_us,
+                             .sequence = frame->load_torque_sequence,
+                             .position_rad = output_axis ? drive->sample.output_position_rad
+                                                         : drive->sample.motor_position_rad /
+                                                               drive->config.ratio,
+                             .velocity_rad_s = motion.motor_at_output_rad_s,
+                             .measured_nm = frame->raw_load_torque_nm * config->sensor_gain -
+                                            state->harmonic_nm - state->thermal_nm,
+                             .sensor_gain = config->sensor_gain,
+                             .id_a = output->id_a,
+                             .iq_a = output->iq_a,
+                             .pwm_enabled = output->gate_enabled,
+                             .stationary = stationary && (!output_axis || motion.output_ready)};
     const bool limits_valid = actuator_effort_limits(
         &drive->config.torque_calibration, limit_a, &input.minimum_effort, &input.maximum_effort);
     const uint32_t errors = zero_input_errors(drive, motion.motor_ready, limits_valid);

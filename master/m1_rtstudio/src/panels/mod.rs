@@ -7,7 +7,7 @@ mod device;
 mod flash;
 mod friction;
 mod gravity;
-mod hardware_test;
+pub(crate) mod hardware_test;
 mod motion;
 mod sound;
 mod sysid;
@@ -78,6 +78,12 @@ pub(crate) const PANELS: &[Panel] = &[
         toggle: None,
     },
     Panel {
+        kind: "zhifang_bench_panel",
+        render: hardware_test::render_zhifang_panel,
+        active: None,
+        toggle: None,
+    },
+    Panel {
         kind: "sound_panel",
         render: |ctx, _| sound::render(ctx),
         active: Some(|state| state["sound"]["playing"] == true && state["sound"]["paused"] != true),
@@ -95,6 +101,7 @@ pub(crate) const PANELS: &[Panel] = &[
         active: Some(|state| {
             state["enabled"] == true
                 || state["waveforms"]["running"] == true
+                || state["trajectory"]["running"] == true
                 || state["workflows"]
                     .as_array()
                     .is_some_and(|items| items.iter().any(|wf| wf["phase"] == "running"))
@@ -114,7 +121,7 @@ pub(crate) const PANELS: &[Panel] = &[
         toggle: None,
     },
     Panel {
-        kind: "ripple_result",
+        kind: "harmonic_reducer_torque_ripple_result",
         render: |ctx, _| friction::render_torque(ctx, false),
         active: None,
         toggle: None,
@@ -173,6 +180,8 @@ pub(crate) fn on_capture_saved(ctx: &StudioCtx, path: &Path) {
 
 pub const FAST_FIELDS: &[&str] = &[
     "effectiveMode",
+    "commandShaft",
+    "reducerRatio",
     "motionResetRevision",
     "jogActive",
     "pdoTuningSupported",
@@ -181,15 +190,20 @@ pub const FAST_FIELDS: &[&str] = &[
     "targetBounds",
     "modeHasVelFf",
     "modeHasTrqFf",
+    "modeHasId",
     "effortUnit",
     "effortFfLabel",
     "velSpan",
     "velBounds",
     "effortSpan",
     "effortBounds",
+    "idSpan",
+    "idBounds",
     "gravity",
     "sysid",
     "sound",
+    "trajectory",
+    "manualRamp",
 ];
 
 pub(crate) fn project_fast(state: &Value, patch: &mut serde_json::Map<String, Value>) {
@@ -197,6 +211,7 @@ pub(crate) fn project_fast(state: &Value, patch: &mut serde_json::Map<String, Va
         if let Some(value) = state.get(key) {
             let value = match key {
                 "sound" => sound::playback_snapshot(value),
+                "trajectory" => motion::trajectory_fast_snapshot(value),
                 _ => value.clone(),
             };
             patch.insert(key.into(), value);
@@ -209,12 +224,19 @@ mod tests {
     use super::*;
     #[test]
     fn projected_app_updates_track_live_fields_without_copying_notes() {
-        let full = json!({"gravity":{"phase":"idle"},"sound":{"playing":true,"positionS":4.0,"notes":[[64,0,1,20]]}});
+        let full = json!({
+            "gravity": {"phase": "idle"},
+            "sound": {"playing": true, "positionS": 4.0, "notes": [[64, 0, 1, 20]]},
+            "trajectory": {"running": true, "loaded": true, "elapsedS": 1.25, "durationS": 10.0, "channels": {"target": {"preview": [[0.0, 1.0]]}}}
+        });
         let mut patch = serde_json::Map::new();
         project_fast(&full, &mut patch);
         assert!(patch.keys().all(|k| FAST_FIELDS.contains(&k.as_str())));
         assert_eq!(patch["gravity"], full["gravity"]);
         assert_eq!(patch["sound"]["positionS"], 4.0);
         assert!(patch["sound"].get("notes").is_none());
+        assert_eq!(patch["trajectory"]["running"], true);
+        assert_eq!(patch["trajectory"]["elapsedS"], 1.25);
+        assert!(patch["trajectory"].get("channels").is_none());
     }
 }

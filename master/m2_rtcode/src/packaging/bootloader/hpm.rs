@@ -336,7 +336,8 @@ mod tests {
             .unwrap()
             .parent()
             .unwrap();
-        let bytes = std::fs::read(root.join("projects/YITA_100P/YITA_100P.rtcode.json")).unwrap();
+        let bytes =
+            std::fs::read(root.join("projects/YITA_100P_C/YITA_100P_C.rtcode.json")).unwrap();
         let mut project: Value = serde_json::from_slice(&bytes).unwrap();
         crate::configuration::normalize_project(&mut project);
         set_boot_mode(&mut project, BootMode::Managed).unwrap();

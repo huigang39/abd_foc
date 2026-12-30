@@ -285,29 +285,31 @@ static void review_lugre(bool accept) {
 }
 
 static void review_ripple(bool accept) {
-    DriveState drive = {.config.torque.harmonic = {.gain = .4f, .limit_nm = 1},
-                        .command = {.valid = true, .calibration_hold = true}};
+    DriveState drive = {
+        .config.torque.harmonic_reducer_torque_harmonic = {.gain = .4f, .limit_nm = 1},
+        .command = {.valid = true, .calibration_hold = true}};
     SdoService p = {.save_client = -1, .calibration_store.available = true};
     sdo_backup_service(&p, &drive, true);
-    drive.torque_ripple_identification.active = true;
+    drive.harmonic_reducer_torque_ripple_identification.active = true;
     sdo_backup_service(&p, &drive, false);
-    drive.torque_ripple_identification.active = false;
-    drive.torque_ripple_identification.completed = true;
+    drive.harmonic_reducer_torque_ripple_identification.active = false;
+    drive.harmonic_reducer_torque_ripple_identification.completed = true;
     drive.calibration_kind = 5;
     drive.encoder_calibration_progress = (5u << 16) | 1000u;
-    for (unsigned i = 0; i < TORQUE_HARMONIC_ORDERS; ++i) {
-        drive.config.torque.harmonic.cosine_nm[i] = .001f * (i + 1);
-        drive.config.torque.harmonic.sine_nm[i] = -.002f * (i + 1);
+    for (unsigned i = 0; i < HARMONIC_REDUCER_TORQUE_HARMONIC_ORDERS; ++i) {
+        drive.config.torque.harmonic_reducer_torque_harmonic.cosine_nm[i] = .001f * (i + 1);
+        drive.config.torque.harmonic_reducer_torque_harmonic.sine_nm[i] = -.002f * (i + 1);
     }
     sdo_backup_service(&p, &drive, true);
-    assert(p.review_awaiting && p.backup_ripple_pending && !p.calibration_store.phase);
+    assert(p.review_awaiting && p.backup_harmonic_reducer_torque_ripple_pending &&
+           !p.calibration_store.phase);
     drive.command.calibration_commit = accept;
     drive.command.calibration_discard = !accept;
     sdo_backup_service(&p, &drive, true);
     assert(!p.review_awaiting && !p.backup_error && !drive.encoder_calibration_progress);
-    assert(drive.config.torque.harmonic.gain == .4f);
+    assert(drive.config.torque.harmonic_reducer_torque_harmonic.gain == .4f);
     if (!accept) {
-        assert(!p.backup_ripple_pending && !p.calibration_store.phase);
+        assert(!p.backup_harmonic_reducer_torque_ripple_pending && !p.calibration_store.phase);
         for (unsigned id = 0xE302u; id <= 0xE30du; ++id)
             assert(sdo_config_value(&drive.config, id) == 0);
         return;
@@ -370,7 +372,7 @@ static void review_cogging(bool accept) {
                                                     .slew_a_s = 5.0f};
     drive.friction_table = (FrictionTable){
         .mask = 1u << 1,
-        .point[1] = {40.2f, 0.22f, 0.03f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
+        .point[1] = {50.2f, 0.22f, 0.03f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
     };
     float synth_map[COGGING_MAP_SIZE];
     for (unsigned i = 0u; i < COGGING_MAP_SIZE; ++i)
@@ -545,14 +547,18 @@ int main(void) {
     HostState host;
     HostMailbox box;
     cfg.friction_identification_enabled = true;
-    for (unsigned i = 0; i <= 4; ++i) {
+    for (unsigned i = 0; i <= FT_POINTS; ++i) {
         host_init(&host, &box);
         assert(issue(&host, &box, &cfg, &out, 0, 9, 0).valid);
         assert(issue(&host, &box, &cfg, &out, 6, 9, 132).calibration_hold);
         DriveCommand cmd = issue(&host, &box, &cfg, &out, 6, 9, 144 + i);
         assert(cmd.valid && cmd.calibrate && cmd.calibration_kind == 4 && !cmd.enable);
-        assert(cmd.friction_points == (i ? 1u << (i - 1) : 15u));
+        assert(cmd.friction_points == (i ? 1u << (i - 1) : FT_ALL));
     }
+    host_init(&host, &box);
+    assert(issue(&host, &box, &cfg, &out, 0, 9, 0).valid);
+    assert(issue(&host, &box, &cfg, &out, 6, 9, 132).calibration_hold);
+    assert(!issue(&host, &box, &cfg, &out, 6, 9, 148).valid);
     host_init(&host, &box);
     assert(issue(&host, &box, &cfg, &out, 0, 9, 0).valid);
     DriveCommand hold = issue(&host, &box, &cfg, &out, 6, 9, 132);

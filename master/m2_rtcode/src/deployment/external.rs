@@ -36,11 +36,12 @@ fn parse_address(input: &Value) -> Result<u64, String> {
             .then_some(number)
             .ok_or_else(|| invalid.to_owned());
     }
-    let text = input.as_str().ok_or(invalid)?.trim();
-    let digits = text
+    let text = input.as_str().ok_or(invalid)?;
+    let cleaned = rt_shared::strip_number_separators(text);
+    let digits = cleaned
         .strip_prefix("0x")
-        .or_else(|| text.strip_prefix("0X"))
-        .unwrap_or(text);
+        .or_else(|| cleaned.strip_prefix("0X"))
+        .unwrap_or(&cleaned);
     if !(1..=8).contains(&digits.len()) || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(invalid.into());
     }

@@ -6,6 +6,18 @@ impl RtlinkDaemonState {
             "offline"
         } else if self.external_device.is_some() {
             "device"
+        } else if let Some(fsa) = &self.fsa_active {
+            if fsa.sdo.failed && fsa.sdo.entries.is_empty() {
+                "failed"
+            } else {
+                "fsa"
+            }
+        } else if let Some(co) = &self.canopen_active {
+            if co.sdo.failed && co.sdo.entries.is_empty() {
+                "failed"
+            } else {
+                "coe"
+            }
         } else if let Some(tchl) = &self.tchl_active {
             if tchl.sdo.failed && tchl.sdo.entries.is_empty() {
                 "failed"
@@ -96,6 +108,10 @@ impl RtlinkDaemonState {
             dev.sdo_entries()
         } else if let Some(prev) = &preview {
             prev.sdo_entries.clone()
+        } else if let Some(fsa) = &self.fsa_active {
+            fsa.sdo.entries.clone()
+        } else if let Some(co) = &self.canopen_active {
+            co.sdo.entries.clone()
         } else if let Some(tchl) = &self.tchl_active {
             tchl.sdo.entries.clone()
         } else if let Some(huayan) = &self.huayan_active {
@@ -148,6 +164,18 @@ impl RtlinkDaemonState {
                     prev.txpdo_entries,
                     prev.rxpdo_entries,
                     prev.host_command_entries,
+                )
+            } else if let Some(fsa) = &self.fsa_active {
+                (
+                    fsa.txpdo_entries.clone(),
+                    fsa.rxpdo_entries.clone(),
+                    fsa.host_command_entries.clone(),
+                )
+            } else if let Some(co) = &self.canopen_active {
+                (
+                    co.txpdo_entries.clone(),
+                    co.rxpdo_entries.clone(),
+                    co.host_command_entries.clone(),
                 )
             } else if let Some(tchl) = &self.tchl_active {
                 (
@@ -207,6 +235,10 @@ impl RtlinkDaemonState {
         snapshot["sdoSource"] = source.into();
         snapshot["sdoVersion"] = if let Some(dev) = &self.external_device {
             json!([0, dev.sdo_generation()])
+        } else if let Some(fsa) = &self.fsa_active {
+            json!([0, fsa.sdo.generation])
+        } else if let Some(co) = &self.canopen_active {
+            json!([0, co.sdo.generation])
         } else if let Some(tchl) = &self.tchl_active {
             json!([0, tchl.sdo.generation])
         } else if let Some(huayan) = &self.huayan_active {

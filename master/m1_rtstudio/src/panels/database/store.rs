@@ -833,13 +833,16 @@ fn model_sort_tier(model: &DatabaseModel) -> u8 {
 fn external_group_meta(folder: &str) -> (&'static str, &'static str, &'static str) {
     match folder {
         "FSANeo" => ("FSANeo 关节模组", "EtherCAT", "FSANeo"),
+        "FSA_V3" => ("FSA v3 以太网执行器", "Ethernet (FSA v3)", "FSA v3"),
+        "FSA_V2" => ("FSA v2 以太网执行器", "Ethernet (FSA v2)", "FSA v2"),
+        "CANopen" => ("CANopen 伺服驱动", "CANopen", "CiA 402"),
         "TCHL" => ("TCHL 伺服驱动", "EtherCAT", "TCHL"),
         "Huayan" => ("华沿关节模组", "EtherCAT", "Huayan"),
         "YT" => ("YT 关节模组", "EtherCAT", "YT_Objects"),
-        "ld_torque" => ("蓝点力矩传感器", "Serial", "串口 / RS-485"),
-        "smh_torque" => ("三木禾力矩传感器", "Serial", "串口 / RS-485"),
-        "serial" => ("串口外部设备", "Serial", "串口"),
-        "ethercat" => ("EtherCAT 从站", "EtherCAT", "EtherCAT"),
+        "ld_torque" => ("蓝点力矩传感器", "串口", "串口 / RS-485"),
+        "smh_torque" => ("三木禾力矩传感器", "串口", "串口 / RS-485"),
+        "serial" => ("串口外部设备", "串口", "串口"),
+        "ethercat" | "ethernet" => ("以太网外部设备", "以太网", "EtherCAT / Ethernet"),
         _ => ("非工程连接设备", "", "未归属工程"),
     }
 }
@@ -1306,6 +1309,7 @@ fn load_all_unit_db_summaries(db_path: &Path) -> HashMap<String, BTreeMap<String
             entry.label = device_sn::normalize(&raw_label)
                 .ok()
                 .flatten()
+                .and_then(|lbl| device_sn::distinct_label(Some(lbl), entry.mcu_uid.as_deref()))
                 .map(str::to_owned);
         }
         entry.has_db_rows = true;
@@ -1547,6 +1551,7 @@ pub(super) fn load_unit_detail(
                     label = device_sn::normalize(&raw_label)
                         .ok()
                         .flatten()
+                        .and_then(|lbl| device_sn::distinct_label(Some(lbl), mcu_uid.as_deref()))
                         .map(str::to_owned);
                 }
                 total_sessions = db
@@ -2380,6 +2385,27 @@ pub(super) fn delete_capture(unit_dir: &Path, path: &Path) -> Result<(), String>
     fs::remove_file(&canon_file).map_err(|e| format!("删除文件失败: {e}"))
 }
 
+pub(super) fn delete_test_report(unit_dir: &Path, report_path: &Path) -> Result<(), String> {
+    let tests_dir = unit_dir.join(TESTS_DIR);
+    let canon_dir =
+        fs::canonicalize(&tests_dir).map_err(|e| format!("无法访问测试报告目录: {e}"))?;
+    let canon_file =
+        fs::canonicalize(report_path).map_err(|e| format!("无法定位待删除报告: {e}"))?;
+    let is_json = canon_file
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() || !is_json {
+        return Err("仅允许删除当前样品测试目录下的报告 JSON 文件".to_owned());
+    }
+    fs::remove_file(&canon_file).map_err(|e| format!("删除测试报告失败: {e}"))?;
+    let companion_md = canon_file.with_extension("md");
+    if companion_md.is_file() && companion_md.starts_with(&canon_dir) {
+        let _ = fs::remove_file(&companion_md);
+    }
+    Ok(())
+}
+
 fn classify_doc_ext(ext: &str) -> ModelDocKind {
     match ext.to_ascii_lowercase().as_str() {
         "pdf" => ModelDocKind::Pdf,
@@ -2852,6 +2878,332 @@ pub(super) fn delete_model_doc(
     Ok(outcome)
 }
 
+fn sqlite_table_exists(tx: &rusqlite::Transaction<'_>, table: &str) -> bool {
+    tx.query_row(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [table],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
+
+fn remove_session_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    session_id: i64,
+    was_synced: bool,
+    ts_ms: i64,
+    now_iso: &str,
+) -> Result<(), String> {
+    for sql in [
+        "DELETE FROM blocks WHERE session_id = ?1",
+        "DELETE FROM events WHERE session_id = ?1",
+        "DELETE FROM snapshots WHERE session_id = ?1",
+        "DELETE FROM runs WHERE session_id = ?1",
+    ] {
+        tx.execute(sql, [session_id])
+            .map_err(|e| format!("清理会话关联记录失败: {e}"))?;
+    }
+    if was_synced {
+        tx.execute(
+            "UPDATE sessions
+             SET deleted_at = ?1,
+                 updated_at = ?1,
+                 synced_at = NULL,
+                 blocks_local_cached = 0,
+                 ended_at = COALESCE(ended_at, ?2)
+             WHERE id = ?3",
+            params![ts_ms, now_iso, session_id],
+        )
+        .map_err(|e| format!("标记会话已删除失败: {e}"))?;
+    } else {
+        tx.execute("DELETE FROM sessions WHERE id = ?1", [session_id])
+            .map_err(|e| format!("删除会话记录失败: {e}"))?;
+    }
+    Ok(())
+}
+
+fn gc_doc_blob_in_tx(tx: &rusqlite::Transaction<'_>, sha256: &str) -> Result<(), String> {
+    let remaining_active: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM model_docs WHERE sha256 = ?1 AND deleted_at IS NULL",
+            params![sha256],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("统计资料引用数失败: {e}"))?;
+    if remaining_active > 0 {
+        return Ok(());
+    }
+    let remaining_any: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM model_docs WHERE sha256 = ?1",
+            params![sha256],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("统计资料总引用数失败: {e}"))?;
+    if remaining_any == 0 {
+        tx.execute("DELETE FROM doc_blobs WHERE sha256 = ?1", params![sha256])
+            .map_err(|e| format!("回收资料二进制数据失败: {e}"))?;
+    } else {
+        tx.execute(
+            "UPDATE doc_blobs SET data = NULL WHERE sha256 = ?1 AND synced_at IS NOT NULL",
+            params![sha256],
+        )
+        .map_err(|e| format!("清理资料本地缓存失败: {e}"))?;
+    }
+    Ok(())
+}
+
+fn dir_contains_project_file(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.to_ascii_lowercase().ends_with(".rtcode.json"))
+    })
+}
+
+pub(super) fn delete_session(db_path: &Path, session_id: i64) -> Result<(), String> {
+    if !db_path.is_file() {
+        return Err("设备记录数据库不存在".to_owned());
+    }
+    let mut conn = open_records_db_rw(db_path)?;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| format!("开启会话删除事务失败: {e}"))?;
+    let was_synced: bool = tx
+        .query_row(
+            "SELECT synced_at IS NOT NULL FROM sessions WHERE id = ?1 AND deleted_at IS NULL",
+            [session_id],
+            |row| Ok(row.get::<_, i64>(0)? != 0),
+        )
+        .optional()
+        .map_err(|e| format!("查询待删除会话失败: {e}"))?
+        .ok_or_else(|| "未找到待删除的会话记录".to_owned())?;
+    let ts_ms = rt_shared::cloud_sync::now_ms();
+    let now_iso = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    remove_session_in_tx(&tx, session_id, was_synced, ts_ms, &now_iso)?;
+    tx.commit()
+        .map_err(|e| format!("提交会话删除事务失败: {e}"))
+}
+
+pub(super) fn delete_unit(
+    db_path: &Path,
+    model_name: &str,
+    unit_sn: &str,
+    units_root: &Path,
+    unit_dir: &Path,
+) -> Result<(), String> {
+    let model = model_name.trim();
+    if model.is_empty() {
+        return Err("型号名称无效".to_owned());
+    }
+    let valid_sn = unit_sn == device_sn::UNASSIGNED
+        || matches!(device_sn::normalize(unit_sn), Ok(Some(norm)) if norm == unit_sn);
+    if !valid_sn {
+        return Err("样品编号无效".to_owned());
+    }
+
+    if db_path.is_file() {
+        let mut conn = open_records_db_rw(db_path)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("开启样品删除事务失败: {e}"))?;
+        let ts_ms = rt_shared::cloud_sync::now_ms();
+        let now_iso = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+
+        let sessions: Vec<(i64, bool)> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id, synced_at IS NOT NULL FROM sessions
+                     WHERE model = ?1 COLLATE NOCASE AND unit_sn = ?2 AND deleted_at IS NULL",
+                )
+                .map_err(|e| format!("查询样品会话失败: {e}"))?;
+            let rows = stmt
+                .query_map(params![model, unit_sn], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? != 0))
+                })
+                .map_err(|e| format!("读取样品会话失败: {e}"))?;
+            rows.flatten().collect()
+        };
+        for (sid, was_synced) in sessions {
+            remove_session_in_tx(&tx, sid, was_synced, ts_ms, &now_iso)?;
+        }
+
+        let unit_synced: Option<bool> = tx
+            .query_row(
+                "SELECT synced_at IS NOT NULL FROM units
+                 WHERE model = ?1 COLLATE NOCASE AND unit_sn = ?2 AND deleted_at IS NULL",
+                params![model, unit_sn],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
+            )
+            .optional()
+            .map_err(|e| format!("查询样品注册记录失败: {e}"))?;
+        match unit_synced {
+            Some(true) => {
+                tx.execute(
+                    "UPDATE units
+                     SET deleted_at = ?1, updated_at = ?1, synced_at = NULL
+                     WHERE model = ?2 COLLATE NOCASE AND unit_sn = ?3",
+                    params![ts_ms, model, unit_sn],
+                )
+                .map_err(|e| format!("标记样品已删除失败: {e}"))?;
+            }
+            Some(false) => {
+                tx.execute(
+                    "DELETE FROM units WHERE model = ?1 COLLATE NOCASE AND unit_sn = ?2",
+                    params![model, unit_sn],
+                )
+                .map_err(|e| format!("删除样品记录失败: {e}"))?;
+            }
+            None => {}
+        }
+
+        if sqlite_table_exists(&tx, "device_uids") {
+            tx.execute(
+                "DELETE FROM device_uids
+                 WHERE model = ?1 COLLATE NOCASE AND (unit_sn = ?2 OR mcu_uid = ?2)",
+                params![model, unit_sn],
+            )
+            .map_err(|e| format!("清理设备 UID 绑定失败: {e}"))?;
+        }
+
+        tx.commit()
+            .map_err(|e| format!("提交样品删除事务失败: {e}"))?;
+    }
+
+    if unit_dir.exists() {
+        let canon_root =
+            fs::canonicalize(units_root).map_err(|e| format!("无法访问型号样品目录: {e}"))?;
+        let canon_unit =
+            fs::canonicalize(unit_dir).map_err(|e| format!("无法定位样品目录: {e}"))?;
+        if canon_unit == canon_root
+            || !canon_unit.starts_with(&canon_root)
+            || dir_contains_project_file(&canon_unit)
+        {
+            return Err("样品目录路径校验未通过, 已拒绝删除".to_owned());
+        }
+        fs::remove_dir_all(&canon_unit).map_err(|e| format!("删除样品目录失败: {e}"))?;
+    }
+
+    Ok(())
+}
+
+pub(super) fn delete_model_records(
+    db_path: &Path,
+    model_name: &str,
+    units_root: &Path,
+    _is_external: bool,
+) -> Result<(), String> {
+    let model = model_name.trim();
+    if model.is_empty() {
+        return Err("型号名称无效".to_owned());
+    }
+
+    if db_path.is_file() {
+        let mut conn = open_records_db_rw(db_path)?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("开启型号记录删除事务失败: {e}"))?;
+        let ts_ms = rt_shared::cloud_sync::now_ms();
+        let now_iso = chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+
+        let docs: Vec<(i64, String, bool)> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id, sha256, synced_at IS NOT NULL FROM model_docs
+                     WHERE model_name = ?1 COLLATE NOCASE AND deleted_at IS NULL",
+                )
+                .map_err(|e| format!("查询型号资料失败: {e}"))?;
+            let rows = stmt
+                .query_map([model], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)? != 0,
+                    ))
+                })
+                .map_err(|e| format!("读取型号资料失败: {e}"))?;
+            rows.flatten().collect()
+        };
+        let mut affected_shas = BTreeSet::new();
+        for (doc_id, sha256, was_synced) in docs {
+            if was_synced {
+                tx.execute(
+                    "UPDATE model_docs
+                     SET deleted_at = ?1, updated_at = ?1, synced_at = NULL
+                     WHERE id = ?2",
+                    params![ts_ms, doc_id],
+                )
+                .map_err(|e| format!("标记型号资料已删除失败: {e}"))?;
+            } else {
+                tx.execute("DELETE FROM model_docs WHERE id = ?1", [doc_id])
+                    .map_err(|e| format!("删除型号资料失败: {e}"))?;
+            }
+            affected_shas.insert(sha256);
+        }
+        for sha in affected_shas {
+            gc_doc_blob_in_tx(&tx, &sha)?;
+        }
+
+        let sessions: Vec<(i64, bool)> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT id, synced_at IS NOT NULL FROM sessions
+                     WHERE model = ?1 COLLATE NOCASE AND deleted_at IS NULL",
+                )
+                .map_err(|e| format!("查询型号会话失败: {e}"))?;
+            let rows = stmt
+                .query_map([model], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? != 0))
+                })
+                .map_err(|e| format!("读取型号会话失败: {e}"))?;
+            rows.flatten().collect()
+        };
+        for (sid, was_synced) in sessions {
+            remove_session_in_tx(&tx, sid, was_synced, ts_ms, &now_iso)?;
+        }
+
+        tx.execute(
+            "DELETE FROM units
+             WHERE model = ?1 COLLATE NOCASE AND deleted_at IS NULL AND synced_at IS NULL",
+            [model],
+        )
+        .map_err(|e| format!("删除型号未同步样品记录失败: {e}"))?;
+        tx.execute(
+            "UPDATE units
+             SET deleted_at = ?1, updated_at = ?1, synced_at = NULL
+             WHERE model = ?2 COLLATE NOCASE AND deleted_at IS NULL AND synced_at IS NOT NULL",
+            params![ts_ms, model],
+        )
+        .map_err(|e| format!("标记型号样品已删除失败: {e}"))?;
+
+        if sqlite_table_exists(&tx, "device_uids") {
+            tx.execute(
+                "DELETE FROM device_uids WHERE model = ?1 COLLATE NOCASE",
+                [model],
+            )
+            .map_err(|e| format!("清理型号 UID 绑定失败: {e}"))?;
+        }
+
+        tx.commit()
+            .map_err(|e| format!("提交型号记录删除事务失败: {e}"))?;
+    }
+
+    if units_root.exists() {
+        let canon =
+            fs::canonicalize(units_root).map_err(|e| format!("无法访问型号记录目录: {e}"))?;
+        if canon.parent().is_none() || dir_contains_project_file(&canon) {
+            return Err("拒绝删除包含工程配置文件的目录".to_owned());
+        }
+        fs::remove_dir_all(&canon).map_err(|e| format!("删除型号本地记录目录失败: {e}"))?;
+    }
+
+    Ok(())
+}
+
 pub(super) fn read_model_doc_bytes(db_path: &Path, sha256: &str) -> Result<Vec<u8>, String> {
     if !db_path.is_file() {
         return Err("资料数据库不存在".to_owned());
@@ -3187,7 +3539,7 @@ fn workflow_display_name(workflow: &str) -> &str {
         "encoder_joint" => "编码器校准",
         "electrical_zero" => "电角度零位校准",
         "friction_id" => "摩擦与齿槽辨识",
-        "torque_ripple" => "负载力矩倍频辨识",
+        "harmonic_reducer_torque_ripple" => "谐波减速机力矩倍频辨识",
         "load_torque_zero" => "力矩传感器零位校准",
         other => other,
     }
@@ -3552,7 +3904,7 @@ mod tests {
             "suiteTitle": "实机验收测试",
             "project": "NEO_75H_KW",
             "mcu": "STM32H745",
-            "transport": "jlink",
+            "transport": "debugger",
             "deviceSn": "2",
             "summary": { "total": 2, "passed": 2, "failed": 0, "skipped": 0, "pending": 0, "requiredPending": 0, "optionalPending": 0, "ok": true },
             "items": [
@@ -4103,5 +4455,153 @@ mod tests {
         let detail = load_unit_detail(&db_path, "NEO_75H_LD", &unit2.dir, uid);
         assert_eq!(detail.mcu_uid.as_deref(), Some(uid));
         assert_eq!(detail.label.as_deref(), Some("4"));
+    }
+
+    #[test]
+    fn deletes_reports_sessions_units_and_models_with_sync_tombstones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let projects_root = tmp.path().join("projects");
+        let devices_root = tmp.path().join("devices");
+        let data_root = tmp.path().join(device_sn::DATA_DIR);
+        let proj_path = make_project(&projects_root, "NEO_75H_LD", "STM32H745", Some("LD"));
+        let proj_units_root = proj_path.parent().unwrap().join("devices");
+        let db_path = data_root.join(device_sn::DB_FILE);
+
+        populate_unit_dbs(&db_path, "NEO_75H_LD", "1", 5001);
+        populate_unit_dbs(&db_path, "NEO_75H_LD", "2", 5002);
+        populate_unit_dbs(&db_path, "NEO_80E_FLYROUN_5010", "1", 6001);
+
+        let report_doc = json!({
+            "timestampEpochSec": 1_797_767_200u64,
+            "summary": { "total": 1, "passed": 1, "failed": 0, "skipped": 0, "pending": 0, "requiredPending": 0, "optionalPending": 0 },
+            "items": [{ "id": "comm_sdo_test", "title": "SDO", "status": "pass" }]
+        });
+        let unit1_dir = proj_units_root.join("1");
+        let (rep_json, rep_md) =
+            save_test_report_to_unit(&unit1_dir, &report_doc, "# Report 1").unwrap();
+        assert!(rep_json.is_file() && rep_md.is_file());
+        delete_test_report(&unit1_dir, &rep_json).unwrap();
+        assert!(!rep_json.exists() && !rep_md.exists());
+
+        let ext_unit_dir = devices_root.join("NEO_80E_FLYROUN_5010/1");
+        save_test_report_to_unit(&ext_unit_dir, &report_doc, "# Ext").unwrap();
+        import_model_doc_bytes(&db_path, "NEO_80E_FLYROUN_5010", "spec.pdf", b"pdf-bytes").unwrap();
+        import_model_doc_bytes(&db_path, "NEO_75H_LD", "manual.pdf", b"manual-bytes").unwrap();
+
+        {
+            let conn = open_records_db_rw(&db_path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS device_uids (
+                    mcu_uid TEXT NOT NULL,
+                    model TEXT NOT NULL COLLATE NOCASE,
+                    unit_sn TEXT NOT NULL,
+                    label TEXT NOT NULL DEFAULT '',
+                    transport TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (mcu_uid, model)
+                ) WITHOUT ROWID;",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO device_uids VALUES ('AABBCCDD0011', 'NEO_80E_FLYROUN_5010', '1', '1', 'jlink', '2026-12-28T10:00:00+08:00')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT OR REPLACE INTO units(model, unit_sn, created_at, updated_at, deleted_at, synced_at)
+                 VALUES ('NEO_75H_LD', '2', '2026-12-28T10:00:00+08:00', 100, NULL, 100)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE sessions
+                 SET synced_at = 100, blocks_total = 1, blocks_local_cached = 1, blocks_remote_ready = 0
+                 WHERE id = 5002",
+                [],
+            )
+            .unwrap();
+        }
+
+        delete_session(&db_path, 5001).unwrap();
+        let detail_u1 = load_unit_detail(&db_path, "NEO_75H_LD", &unit1_dir, "1");
+        assert_eq!(detail_u1.total_sessions, 0);
+
+        delete_unit(
+            &db_path,
+            "NEO_75H_LD",
+            "2",
+            &proj_units_root,
+            &proj_units_root.join("2"),
+        )
+        .unwrap();
+        {
+            let conn = open_ro_db(&db_path).unwrap();
+            let (u_del, u_sync): (Option<i64>, Option<i64>) = conn
+                .query_row(
+                    "SELECT deleted_at, synced_at FROM units WHERE model = 'NEO_75H_LD' AND unit_sn = '2'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert!(u_del.is_some());
+            assert!(u_sync.is_none());
+
+            let (s_del, s_sync, s_cached): (Option<i64>, Option<i64>, i64) = conn
+                .query_row(
+                    "SELECT deleted_at, synced_at, blocks_local_cached FROM sessions WHERE id = 5002",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert!(s_del.is_some());
+            assert!(s_sync.is_none());
+            assert_eq!(s_cached, 0);
+        }
+        let st = rt_shared::cloud_sync::sync_status(&db_path).unwrap();
+        assert_eq!(st.pending_block_bundles, 1);
+        assert!(st.pending_units >= 1);
+        assert!(st.pending_sessions >= 1);
+
+        let seeds = vec![ModelSeed {
+            name: "NEO_75H_LD".into(),
+            project_path: Some(proj_path.clone()),
+            root_dir: proj_path.parent().unwrap().to_path_buf(),
+            units_root: proj_units_root.clone(),
+            mcu_hint: "STM32H745".into(),
+            is_external: false,
+        }];
+        let before_ext_del = scan_models(&seeds, Some(&devices_root));
+        assert!(
+            before_ext_del
+                .iter()
+                .any(|m| m.name == "NEO_80E_FLYROUN_5010")
+        );
+
+        delete_model_records(
+            &db_path,
+            "NEO_80E_FLYROUN_5010",
+            &devices_root.join("NEO_80E_FLYROUN_5010"),
+            true,
+        )
+        .unwrap();
+        assert!(!devices_root.join("NEO_80E_FLYROUN_5010").exists());
+        let after_ext_del = scan_models(&seeds, Some(&devices_root));
+        assert!(
+            !after_ext_del
+                .iter()
+                .any(|m| m.name == "NEO_80E_FLYROUN_5010")
+        );
+
+        delete_model_records(&db_path, "NEO_75H_LD", &proj_units_root, false).unwrap();
+        assert!(proj_path.is_file());
+        let after_proj_clear = scan_models(&seeds, Some(&devices_root));
+        let proj_model = after_proj_clear
+            .iter()
+            .find(|m| m.name == "NEO_75H_LD")
+            .unwrap();
+        assert!(proj_model.units.is_empty());
+        assert!(proj_model.docs.is_empty());
+        let st_after = rt_shared::cloud_sync::sync_status(&db_path).unwrap();
+        assert_eq!(st_after.pending_block_bundles, 0);
     }
 }

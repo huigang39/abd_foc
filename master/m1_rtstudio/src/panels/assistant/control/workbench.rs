@@ -14,6 +14,9 @@ const LINK: &[(&str, &str)] = &[
     ("pdo.manual", "下发持续运动指令, 目标保持至新指令或失能"),
     ("waveform.set", "设置运动波形"),
     ("waveform.toggle", "切换波形运动状态"),
+    ("trajectory.load", "载入 CSV 轨迹文件"),
+    ("trajectory.set", "设置 CSV 轨迹参数与列映射"),
+    ("trajectory.toggle", "切换 CSV 轨迹下发状态"),
     ("gravity.capture_ref", "采集重力参考"),
     ("gravity.check_id", "检查重力辨识"),
     ("gravity.set_params", "设置重力参数"),
@@ -350,6 +353,7 @@ fn manual(p: &Value, fast: &Value) -> Result<Value, String> {
     if fast["enabled"] != true
         || fast["rxpdoValues"]["controlword"].as_f64() != Some(15.)
         || fast["waveforms"]["running"] == true
+        || fast["trajectory"]["running"] == true
         || fast["sound"]["playing"] == true
         || matches!(
             fast["gravity"]["phase"].as_str(),
@@ -441,6 +445,8 @@ pub(super) fn plan(
                 | "sound.set"
                 | "sound.seek"
                 | "waveform.set"
+                | "trajectory.load"
+                | "trajectory.set"
                 | "gravity.set_params"
         )
     {
@@ -469,6 +475,7 @@ pub(super) fn plan(
         guard["mode"] = fast["effectiveMode"].clone();
         guard["commands"] = fast["rxpdoValues"].clone();
         guard["waveforms"] = fast["waveforms"].clone();
+        guard["trajectory"] = fast["trajectory"].clone();
         guard["sound"] = json!([
             fast["sound"]["songName"],
             fast["sound"]["playing"],
@@ -497,6 +504,20 @@ pub(super) fn plan(
             });
             if running {
                 info.push_str(&format!("\n{}", fast["waveforms"]));
+            }
+        }
+        "trajectory.toggle" => {
+            let running = p["running"]
+                .as_bool()
+                .ok_or("请明确指定 running 为 true 或 false")?;
+            params = json!({"running":running, "expectedRunning":fast["trajectory"]["running"]});
+            info.push_str(if running {
+                "\n启动 CSV 轨迹运动, 请核对轨迹与行程."
+            } else {
+                "\n停止 CSV 轨迹运动."
+            });
+            if running {
+                info.push_str(&format!("\n{}", full["trajectory"]));
             }
         }
         "sound.toggle_play" => {

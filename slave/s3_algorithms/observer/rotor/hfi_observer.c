@@ -2,8 +2,6 @@
 #include "observer_math.h"
 #include <string.h>
 
-static const float tau = 6.283185307179586f;
-
 enum {
     HFI_HISTORY_MASK = HFI_HISTORY_SIZE - 1u,
     HFI_INJ_HISTORY_MASK = HFI_INJ_HISTORY_SIZE - 1u,
@@ -74,7 +72,7 @@ NOINLINE COLD_FUNC static void hfi_begin_segment(const HfiObserverConfig *config
                            : (uint16_t)(1u + ((r >> 1) & 1u)));
     const uint16_t slots = (uint16_t)(2u * k + 1u);
     const float mid_dt = 0.5f * (float)((uint32_t)slots * (uint32_t)m) * dt;
-    const float axis_offset = axis ? tau * 0.25f : 0.0f;
+    const float axis_offset = axis ? MATH_HALF_PI : 0.0f;
     const float inj_angle =
         angle_wrap_signed(state->angle_rad + state->velocity_rad_s * mid_dt + axis_offset);
     angle_sincos(inj_angle, &state->seg_sin, &state->seg_cos);
@@ -390,7 +388,7 @@ FAST_FUNC bool hfi_observer_step(const HfiObserverConfig *config,
                                     state->angle_rad =
                                         angle_wrap_signed(state->angle_rad + theta_err);
                                     state->initialized = true;
-                                } else if (fabsf(theta_err) < tau * 0.2f) {
+                                } else if (fabsf(theta_err) < MATH_TAU * 0.2f) {
                                     state->angle_rad =
                                         angle_wrap_signed(state->angle_rad + theta_err);
                                 }
@@ -588,7 +586,7 @@ FAST_FUNC bool hfi_observer_step(const HfiObserverConfig *config,
             const float cutoff_floor = ultrasonic ? 200.0f : (100.0f + 50.0f * low_active);
             const float cutoff =
                 fminf(config->frequency_hz * 0.14f, fmaxf(cutoff_floor, eff_bw_hz * 4.2f));
-            const float k = tau * cutoff * sample_dt;
+            const float k = MATH_TAU * cutoff * sample_dt;
             const float weight = k / (1.0f + k);
             if (state->sum_v2_den > 0.0f) {
                 const float inv_v2 = 1.0f / state->sum_v2_den;
@@ -672,16 +670,23 @@ FAST_FUNC bool hfi_observer_step(const HfiObserverConfig *config,
                 const float err_mag = fmaxf(fabsf(state->error_filtered), fabsf(error) * 0.5f);
                 const float bw_scale =
                     err_mag <= 0.08f ? 1.0f : fminf(1.6f, 1.0f + (err_mag - 0.08f) * 5.0f);
-                const float bandwidth = tau * eff_bw_hz * bw_scale;
-                const float max_velocity = fminf(1500.0f, config->frequency_hz * tau * 0.1f);
+                const float bandwidth = MATH_TAU * eff_bw_hz * bw_scale;
+                const float max_velocity = fminf(1500.0f, config->frequency_hz * MATH_TAU * 0.1f);
                 state->velocity_rad_s += bandwidth * bandwidth * sample_dt * error;
                 state->velocity_rad_s =
                     fmaxf(-max_velocity, fminf(max_velocity, state->velocity_rad_s));
-                const float lead_mix =
-                    fmaxf(dyn_mix,
-                          fminf(1.0f, fmaxf(0.0f, (fabsf(state->error_filtered) - 0.05f) * 10.0f)));
-                const float vel_tau = (ultrasonic ? 0.0012f : 0.0018f) - 0.0005f * lead_mix;
-                const float lead_gain = (ultrasonic ? 1.70f : 1.55f) + 0.20f * lead_mix;
+                const float err_boost =
+                    fminf(1.0f, fmaxf(0.0f, (fabsf(state->error_filtered) - 0.07f) * 10.0f));
+                const float speed_taper =
+                    (state->acquired && state->stage == 3u)
+                        ? fminf(1.0f, fmaxf(0.0f, (dyn_vel - 18.0f) * (1.0f / 72.0f))) *
+                              (1.0f - err_boost)
+                        : 0.0f;
+                const float lead_mix = fmaxf(dyn_mix * err_boost, err_boost);
+                const float base_tau = (ultrasonic ? 0.0012f : 0.0018f) - 0.0005f * lead_mix;
+                const float vel_tau = base_tau + 0.0033f * speed_taper;
+                const float base_lead = (ultrasonic ? 1.70f : 1.55f) + 0.20f * lead_mix;
+                const float lead_gain = base_lead * (1.0f - 0.82f * speed_taper);
                 const float inst_vel = fmaxf(
                     -max_velocity,
                     fminf(max_velocity, state->velocity_rad_s + lead_gain * bandwidth * error));
@@ -799,7 +804,7 @@ FAST_FUNC bool hfi_observer_step(const HfiObserverConfig *config,
                     state->negative_samples < 3u) {
                     state->error = 2u;
                 } else if (positive < negative) {
-                    state->angle_rad = angle_wrap_signed(state->angle_rad + tau * 0.5f);
+                    state->angle_rad = angle_wrap_signed(state->angle_rad + MATH_PI);
                     state->bias_a = -state->bias_a;
                 }
                 state->stable_us = 0u;

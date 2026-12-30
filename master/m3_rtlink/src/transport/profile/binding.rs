@@ -232,15 +232,16 @@ impl ObjectEntry {
             "true" | "on" | "yes" => 1.0,
             "false" | "off" | "no" => 0.0,
             _ => {
-                if let Some(hex) = trimmed
+                let cleaned = rt_shared::strip_number_separators(trimmed);
+                if let Some(hex) = cleaned
                     .strip_prefix("0x")
-                    .or_else(|| trimmed.strip_prefix("0X"))
+                    .or_else(|| cleaned.strip_prefix("0X"))
                 {
-                    u64::from_str_radix(&hex.replace('_', ""), 16)
+                    u64::from_str_radix(hex, 16)
                         .map(|v| v as f64)
                         .map_err(|_| format!("对象\"{}\"的输入值\"{raw_input}\"无效", self.key()))?
                 } else {
-                    trimmed
+                    cleaned
                         .parse::<f64>()
                         .ok()
                         .filter(|v| v.is_finite())
@@ -359,21 +360,21 @@ impl ObjectEntry {
         mailbox_base: Option<u32>,
     ) -> Result<ResolvedBinding, String> {
         match transport {
-            Some(TransportKind::Ethercat) => {
+            Some(TransportKind::Ethernet) => {
                 if let Some(bus) = self.resolve_bus()? {
                     return Ok(bus);
                 }
                 Err(format!(
-                    "对象\"{}\"未定义 EtherCAT 对象索引 (index: \"0xINDEX:0xSUB\")",
+                    "对象\"{}\"未定义总线对象索引 (index: \"0xINDEX:0xSUB\")",
                     self.key()
                 ))
             }
-            Some(TransportKind::Jlink) => {
+            Some(TransportKind::Debugger) => {
                 if let Some(mem) = self.resolve_memory_with_mailbox(loaded_symbols, mailbox_base)? {
                     return Ok(mem);
                 }
                 Err(format!(
-                    "对象\"{}\"未定义 J-Link 内存地址, ELF 符号或邮箱偏移 (address / symbol / mailboxOffset)",
+                    "对象\"{}\"未定义调试器内存地址, ELF 符号或邮箱偏移 (address / symbol / mailboxOffset)",
                     self.key()
                 ))
             }
@@ -468,7 +469,7 @@ impl ObjectEntry {
 
         if clean.starts_with("0x") || clean.starts_with("0X") {
             if parts.len() == 1 {
-                if transport == Some(TransportKind::Ethercat) {
+                if transport == Some(TransportKind::Ethernet) {
                     return Self::adhoc_index(alias_opt, format!("{clean}:0x00"), "u32");
                 }
                 parse_hex_or_u32(clean, "内存地址")?;

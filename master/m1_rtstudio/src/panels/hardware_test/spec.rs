@@ -91,16 +91,6 @@ impl LoadRigMode {
             _ => Self::DualMotor,
         }
     }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::None => "空载自由轴",
-            Self::DualMotor => "双电机对拖",
-            Self::LockedRotor => "堵转工装",
-            Self::ModbusDyno => "Modbus 测功机",
-            Self::ExternalManual => "外部独立加载",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +99,7 @@ pub enum CompanionDriveTransport {
     #[default]
     Virtual,
     DaemonRpc,
+    TwincatAds,
 }
 
 impl CompanionDriveTransport {
@@ -116,12 +107,14 @@ impl CompanionDriveTransport {
         match self {
             Self::Virtual => "virtual",
             Self::DaemonRpc => "daemon_rpc",
+            Self::TwincatAds => "twincat_ads",
         }
     }
 
     pub fn parse(raw: &str) -> Self {
         match raw.trim() {
             "daemon_rpc" => Self::DaemonRpc,
+            "twincat_ads" | "ads" | "ts1000" => Self::TwincatAds,
             _ => Self::Virtual,
         }
     }
@@ -134,6 +127,7 @@ pub enum TorqueSourceKind {
     Builtin,
     Dyn200Modbus,
     ExternalSensor,
+    TwincatAds,
 }
 
 impl TorqueSourceKind {
@@ -142,6 +136,7 @@ impl TorqueSourceKind {
             Self::Builtin => "builtin",
             Self::Dyn200Modbus => "dyn200_modbus",
             Self::ExternalSensor => "external_sensor",
+            Self::TwincatAds => "twincat_ads",
         }
     }
 
@@ -149,15 +144,8 @@ impl TorqueSourceKind {
         match raw.trim() {
             "dyn200_modbus" => Self::Dyn200Modbus,
             "external_sensor" => Self::ExternalSensor,
+            "twincat_ads" | "ads" | "ts1000" => Self::TwincatAds,
             _ => Self::Builtin,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Builtin => "内置力矩传感器",
-            Self::Dyn200Modbus => "外置扭矩仪 (DYN-200/Modbus)",
-            Self::ExternalSensor => "外置力矩传感器 (蓝点/三木禾)",
         }
     }
 }
@@ -184,11 +172,64 @@ impl PowerSourceKind {
             _ => Self::BoardEstimate,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BenchPreset {
+    Dyn200Powder,
+    #[default]
+    AndDualMotor,
+    ZhifangDualMotor,
+}
+
+impl BenchPreset {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "dyn200_powder" => Self::Dyn200Powder,
+            "zhifang_dual_motor" => Self::ZhifangDualMotor,
+            _ => Self::AndDualMotor,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::BoardEstimate => "驱动板母线估算",
-            Self::ModbusMeter => "程控电源/功率计",
+            Self::Dyn200Powder => "DYN200 磁粉台架",
+            Self::AndDualMotor => "AND 对拖台架",
+            Self::ZhifangDualMotor => "志方对拖台架",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BenchInterfaceKind {
+    #[default]
+    None,
+    Serial,
+    Can,
+    Ethernet,
+    TwincatAds,
+}
+
+impl BenchInterfaceKind {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "serial" => Self::Serial,
+            "can" => Self::Can,
+            "ethernet" => Self::Ethernet,
+            "twincat_ads" | "ads" | "ts1000" => Self::TwincatAds,
+            _ => Self::None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "未接入",
+            Self::Serial => "串口",
+            Self::Can => "CAN",
+            Self::Ethernet => "以太网",
+            Self::TwincatAds => "TwinCAT ADS",
         }
     }
 }
@@ -196,6 +237,16 @@ impl PowerSourceKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BenchRigConfig {
+    #[serde(default)]
+    pub preset: BenchPreset,
+    #[serde(default)]
+    pub control_interface: BenchInterfaceKind,
+    #[serde(default)]
+    pub control_endpoint: String,
+    #[serde(default = "default_ads_net_id")]
+    pub ads_net_id: String,
+    #[serde(default = "default_ads_port")]
+    pub ads_port: u16,
     #[serde(default)]
     pub load_mode: LoadRigMode,
     #[serde(default)]
@@ -239,6 +290,12 @@ pub struct BenchRigConfig {
 fn default_companion_endpoint() -> String {
     "127.0.0.1:19812".into()
 }
+fn default_ads_net_id() -> String {
+    "192.168.2.100.1.1".into()
+}
+fn default_ads_port() -> u16 {
+    801
+}
 fn default_neg_one() -> f64 {
     -1.0
 }
@@ -270,6 +327,11 @@ fn default_torque_protocol() -> String {
 impl Default for BenchRigConfig {
     fn default() -> Self {
         Self {
+            preset: BenchPreset::AndDualMotor,
+            control_interface: BenchInterfaceKind::None,
+            control_endpoint: String::new(),
+            ads_net_id: default_ads_net_id(),
+            ads_port: default_ads_port(),
             load_mode: LoadRigMode::DualMotor,
             companion_transport: CompanionDriveTransport::Virtual,
             companion_endpoint: default_companion_endpoint(),
@@ -293,11 +355,99 @@ impl Default for BenchRigConfig {
     }
 }
 
+impl BenchRigConfig {
+    pub fn apply_preset(&mut self, preset: BenchPreset) {
+        self.preset = preset;
+        if preset == BenchPreset::ZhifangDualMotor {
+            self.control_interface = BenchInterfaceKind::TwincatAds;
+        } else if self.control_interface == BenchInterfaceKind::TwincatAds {
+            self.control_interface = BenchInterfaceKind::None;
+        }
+        self.sync_control_binding();
+    }
+
+    pub fn set_control_interface(&mut self, iface: BenchInterfaceKind) {
+        self.control_interface = iface;
+        self.sync_control_binding();
+    }
+
+    pub fn set_control_endpoint(&mut self, endpoint: String) {
+        self.control_endpoint = endpoint;
+        self.sync_control_binding();
+    }
+
+    pub fn sync_control_binding(&mut self) {
+        let ep = self.control_endpoint.trim().to_owned();
+        match self.control_interface {
+            BenchInterfaceKind::None => {
+                self.load_mode = LoadRigMode::DualMotor;
+                self.companion_transport = CompanionDriveTransport::Virtual;
+                self.torque_source = TorqueSourceKind::Builtin;
+                self.power_source = PowerSourceKind::BoardEstimate;
+            }
+            BenchInterfaceKind::Serial => match self.preset {
+                BenchPreset::Dyn200Powder => {
+                    self.load_mode = LoadRigMode::ModbusDyno;
+                    self.dyno_port = ep.clone();
+                    self.torque_source = TorqueSourceKind::Dyn200Modbus;
+                    self.torque_port = ep;
+                    self.power_source = PowerSourceKind::BoardEstimate;
+                }
+                BenchPreset::AndDualMotor => {
+                    self.load_mode = LoadRigMode::DualMotor;
+                    self.companion_transport = CompanionDriveTransport::Virtual;
+                    self.torque_source = TorqueSourceKind::ExternalSensor;
+                    self.torque_port = ep;
+                    self.power_source = PowerSourceKind::BoardEstimate;
+                }
+                BenchPreset::ZhifangDualMotor => {
+                    self.load_mode = LoadRigMode::DualMotor;
+                    self.companion_transport = CompanionDriveTransport::TwincatAds;
+                    self.torque_source = TorqueSourceKind::TwincatAds;
+                    self.power_source = PowerSourceKind::BoardEstimate;
+                }
+            },
+            BenchInterfaceKind::TwincatAds => {
+                self.load_mode = LoadRigMode::DualMotor;
+                self.companion_transport = CompanionDriveTransport::TwincatAds;
+                if !ep.is_empty() {
+                    self.ads_net_id = ep;
+                }
+                self.torque_source = TorqueSourceKind::TwincatAds;
+                self.power_source = PowerSourceKind::BoardEstimate;
+            }
+            BenchInterfaceKind::Can | BenchInterfaceKind::Ethernet => {
+                self.load_mode = LoadRigMode::DualMotor;
+                self.companion_transport = if ep.is_empty() {
+                    CompanionDriveTransport::Virtual
+                } else {
+                    CompanionDriveTransport::DaemonRpc
+                };
+                if !ep.is_empty() {
+                    self.companion_endpoint = ep;
+                }
+                self.torque_source = TorqueSourceKind::Builtin;
+                self.power_source = PowerSourceKind::BoardEstimate;
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CharacteristicDefaults {
+    #[serde(default = "default_vel_ramp_ms")]
+    pub vel_ramp_ms: u64,
+    #[serde(default = "default_pendulum_max_angle_deg")]
+    pub pendulum_max_angle_deg: f64,
     #[serde(default = "default_no_load_steps")]
     pub no_load_speed_steps: usize,
+    #[serde(default = "default_speed_step_dwell_ms")]
+    pub speed_step_dwell_ms: u64,
+    #[serde(default = "default_ripple_window_s")]
+    pub ripple_window_s: f64,
+    #[serde(default = "default_breakaway_trials")]
+    pub breakaway_trials: usize,
     #[serde(default = "default_kt_points")]
     pub kt_point_count: usize,
     #[serde(default = "default_kt_dwell_ms")]
@@ -316,6 +466,8 @@ pub struct CharacteristicDefaults {
     pub rated_duration_s: f64,
     #[serde(default = "default_rated_eq_slope")]
     pub rated_equilibrium_slope_c_per_min: f64,
+    #[serde(default = "default_sensor_drift_duration_s")]
+    pub sensor_drift_duration_s: f64,
     #[serde(default = "default_peak_ratios")]
     pub peak_overload_ratios: Vec<f64>,
     #[serde(default = "default_peak_pulse_ms")]
@@ -328,46 +480,76 @@ pub struct CharacteristicDefaults {
     pub max_inverter_temp_c: f64,
     #[serde(default = "default_char_min_bus_v")]
     pub min_bus_voltage_v: f64,
+    #[serde(default = "default_ripple_sample_points")]
+    pub ripple_sample_points: usize,
+    #[serde(default = "default_transient_window_ms")]
+    pub transient_window_ms: u64,
+    #[serde(default = "default_collision_threshold_pct")]
+    pub collision_threshold_pct: f64,
+    #[serde(default = "default_bandwidth_max_hz")]
+    pub bandwidth_max_hz: f64,
+    #[serde(default = "default_bandwidth_points")]
+    pub bandwidth_points: usize,
+    #[serde(default = "default_bandwidth_dwell_ms")]
+    pub bandwidth_dwell_ms: u64,
 }
 
-fn default_no_load_steps() -> usize {
-    6
+fn default_vel_ramp_ms() -> u64 {
+    1800
 }
-fn default_kt_points() -> usize {
+fn default_pendulum_max_angle_deg() -> f64 {
+    60.0
+}
+fn default_no_load_steps() -> usize {
     8
 }
+fn default_speed_step_dwell_ms() -> u64 {
+    2500
+}
+fn default_ripple_window_s() -> f64 {
+    8.0
+}
+fn default_breakaway_trials() -> usize {
+    8
+}
+fn default_kt_points() -> usize {
+    10
+}
 fn default_kt_dwell_ms() -> u64 {
-    400
+    1800
 }
 fn default_kt_cooldown_ms() -> u64 {
-    300
+    2500
 }
 fn default_kt_max_ratio() -> f64 {
     1.6
 }
 fn default_tn_speed_steps() -> usize {
-    5
+    6
 }
 fn default_tn_load_steps() -> usize {
-    4
+    5
 }
 fn default_tn_dwell_ms() -> u64 {
-    450
+    1800
 }
 fn default_rated_duration_s() -> f64 {
-    120.0
+    1800.0
 }
 fn default_rated_eq_slope() -> f64 {
-    0.5
+    0.2
+}
+fn default_sensor_drift_duration_s() -> f64 {
+    600.0
 }
 fn default_peak_ratios() -> Vec<f64> {
     vec![1.0, 1.5, 2.0, 2.5, 3.0]
 }
 fn default_peak_pulse_ms() -> u64 {
-    500
+    1500
 }
 fn default_peak_cooldown_ms() -> u64 {
-    1000
+    4000
 }
 fn default_char_max_motor_temp_c() -> f64 {
     105.0
@@ -378,11 +560,34 @@ fn default_char_max_inv_temp_c() -> f64 {
 fn default_char_min_bus_v() -> f64 {
     16.0
 }
+fn default_ripple_sample_points() -> usize {
+    160
+}
+fn default_transient_window_ms() -> u64 {
+    1500
+}
+fn default_collision_threshold_pct() -> f64 {
+    20.0
+}
+fn default_bandwidth_max_hz() -> f64 {
+    120.0
+}
+fn default_bandwidth_points() -> usize {
+    12
+}
+fn default_bandwidth_dwell_ms() -> u64 {
+    1400
+}
 
 impl Default for CharacteristicDefaults {
     fn default() -> Self {
         Self {
+            vel_ramp_ms: default_vel_ramp_ms(),
+            pendulum_max_angle_deg: default_pendulum_max_angle_deg(),
             no_load_speed_steps: default_no_load_steps(),
+            speed_step_dwell_ms: default_speed_step_dwell_ms(),
+            ripple_window_s: default_ripple_window_s(),
+            breakaway_trials: default_breakaway_trials(),
             kt_point_count: default_kt_points(),
             kt_dwell_ms: default_kt_dwell_ms(),
             kt_cooldown_ms: default_kt_cooldown_ms(),
@@ -392,12 +597,19 @@ impl Default for CharacteristicDefaults {
             tn_point_dwell_ms: default_tn_dwell_ms(),
             rated_duration_s: default_rated_duration_s(),
             rated_equilibrium_slope_c_per_min: default_rated_eq_slope(),
+            sensor_drift_duration_s: default_sensor_drift_duration_s(),
             peak_overload_ratios: default_peak_ratios(),
             peak_pulse_ms: default_peak_pulse_ms(),
             peak_cooldown_ms: default_peak_cooldown_ms(),
             max_motor_temp_c: default_char_max_motor_temp_c(),
             max_inverter_temp_c: default_char_max_inv_temp_c(),
             min_bus_voltage_v: default_char_min_bus_v(),
+            ripple_sample_points: default_ripple_sample_points(),
+            transient_window_ms: default_transient_window_ms(),
+            collision_threshold_pct: default_collision_threshold_pct(),
+            bandwidth_max_hz: default_bandwidth_max_hz(),
+            bandwidth_points: default_bandwidth_points(),
+            bandwidth_dwell_ms: default_bandwidth_dwell_ms(),
         }
     }
 }
@@ -406,6 +618,18 @@ impl Default for CharacteristicDefaults {
 #[serde(rename_all = "camelCase")]
 pub struct CharacteristicCaseSpec {
     pub id: String,
+    #[serde(default)]
+    pub stage: String,
+    #[serde(default)]
+    pub stage_title: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub category_title: String,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub group_title: String,
     pub title: String,
     #[serde(default = "default_group_icon")]
     pub icon: String,
@@ -964,11 +1188,12 @@ fn project_has_calibration(code: &Value, cal_key: &str) -> bool {
                 || (project_has_calibration(code, "friction")
                     && module_has_enabled_child(code, "algo-compensator", "cogging"))
         }
-        "torque_ripple" => {
+        "harmonic_reducer_torque_ripple" => {
             if cal_features.is_none() && procedures.is_none() {
                 return project_has_torque_sensor(code);
             }
-            in_arr(cal_features, "torque_ripple") || in_arr(procedures, "torque_ripple")
+            in_arr(cal_features, "harmonic_reducer_torque_ripple")
+                || in_arr(procedures, "harmonic_reducer_torque_ripple")
         }
         "torque_zero" => {
             if zeroing.is_none() {
@@ -1241,18 +1466,35 @@ mod tests {
         let spec: TestSuiteSpec = serde_json::from_str(DEFAULT_CATALOG_JSON).unwrap();
         assert_eq!(spec.schema, "abd-foc-test-suite/v2");
         assert_eq!(spec.schema_version, 2);
-        assert_eq!(spec.characteristic_cases.len(), 5);
+        assert_eq!(spec.characteristic_cases.len(), 22);
         assert_eq!(
             spec.characteristic_cases
                 .iter()
                 .map(|c| c.id.as_str())
                 .collect::<Vec<_>>(),
             vec![
-                "char_no_load",
-                "char_kt_linearity",
-                "char_tn_efficiency",
+                "char_speed_ripple",
+                "char_peak_speed",
+                "char_no_load_startup_current",
+                "char_startup_inrush_current",
+                "char_no_load_torque_noise",
+                "char_sensor_temp_drift",
+                "char_no_load_breakaway_torque",
                 "char_rated_thermal",
-                "char_peak_overload",
+                "char_torque_ripple",
+                "char_torque_response",
+                "char_tn",
+                "char_kt",
+                "char_peak_torque",
+                "char_overload",
+                "char_min_detectable_torque",
+                "char_rated_torque_noise",
+                "char_eccentric_impact",
+                "char_backdrive_start_torque",
+                "char_reversal_peak_torque",
+                "char_torque_loop_accuracy",
+                "char_torque_loop_bandwidth",
+                "char_collision_latency",
             ]
         );
         let group_ids: Vec<&str> = spec.groups.iter().map(|g| g.id.as_str()).collect();
@@ -1289,7 +1531,7 @@ mod tests {
         let neo = json!({
             "projectName": "NEO_75H_LD",
             "driverDevices": {"hasEncoder": true, "hasTorque": true},
-            "calibrationFeatures": ["nonlinear", "electrical_zero", "friction", "torque_ripple"],
+            "calibrationFeatures": ["nonlinear", "electrical_zero", "friction", "harmonic_reducer_torque_ripple"],
             "configuration": {
                 "catalog": {"actuators": [{"motor": {"ntcModel": "PT5_25E2", "ratedCurrentA": 10.889, "maxCurrentA": 33.234, "ratedVelocityRpm": 2500.0, "maxVelocityRpm": 5500.0}, "reducer": {"ratio": 51.0, "ratedOutputTorqueNm": 25.0, "maxOutputTorqueNm": 50.0}}]},
                 "instances": {
@@ -1306,7 +1548,7 @@ mod tests {
         });
 
         let yita = json!({
-            "projectName": "YITA_100P",
+            "projectName": "YITA_100P_C",
             "driverDevices": {"hasEncoder": true, "hasTorque": false},
             "calibrationFeatures": ["nonlinear", "electrical_zero", "friction"],
             "configuration": {

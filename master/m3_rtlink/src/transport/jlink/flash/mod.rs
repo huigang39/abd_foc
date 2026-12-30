@@ -17,17 +17,21 @@ mod diagnostics {
                 "请拔插 J-Link USB 后重试, 升级期间不要断开; 若反复升级, 请关闭使用旧版 J-Link 驱动的 Ozone, Embedded Studio 等软件",
             )
         } else if !writing
-            && (lower.contains("failed to initialized dap")
+            && (lower.contains("failed to initialize dap")
+                || lower.contains("failed to initialized dap")
                 || lower.contains("cannot connect to target")
+                || lower.contains("could not connect to the target device")
                 || lower.contains("cannot connect to cpu")
+                || lower.contains("can not attach to cpu")
+                || lower.contains("connect under reset failed")
                 || lower.contains("could not find core in jtag chain")
                 || lower.contains("no idcode detected")
                 || lower.contains("failed to identify target")
                 || lower.contains("totalirlen = ?,"))
         {
             (
-                "无法连接芯片, 尚未开始烧录",
-                "请检查调试接口 (SWD / JTAG), GND, NRST 接线与目标供电, 并关闭占用调试器的软件",
+                "无法连接目标芯片, 尚未开始烧录",
+                "若电脑同时插有多台调试器, 请在\"调试器\"下拉框中核对是否选中了连在该目标板上的序列号; 同时请检查调试接口 (SWD / JTAG), SWDIO/SWCLK/GND/NRST 排线与目标供电, 并关闭占用调试器的其他软件",
             )
         } else if !writing && (lower.contains("unknown device") || lower.contains("\ndevice>")) {
             (

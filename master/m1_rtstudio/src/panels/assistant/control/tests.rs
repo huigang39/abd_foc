@@ -80,8 +80,8 @@ fn workbench_writes_need_plans_and_bind_session_mode_and_variant() {
         )
         .is_err()
     );
-    let start = operation("workflow.start", json!({"id":"friction_id","variant":"60"}));
-    fast["workflows"] = json!([{"id":"friction_id","title":"摩擦辨识","phase":"idle","variants":[{"id":"60","label":"60 °C"}]}]);
+    let start = operation("workflow.start", json!({"id":"friction_id","variant":"70"}));
+    fast["workflows"] = json!([{"id":"friction_id","title":"摩擦辨识","phase":"idle","variants":[{"id":"70","label":"70 °C"}]}]);
     assert!(build(&start, &fast, &full, &code).is_err());
     fast["enabled"] = false.into();
     fast["rxpdoValues"]["controlword"] = 6.into();
@@ -95,8 +95,8 @@ fn workbench_writes_need_plans_and_bind_session_mode_and_variant() {
         .is_err()
     );
     let proposal = build(&start, &fast, &full, &code).unwrap();
-    assert_eq!(proposal.command["params"]["variant"], "60");
-    assert!(proposal.detail.contains("60 °C"));
+    assert_eq!(proposal.command["params"]["variant"], "70");
+    assert!(proposal.detail.contains("70 °C"));
     fast["deviceSessionId"] = 83.into();
     full["deviceSessionId"] = 83.into();
     assert_ne!(proposal, build(&start, &fast, &full, &code).unwrap());
@@ -406,7 +406,7 @@ fn flash_approval_tracks_the_manifest_probe_and_project() {
     let code = json!({"dirty":false,"projectPath":root.path().join("demo.rtcode.json")});
     let fast = json!({"connected":false,"enabled":false});
     let mut full = json!({"connected":false,"assistedControlVersion":1,
-            "connection":{"jlinkProbe":"1234","jlinkDevice":"test"}} );
+            "connection":{"debuggerProbe":"1234","debuggerDevice":"test"}} );
     let action = op("flash", 0., 0);
     assert!(build(&action, &fast, &full, &code).is_err());
     let update = |c: &str| {
@@ -423,6 +423,6 @@ fn flash_approval_tracks_the_manifest_probe_and_project() {
     update("b");
     assert_ne!(p, build(&action, &fast, &full, &code).unwrap());
     update("a");
-    full["connection"]["jlinkProbe"] = "9876".into();
+    full["connection"]["debuggerProbe"] = "9876".into();
     assert_ne!(p, build(&action, &fast, &full, &code).unwrap());
 }

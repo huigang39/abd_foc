@@ -318,7 +318,7 @@ pub fn values(project: &Value, id: &str) -> Result<Value, String> {
                         "electrical_zero"
                             | "motor_encoder_nonlinear"
                             | "friction"
-                            | "torque_ripple"
+                            | "harmonic_reducer_torque_ripple"
                     )
                 })
             {

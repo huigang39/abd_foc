@@ -21,6 +21,40 @@ use store::{
 
 pub(super) const DATABASE_WORKSPACE_ID: &str = "database";
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum PendingDelete {
+    Model {
+        model_name: String,
+        is_external: bool,
+        units_root: PathBuf,
+        records_db_path: PathBuf,
+        unit_count: usize,
+        doc_count: usize,
+    },
+    Unit {
+        model_name: String,
+        sn: String,
+        display_title: String,
+        units_root: PathBuf,
+        unit_dir: PathBuf,
+        records_db_path: PathBuf,
+    },
+    TestReport {
+        model_name: String,
+        sn: String,
+        unit_dir: PathBuf,
+        report_path: PathBuf,
+        file_name: String,
+    },
+    Session {
+        model_name: String,
+        sn: String,
+        records_db_path: PathBuf,
+        session_id: i64,
+        started_at: String,
+    },
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct DatabaseState {
     models: Signal<Rc<Vec<DatabaseModel>>>,
@@ -43,6 +77,7 @@ pub(crate) struct DatabaseState {
     param_search: Signal<String>,
     new_sn_draft: Signal<String>,
     busy_action: Signal<bool>,
+    pending_delete: Signal<Option<PendingDelete>>,
     detail_req_seq: Signal<u64>,
     scan_req_seq: Signal<u64>,
     last_fingerprint: Signal<u64>,
@@ -1089,6 +1124,421 @@ impl DatabaseState {
             Err(err) => ctx.push_toast("danger", "删除资料文件失败", err),
         }
     }
+
+    pub(super) fn is_model_live_connected(
+        &self,
+        ctx: &StudioCtx,
+        model_name: &str,
+        units_root: &Path,
+        is_external: bool,
+    ) -> bool {
+        let fast = ctx.link_fast.get_untracked();
+        if fast["connected"] != true {
+            return false;
+        }
+        let root_key = normalize_path_key(&units_root.to_string_lossy());
+        let full = ctx.link_full.get_untracked();
+        if let Some(dev_root) = full["deviceRoot"].as_str().filter(|s| !s.is_empty())
+            && normalize_path_key(dev_root) == root_key
+        {
+            return true;
+        }
+        if let Some(sess_dir) = fast["sessionDir"].as_str().filter(|s| !s.is_empty()) {
+            let sess_key = normalize_path_key(sess_dir);
+            let prefix = format!("{root_key}/");
+            if sess_key == root_key || sess_key.starts_with(&prefix) {
+                return true;
+            }
+        }
+        if !is_external {
+            let code = ctx.code_state.get_untracked();
+            let has_path = code["projectPath"].as_str().is_some_and(|s| !s.is_empty());
+            if has_path
+                && code["projectName"].as_str() == Some(model_name)
+                && full["deviceProjectBound"] != false
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(super) fn is_unit_live_connected(
+        &self,
+        ctx: &StudioCtx,
+        model_name: &str,
+        sn: &str,
+        is_unassigned: bool,
+        unit_dir: &Path,
+        is_external: bool,
+    ) -> bool {
+        let fast = ctx.link_fast.get_untracked();
+        if fast["connected"] != true {
+            return false;
+        }
+        if let Some(sess_dir) = fast["sessionDir"].as_str().filter(|s| !s.is_empty()) {
+            return normalize_path_key(sess_dir) == normalize_path_key(&unit_dir.to_string_lossy());
+        }
+        if !is_external {
+            let code = ctx.code_state.get_untracked();
+            let is_active = code["projectPath"].as_str().is_some_and(|s| !s.is_empty())
+                && code["projectName"].as_str() == Some(model_name);
+            if is_active {
+                let live_sn = fast["deviceSn"].as_str().unwrap_or("");
+                return (is_unassigned && live_sn.is_empty()) || (!is_unassigned && live_sn == sn);
+            }
+        }
+        false
+    }
+
+    pub(super) fn request_delete_model(&self, ctx: &StudioCtx, model_name: String) {
+        let Some(model) = self
+            .models
+            .get_untracked()
+            .iter()
+            .find(|m| m.name == model_name)
+            .cloned()
+        else {
+            return;
+        };
+        if !model.is_external && model.units.is_empty() && model.docs.is_empty() {
+            return;
+        }
+        if self.is_model_live_connected(ctx, &model.name, &model.units_root, model.is_external) {
+            ctx.push_toast(
+                "warning",
+                "当前设备正在连接此型号",
+                "请先断开设备连接后再删除记录",
+            );
+            return;
+        }
+        self.pending_delete.set(Some(PendingDelete::Model {
+            model_name: model.name,
+            is_external: model.is_external,
+            units_root: model.units_root,
+            records_db_path: model.records_db_path,
+            unit_count: model.units.len(),
+            doc_count: model.docs.len(),
+        }));
+    }
+
+    pub(super) fn request_delete_unit(&self, ctx: &StudioCtx, model_name: String, sn: String) {
+        let models = self.models.get_untracked();
+        let Some(model) = models.iter().find(|m| m.name == model_name) else {
+            return;
+        };
+        let unit_opt = model.units.iter().find(|u| u.sn == sn);
+        let detail_opt = self
+            .detail
+            .get_untracked()
+            .filter(|d| d.model_name == model_name && d.sn == sn);
+        let is_unassigned = unit_opt
+            .map(|u| u.is_unassigned)
+            .or_else(|| detail_opt.as_ref().map(|d| d.is_unassigned))
+            .unwrap_or_else(|| sn == rt_shared::device_sn::UNASSIGNED);
+        let unit_dir = unit_opt
+            .map(|u| u.dir.clone())
+            .or_else(|| detail_opt.as_ref().map(|d| d.dir.clone()))
+            .unwrap_or_else(|| model.units_root.join(&sn));
+        let label = unit_opt
+            .and_then(|u| u.label.clone())
+            .or_else(|| detail_opt.as_ref().and_then(|d| d.label.clone()));
+        let mcu_uid = unit_opt
+            .and_then(|u| u.mcu_uid.clone())
+            .or_else(|| detail_opt.as_ref().and_then(|d| d.mcu_uid.clone()));
+        if self.is_unit_live_connected(
+            ctx,
+            &model.name,
+            &sn,
+            is_unassigned,
+            &unit_dir,
+            model.is_external,
+        ) {
+            ctx.push_toast(
+                "warning",
+                "当前样品正在连接记录中",
+                "请先断开设备连接后再删除该样品",
+            );
+            return;
+        }
+        let display_title =
+            rt_shared::device_sn::format_sample_title(&sn, label.as_deref(), mcu_uid.as_deref());
+        self.pending_delete.set(Some(PendingDelete::Unit {
+            model_name: model.name.clone(),
+            sn,
+            display_title,
+            units_root: model.units_root.clone(),
+            unit_dir,
+            records_db_path: model.records_db_path.clone(),
+        }));
+    }
+
+    pub(super) fn request_delete_test_report(
+        &self,
+        model_name: String,
+        sn: String,
+        unit_dir: PathBuf,
+        report_path: PathBuf,
+        file_name: String,
+    ) {
+        self.pending_delete.set(Some(PendingDelete::TestReport {
+            model_name,
+            sn,
+            unit_dir,
+            report_path,
+            file_name,
+        }));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn request_delete_session(
+        &self,
+        ctx: &StudioCtx,
+        model_name: String,
+        sn: String,
+        unit_dir: PathBuf,
+        records_db_path: PathBuf,
+        session_id: i64,
+        started_at: String,
+        ended_at: Option<String>,
+    ) {
+        let resolved_ended = ended_at.or_else(|| {
+            self.detail.get_untracked().and_then(|d| {
+                d.sessions
+                    .iter()
+                    .find(|s| s.id == session_id)
+                    .and_then(|s| s.ended_at.clone())
+            })
+        });
+        if resolved_ended.is_none() {
+            let is_external = self
+                .models
+                .get_untracked()
+                .iter()
+                .find(|m| m.name == model_name)
+                .is_some_and(|m| m.is_external);
+            let is_unassigned = sn == rt_shared::device_sn::UNASSIGNED;
+            if self.is_unit_live_connected(
+                ctx,
+                &model_name,
+                &sn,
+                is_unassigned,
+                &unit_dir,
+                is_external,
+            ) {
+                ctx.push_toast(
+                    "warning",
+                    "当前会话正在记录中",
+                    "请先断开设备连接后再删除该会话",
+                );
+                return;
+            }
+        }
+        self.pending_delete.set(Some(PendingDelete::Session {
+            model_name,
+            sn,
+            records_db_path,
+            session_id,
+            started_at,
+        }));
+    }
+
+    pub(super) fn cancel_pending_delete(&self) {
+        self.pending_delete.set(None);
+    }
+
+    pub(super) fn confirm_pending_delete(&self, ctx: &StudioCtx) {
+        let Some(target) = self.pending_delete.get_untracked() else {
+            return;
+        };
+        if self.busy_action.get_untracked() {
+            return;
+        }
+        match &target {
+            PendingDelete::Model {
+                model_name,
+                is_external,
+                units_root,
+                ..
+            } => {
+                if self.is_model_live_connected(ctx, model_name, units_root, *is_external) {
+                    self.pending_delete.set(None);
+                    ctx.push_toast(
+                        "warning",
+                        "当前设备正在连接此型号",
+                        "请先断开设备连接后再删除记录",
+                    );
+                    return;
+                }
+            }
+            PendingDelete::Unit {
+                model_name,
+                sn,
+                unit_dir,
+                ..
+            } => {
+                let is_external = self
+                    .models
+                    .get_untracked()
+                    .iter()
+                    .find(|m| m.name == *model_name)
+                    .is_some_and(|m| m.is_external);
+                let is_unassigned = sn == rt_shared::device_sn::UNASSIGNED;
+                if self.is_unit_live_connected(
+                    ctx,
+                    model_name,
+                    sn,
+                    is_unassigned,
+                    unit_dir,
+                    is_external,
+                ) {
+                    self.pending_delete.set(None);
+                    ctx.push_toast(
+                        "warning",
+                        "当前样品正在连接记录中",
+                        "请先断开设备连接后再删除该样品",
+                    );
+                    return;
+                }
+            }
+            PendingDelete::TestReport { .. } | PendingDelete::Session { .. } => {}
+        }
+
+        self.pending_delete.set(None);
+        self.busy_action.set(true);
+        let state = *self;
+        let owner = ctx.clone();
+
+        ctx.spawn_task(async move {
+            match target {
+                PendingDelete::Model {
+                    model_name,
+                    is_external,
+                    units_root,
+                    records_db_path,
+                    ..
+                } => {
+                    let m_name = model_name.clone();
+                    let res = blocking(move || {
+                        store::delete_model_records(
+                            &records_db_path,
+                            &m_name,
+                            &units_root,
+                            is_external,
+                        )
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err("删除型号记录任务中断".into()));
+                    state.busy_action.set(false);
+                    match res {
+                        Ok(()) => {
+                            if state.selected_model.get_untracked().as_deref()
+                                == Some(model_name.as_str())
+                            {
+                                state.back_to_model();
+                                if is_external {
+                                    state.selected_model.set(None);
+                                }
+                            }
+                            owner.push_toast(
+                                "info",
+                                if is_external {
+                                    "已删除非工程型号记录"
+                                } else {
+                                    "已清空型号数据库记录"
+                                },
+                                model_name,
+                            );
+                            state.refresh(&owner);
+                        }
+                        Err(err) => owner.push_toast("danger", "删除型号记录失败", err),
+                    }
+                }
+                PendingDelete::Unit {
+                    model_name,
+                    sn,
+                    display_title,
+                    units_root,
+                    unit_dir,
+                    records_db_path,
+                } => {
+                    let m_name = model_name.clone();
+                    let sn_cp = sn.clone();
+                    let res = blocking(move || {
+                        store::delete_unit(
+                            &records_db_path,
+                            &m_name,
+                            &sn_cp,
+                            &units_root,
+                            &unit_dir,
+                        )
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err("删除样品任务中断".into()));
+                    state.busy_action.set(false);
+                    match res {
+                        Ok(()) => {
+                            if state.selected_model.get_untracked().as_deref()
+                                == Some(model_name.as_str())
+                                && state.selected_sn.get_untracked().as_deref() == Some(sn.as_str())
+                            {
+                                state.back_to_model();
+                            }
+                            owner.push_toast(
+                                "info",
+                                "已删除样品记录",
+                                format!("{model_name} / {display_title}"),
+                            );
+                            state.refresh(&owner);
+                        }
+                        Err(err) => owner.push_toast("danger", "删除样品失败", err),
+                    }
+                }
+                PendingDelete::TestReport {
+                    unit_dir,
+                    report_path,
+                    file_name,
+                    ..
+                } => {
+                    let res = blocking(move || store::delete_test_report(&unit_dir, &report_path))
+                        .await
+                        .unwrap_or_else(|_| Err("删除测试报告任务中断".into()));
+                    state.busy_action.set(false);
+                    match res {
+                        Ok(()) => {
+                            owner.push_toast("info", "已删除测试报告", file_name);
+                            state.reload_current_unit(&owner);
+                        }
+                        Err(err) => owner.push_toast("danger", "删除测试报告失败", err),
+                    }
+                }
+                PendingDelete::Session {
+                    records_db_path,
+                    session_id,
+                    ..
+                } => {
+                    let res = blocking(move || store::delete_session(&records_db_path, session_id))
+                        .await
+                        .unwrap_or_else(|_| Err("删除会话任务中断".into()));
+                    state.busy_action.set(false);
+                    match res {
+                        Ok(()) => {
+                            if state.selected_log_session.get_untracked() == Some(session_id) {
+                                state.selected_log_session.set(None);
+                            }
+                            owner.push_toast(
+                                "info",
+                                "已删除会话记录",
+                                format!("会话 #{session_id}"),
+                            );
+                            state.reload_current_unit(&owner);
+                        }
+                        Err(err) => owner.push_toast("danger", "删除会话记录失败", err),
+                    }
+                }
+            }
+        });
+    }
 }
 
 pub(super) fn normalize_path_key(raw: &str) -> String {
@@ -1263,6 +1713,7 @@ pub(crate) fn bind(ctx: &StudioCtx) {
             param_search: signal(String::new()),
             new_sn_draft: signal(String::new()),
             busy_action: signal(false),
+            pending_delete: signal(None),
             detail_req_seq: signal(0),
             scan_req_seq: signal(0),
             last_fingerprint: signal(0),
@@ -1528,6 +1979,98 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                 .ok_or("未找到指定型号")?;
             store::delete_model_doc(&records_db_path, &model, file_name)?;
             state.refresh(ctx);
+        }
+        "delete_unit" => {
+            let model_name = spec["model"]
+                .as_str()
+                .ok_or("database delete_unit 缺少 model")?
+                .to_owned();
+            let sn = spec["sn"]
+                .as_str()
+                .ok_or("database delete_unit 缺少 sn")?
+                .to_owned();
+            let (records_db_path, units_root, unit_dir, is_external, is_unassigned) = state
+                .models
+                .get_untracked()
+                .iter()
+                .find(|m| m.name == model_name)
+                .map(|m| {
+                    let unit = m.units.iter().find(|u| u.sn == sn);
+                    let dir = unit
+                        .map(|u| u.dir.clone())
+                        .unwrap_or_else(|| m.units_root.join(&sn));
+                    let unassigned = unit
+                        .map(|u| u.is_unassigned)
+                        .unwrap_or_else(|| sn == rt_shared::device_sn::UNASSIGNED);
+                    (
+                        m.records_db_path.clone(),
+                        m.units_root.clone(),
+                        dir,
+                        m.is_external,
+                        unassigned,
+                    )
+                })
+                .ok_or("未找到指定型号")?;
+            if state.is_unit_live_connected(
+                ctx,
+                &model_name,
+                &sn,
+                is_unassigned,
+                &unit_dir,
+                is_external,
+            ) {
+                return Err("当前样品正在连接记录中, 请先断开设备连接".into());
+            }
+            store::delete_unit(&records_db_path, &model_name, &sn, &units_root, &unit_dir)?;
+            if state.selected_model.get_untracked().as_deref() == Some(model_name.as_str())
+                && state.selected_sn.get_untracked().as_deref() == Some(sn.as_str())
+            {
+                state.back_to_model();
+            }
+            state.refresh(ctx);
+        }
+        "delete_model" => {
+            let model_name = spec["model"]
+                .as_str()
+                .ok_or("database delete_model 缺少 model")?
+                .to_owned();
+            let (records_db_path, units_root, is_external) = state
+                .models
+                .get_untracked()
+                .iter()
+                .find(|m| m.name == model_name)
+                .map(|m| {
+                    (
+                        m.records_db_path.clone(),
+                        m.units_root.clone(),
+                        m.is_external,
+                    )
+                })
+                .ok_or("未找到指定型号")?;
+            if state.is_model_live_connected(ctx, &model_name, &units_root, is_external) {
+                return Err("当前设备正在连接此型号, 请先断开设备连接".into());
+            }
+            store::delete_model_records(&records_db_path, &model_name, &units_root, is_external)?;
+            if state.selected_model.get_untracked().as_deref() == Some(model_name.as_str()) {
+                state.back_to_model();
+                if is_external {
+                    state.selected_model.set(None);
+                }
+            }
+            state.refresh(ctx);
+        }
+        "delete_session" => {
+            let session_id = spec["sessionId"]
+                .as_i64()
+                .ok_or("database delete_session 缺少 sessionId")?;
+            let db_path = state
+                .current_db_path(ctx)
+                .ok_or("未找到设备记录数据库路径")?;
+            store::delete_session(&db_path, session_id)?;
+            if state.selected_log_session.get_untracked() == Some(session_id) {
+                state.selected_log_session.set(None);
+            }
+            state.reload_current_unit(ctx);
         }
         "export_doc" => {
             let model = spec["model"]

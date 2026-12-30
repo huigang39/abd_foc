@@ -183,19 +183,21 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                 .map_or(board_peak_current_a, |m| m.min(board_peak_current_a))
         });
     let current_limit_f32 = current_limit_a as f32;
-    let effort_bounds = if torque_calibrated {
+    let torque_cal_points: Vec<(f32, f32)> = if torque_calibrated {
         let cal = foc.as_ref().map(|f| &f["config"]["torque_calibration"]);
         let count = cal.and_then(|c| c["count"].as_u64()).unwrap_or(0) as usize;
-        let pts: Vec<(f32, f32)> = match cal
-            .and_then(|c| Some((c["current_a"].as_array()?, c["torque_nm"].as_array()?)))
-        {
+        match cal.and_then(|c| Some((c["current_a"].as_array()?, c["torque_nm"].as_array()?))) {
             Some((xs, ys)) => (0..count.min(xs.len()).min(ys.len()))
                 .filter_map(|i| Some((xs[i].as_f64()? as f32, ys[i].as_f64()? as f32)))
                 .collect(),
             None => Vec::new(),
-        };
-        if !pts.is_empty() {
-            rt_shared::model::project::torque_effort_limits(&pts, current_limit_f32)
+        }
+    } else {
+        Vec::new()
+    };
+    let effort_bounds = if torque_calibrated {
+        if !torque_cal_points.is_empty() {
+            rt_shared::model::project::torque_effort_limits(&torque_cal_points, current_limit_f32)
                 .map(|(lo, hi)| (f64::from(lo), f64::from(hi)))
         } else {
             act.pointer("/reducer/maxOutputTorqueNm")
@@ -283,6 +285,21 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 168, "index": "0x6079:0x00" }
         }),
         json!({
+            "id": "input_power_w", "name": "input_power_w", "label": "输入功率",
+            "group": "功率", "type": "f32", "unit": "W", "writable": false,
+            "binding": { "index": "0x2602:0x02" }
+        }),
+        json!({
+            "id": "output_power_w", "name": "output_power_w", "label": "输出功率",
+            "group": "功率", "type": "f32", "unit": "W", "writable": false,
+            "binding": { "index": "0x2602:0x03" }
+        }),
+        json!({
+            "id": "loss_power_w", "name": "loss_power_w", "label": "损耗功率",
+            "group": "功率", "type": "f32", "unit": "W", "writable": false,
+            "binding": { "index": "0x2602:0x04" }
+        }),
+        json!({
             "id": "inverter_temp_c", "name": "inverter_temp_c", "label": "驱动板温度",
             "group": "温度", "type": "f32", "unit": "°C", "writable": false,
             "binding": { "mailboxOffset": 172, "index": "0x2603:0x02" }
@@ -367,6 +384,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 240, "index": "0x60FF:0x00" }
         }),
         json!({
+            "id": "rx_torque_nm", "name": "rx_torque_nm", "label": "输出轴目标力矩",
+            "group": "输出轴", "type": "f32", "unit": "N·m", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 244, "index": "0x6071:0x00" }
+        }),
+        json!({
             "id": "rx_motor_position_rad", "name": "rx_motor_position_rad", "label": "电机轴目标位置",
             "group": "电机轴", "type": "f32", "unit": "rad", "scale": reducer_ratio, "defaultValue": 0.0, "writable": false,
             "binding": { "mailboxOffset": 40, "index": "0x2710:0x01" }
@@ -377,14 +399,14 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 240, "index": "0x2710:0x02" }
         }),
         json!({
-            "id": "rx_iq_a", "name": "rx_iq_a", "label": "q 轴目标电流",
-            "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": false,
-            "binding": { "mailboxOffset": 244, "index": "0x6071:0x00" }
-        }),
-        json!({
             "id": "rx_id_a", "name": "rx_id_a", "label": "d 轴目标电流",
             "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": false,
             "binding": { "mailboxOffset": 52, "index": "0x2710:0x03" }
+        }),
+        json!({
+            "id": "rx_iq_a", "name": "rx_iq_a", "label": "q 轴目标电流",
+            "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 244, "index": "0x2710:0x04" }
         }),
         json!({
             "id": "rx_mode", "name": "rx_mode", "label": "控制模式",
@@ -472,6 +494,11 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 44, "index": "0x60FF:0x00" }
         }),
         json!({
+            "id": "cmd_torque_nm", "name": "cmd_torque_nm", "label": "输出轴目标力矩",
+            "group": "输出轴", "type": "f32", "unit": "N·m", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 48, "index": "0x6071:0x00" }
+        }),
+        json!({
             "id": "cmd_motor_position_rad", "name": "cmd_motor_position_rad", "label": "电机轴目标位置",
             "group": "电机轴", "type": "f32", "unit": "rad", "scale": reducer_ratio, "defaultValue": 0.0, "writable": false,
             "binding": { "mailboxOffset": 40, "index": "0x2720:0x01" }
@@ -482,14 +509,14 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "mailboxOffset": 44, "index": "0x2720:0x02" }
         }),
         json!({
-            "id": "cmd_iq_a", "name": "cmd_iq_a", "label": "q 轴目标电流",
-            "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": false,
-            "binding": { "mailboxOffset": 48, "index": "0x6071:0x00" }
-        }),
-        json!({
             "id": "cmd_id_a", "name": "cmd_id_a", "label": "d 轴目标电流",
             "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": false,
             "binding": { "mailboxOffset": 52, "index": "0x2720:0x03" }
+        }),
+        json!({
+            "id": "cmd_iq_a", "name": "cmd_iq_a", "label": "q 轴目标电流",
+            "group": "电流", "type": "f32", "unit": "A", "defaultValue": 0.0, "writable": false,
+            "binding": { "mailboxOffset": 48, "index": "0x2720:0x04" }
         }),
         json!({
             "id": "cmd_mode", "name": "cmd_mode", "label": "控制模式",
@@ -676,7 +703,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "isExternal": false
         },
         "connection": {
-            "transport": "jlink",
+            "transport": "debugger",
             "supportsEthercat": ethercat_enabled,
             "supportsCanfd": canfd_enabled,
             "device": device,
@@ -756,6 +783,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
                         { "id": "rx_output_velocity_rad_s", "offset": 56, "type": "f32" },
                         { "id": "rx_motor_position_rad", "offset": 56, "type": "f32", "scale": reducer_ratio },
                         { "id": "rx_motor_velocity_rpm", "offset": 56, "type": "f32", "scale": reducer_ratio * rad_s_to_rpm },
+                        { "id": "rx_torque_nm", "offset": 56, "type": "f32" },
                         { "id": "rx_iq_a", "offset": 56, "type": "f32" },
                         { "id": "rx_controlword", "offset": 60, "type": "u16" },
                         { "id": "rx_mode", "offset": 62, "type": "i8" },
@@ -768,6 +796,12 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
     profile["diagnostics"] = diagnostics;
     profile["sdo"] = Value::Array(sdo_entries);
     let mut pdo = json!({"defaultHz": 1000.0, "mode": "hss"});
+    pdo["torqueCalibration"] = Value::Array(
+        torque_cal_points
+            .iter()
+            .map(|&(curr, trq)| json!([curr, trq]))
+            .collect(),
+    );
     pdo["txpdo"] = Value::Array(txpdo);
     pdo["rxpdo"] = Value::Array(rxpdo);
     pdo["hostCommands"] = Value::Array(host_commands);
@@ -879,7 +913,7 @@ mod tests {
             assert_eq!(profile["diagnostics"]["sdoMailboxAddress"], params);
             for (id, seconds) in [
                 ("friction_id", 615.),
-                ("torque_ripple", 1815.),
+                ("harmonic_reducer_torque_ripple", 1815.),
                 ("load_torque_zero", 615.),
             ] {
                 let wf = profile["workflows"]
@@ -894,5 +928,95 @@ mod tests {
         check(&project, "0x38007100", "0x38007800");
         crate::deployment::apply_template(&mut project, "full-direct").unwrap();
         check(&project, "0x38000100", "0x38000800");
+    }
+
+    #[test]
+    fn rxpdo_and_host_commands_expose_output_target_torque() {
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../../../projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"
+        ))
+        .unwrap();
+        let view = crate::build_view(&crate::project_schema::expand_project(&raw));
+        let link = build_rtlink_profile(&view, None);
+        let scope = crate::rtscope_profile::build_rtscope_profile(&view);
+
+        let rx_trq = link["pdo"]["rxpdo"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == "rx_torque_nm")
+            .expect("rxpdo must include rx_torque_nm");
+        assert_eq!(rx_trq["label"], "输出轴目标力矩");
+        assert_eq!(rx_trq["group"], "输出轴");
+        assert_eq!(rx_trq["unit"], "N·m");
+        assert!(rx_trq["hidden"] != true);
+
+        let cmd_trq = link["pdo"]["hostCommands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == "cmd_torque_nm")
+            .expect("hostCommands must include cmd_torque_nm");
+        assert_eq!(cmd_trq["label"], "输出轴目标力矩");
+        assert_eq!(cmd_trq["group"], "输出轴");
+        assert_eq!(cmd_trq["unit"], "N·m");
+        assert!(cmd_trq["hidden"] != true);
+
+        let channels = scope["channels"].as_array().unwrap();
+        assert_eq!(
+            channels
+                .iter()
+                .filter(|c| c["id"] == "rx_torque_nm")
+                .count(),
+            1
+        );
+        assert_eq!(
+            channels
+                .iter()
+                .filter(|c| c["id"] == "cmd_torque_nm")
+                .count(),
+            1
+        );
+        assert!(
+            channels
+                .iter()
+                .any(|c| c["id"] == "rx_torque_nm" && c["hidden"] != true)
+        );
+        assert!(
+            channels
+                .iter()
+                .any(|c| c["id"] == "cmd_torque_nm" && c["hidden"] != true)
+        );
+    }
+
+    #[test]
+    fn txpdo_and_scope_expose_input_output_and_loss_power_channels() {
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../../../projects/NEO_75H_LD/NEO_75H_LD.rtcode.json"
+        ))
+        .unwrap();
+        let view = crate::build_view(&crate::project_schema::expand_project(&raw));
+        let link = build_rtlink_profile(&view, None);
+        let scope = crate::rtscope_profile::build_rtscope_profile(&view);
+        let tx = link["pdo"]["txpdo"].as_array().unwrap();
+        let channels = scope["channels"].as_array().unwrap();
+        for (id, pdo_label, scope_label) in [
+            ("input_power_w", "输入功率", "Tx 输入功率"),
+            ("output_power_w", "输出功率", "Tx 输出功率"),
+            ("loss_power_w", "损耗功率", "Tx 损耗功率"),
+        ] {
+            let entry = tx.iter().find(|e| e["id"] == id).unwrap();
+            assert_eq!(entry["label"], pdo_label);
+            assert_eq!(entry["group"], "功率");
+            assert_eq!(entry["unit"], "W");
+            assert!(entry["hidden"] != true);
+
+            let ch = channels.iter().find(|c| c["id"] == id).unwrap();
+            assert_eq!(ch["label"], scope_label);
+            assert_eq!(ch["group"], "TxPDO · 功率");
+            assert_eq!(ch["unit"], "W");
+            assert_eq!(ch["axisGroup"], "power");
+            assert_eq!(ch["dashed"], false);
+        }
     }
 }

@@ -1,7 +1,13 @@
 use super::*;
 use crate::serial::{SerialConfig, SerialParity, SerialPort, SerialStopBits, SerialStream};
+use crate::ts1000::{
+    DEFAULT_ADS_NET_ID, DEFAULT_ADS_PORT, DutSafetySnapshot, ZhifangControlMode, ZhifangRig,
+};
 
 pub(in crate::daemon) struct BenchRigController {
+    pub(in crate::daemon) zhifang: Arc<Mutex<ZhifangRig>>,
+    ads_net_id: String,
+    ads_port: u16,
     load_mode: String,
     companion_transport: String,
     companion_endpoint: String,
@@ -31,6 +37,9 @@ pub(in crate::daemon) struct BenchRigController {
 impl Default for BenchRigController {
     fn default() -> Self {
         Self {
+            zhifang: Arc::new(Mutex::new(ZhifangRig::default())),
+            ads_net_id: DEFAULT_ADS_NET_ID.into(),
+            ads_port: DEFAULT_ADS_PORT,
             load_mode: "dual_motor".into(),
             companion_transport: "virtual".into(),
             companion_endpoint: String::new(),
@@ -245,6 +254,13 @@ impl BenchRigController {
         if self.companion_armed && self.companion_transport == "shm" {
             let _ = call_companion_shm(&self.companion_endpoint, "device.disable", json!({}));
         }
+        if self.companion_armed
+            && self.companion_transport == "twincat_ads"
+            && let Ok(mut rig) = self.zhifang.lock()
+            && rig.is_connected()
+        {
+            let _ = rig.stop_load(DutSafetySnapshot::default());
+        }
         self.companion_armed = false;
         self.commanded_load_nm = 0.0;
         if let Some(mut ext) = self.torque_external_dev.take() {
@@ -276,6 +292,14 @@ impl BenchRigController {
             && !v.trim().is_empty()
         {
             self.companion_endpoint = v.trim().to_owned();
+        }
+        if let Some(v) = params["adsNetId"].as_str()
+            && !v.trim().is_empty()
+        {
+            self.ads_net_id = v.trim().to_owned();
+        }
+        if let Some(v) = params["adsPort"].as_u64() {
+            self.ads_port = (v as u16).max(1);
         }
         if let Some(v) = params["companionTorqueSign"].as_f64()
             && v.is_finite()
@@ -380,6 +404,34 @@ impl BenchRigController {
                         self.companion_endpoint
                     ));
                 }
+            } else if self.companion_transport == "twincat_ads"
+                || self.torque_source == "twincat_ads"
+            {
+                let mut rig = self
+                    .zhifang
+                    .lock()
+                    .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                let need_connect = !rig.is_connected()
+                    || rig.config().net_id != self.ads_net_id
+                    || rig.config().ads_port != self.ads_port;
+                if need_connect {
+                    rig.connect(
+                        Some(&json!({
+                            "netId": self.ads_net_id,
+                            "adsPort": self.ads_port,
+                        })),
+                        false,
+                        DutSafetySnapshot::default(),
+                    )?;
+                } else {
+                    rig.poll(DutSafetySnapshot::default())?;
+                }
+                if self.load_mode == "dual_motor"
+                    && self.companion_transport == "twincat_ads"
+                    && !rig.status(DutSafetySnapshot::default()).claimed
+                {
+                    rig.claim(DutSafetySnapshot::default())?;
+                }
             }
 
             if self.torque_source == "dyn200_modbus" {
@@ -482,17 +534,38 @@ impl BenchRigController {
                     let _ =
                         call_companion_shm(&self.companion_endpoint, "device.disable", json!({}));
                     self.companion_armed = false;
+                } else if self.companion_transport == "twincat_ads" {
+                    let mut rig = self
+                        .zhifang
+                        .lock()
+                        .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                    if rig.is_connected() {
+                        rig.stop_load(DutSafetySnapshot::default())?;
+                    }
+                    self.companion_armed = false;
                 }
             }
             "locked_rotor" => {
                 self.commanded_load_nm = 0.0;
-                if is_virtual && let Some(vdev) = virtual_dev {
-                    vdev.configure_bench(&json!({
-                        "active": true,
-                        "lockedRotor": true,
-                        "speedClampRadS": Value::Null,
-                        "loadTorqueNm": 0.0,
-                    }));
+                if is_virtual {
+                    if let Some(vdev) = virtual_dev {
+                        vdev.configure_bench(&json!({
+                            "active": true,
+                            "lockedRotor": true,
+                            "speedClampRadS": Value::Null,
+                            "loadTorqueNm": 0.0,
+                        }));
+                    }
+                } else if self.companion_transport == "twincat_ads" {
+                    let mut rig = self
+                        .zhifang
+                        .lock()
+                        .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                    if !rig.status(DutSafetySnapshot::default()).claimed {
+                        rig.claim(DutSafetySnapshot::default())?;
+                    }
+                    rig.stop_load(DutSafetySnapshot::default())?;
+                    rig.set_cylinder(true, DutSafetySnapshot::default())?;
                 }
             }
             "hold_speed" => {
@@ -526,10 +599,47 @@ impl BenchRigController {
                         "pdo.write",
                         json!({"writes": {"rxpdo.mode": 9, "rxpdo.target": cmd_vel}}),
                     )?;
+                } else if self.load_mode == "dual_motor"
+                    && self.companion_transport == "twincat_ads"
+                {
+                    let cmd_rpm = vel * 60.0 / std::f64::consts::TAU * self.companion_torque_sign;
+                    let mut rig = self
+                        .zhifang
+                        .lock()
+                        .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                    let st = rig.status(DutSafetySnapshot::default());
+                    if !st.claimed {
+                        rig.claim(DutSafetySnapshot::default())?;
+                    }
+                    let running = rig
+                        .status(DutSafetySnapshot::default())
+                        .feedback
+                        .is_some_and(|f| f.load_running);
+                    if !running {
+                        rig.select_mode(ZhifangControlMode::Speed, DutSafetySnapshot::default())?;
+                        rig.enable_load(DutSafetySnapshot::default())?;
+                    } else if rig.status(DutSafetySnapshot::default()).selected_mode
+                        != ZhifangControlMode::Speed
+                    {
+                        rig.stop_load(DutSafetySnapshot::default())?;
+                        rig.select_mode(ZhifangControlMode::Speed, DutSafetySnapshot::default())?;
+                        rig.enable_load(DutSafetySnapshot::default())?;
+                    }
+                    self.companion_armed = true;
+                    rig.set_target(
+                        ZhifangControlMode::Speed,
+                        cmd_rpm,
+                        DutSafetySnapshot::default(),
+                    )?;
                 }
             }
-            "opposing_torque" => {
-                let trq = params["torqueNm"].as_f64().unwrap_or(0.0).max(0.0);
+            "opposing_torque" | "external_torque" => {
+                let raw_trq = params["torqueNm"].as_f64().unwrap_or(0.0);
+                let trq = if kind == "external_torque" {
+                    raw_trq
+                } else {
+                    raw_trq.max(0.0)
+                };
                 self.commanded_load_nm = trq;
                 if is_virtual {
                     if let Some(vdev) = virtual_dev {
@@ -543,7 +653,9 @@ impl BenchRigController {
                 } else if self.load_mode == "modbus_dyno"
                     && let Some(stream) = self.dyno_stream.as_mut()
                 {
-                    let raw = (trq * self.dyno_scale_per_nm).round().clamp(0.0, 65535.0) as u16;
+                    let raw = (trq.abs() * self.dyno_scale_per_nm)
+                        .round()
+                        .clamp(0.0, 65535.0) as u16;
                     let frame = build_modbus_write_single(
                         self.dyno_slave_addr,
                         self.dyno_reg_setpoint,
@@ -569,6 +681,37 @@ impl BenchRigController {
                         &self.companion_endpoint,
                         "pdo.write",
                         json!({"writes": {"rxpdo.mode": 10, "rxpdo.target": cmd_trq}}),
+                    )?;
+                } else if self.load_mode == "dual_motor"
+                    && self.companion_transport == "twincat_ads"
+                {
+                    let cmd_trq = trq * self.companion_torque_sign;
+                    let mut rig = self
+                        .zhifang
+                        .lock()
+                        .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                    if !rig.status(DutSafetySnapshot::default()).claimed {
+                        rig.claim(DutSafetySnapshot::default())?;
+                    }
+                    let running = rig
+                        .status(DutSafetySnapshot::default())
+                        .feedback
+                        .is_some_and(|f| f.load_running);
+                    if !running {
+                        rig.select_mode(ZhifangControlMode::Torque, DutSafetySnapshot::default())?;
+                        rig.enable_load(DutSafetySnapshot::default())?;
+                    } else if rig.status(DutSafetySnapshot::default()).selected_mode
+                        != ZhifangControlMode::Torque
+                    {
+                        rig.stop_load(DutSafetySnapshot::default())?;
+                        rig.select_mode(ZhifangControlMode::Torque, DutSafetySnapshot::default())?;
+                        rig.enable_load(DutSafetySnapshot::default())?;
+                    }
+                    self.companion_armed = true;
+                    rig.set_target(
+                        ZhifangControlMode::Torque,
+                        cmd_trq,
+                        DutSafetySnapshot::default(),
                     )?;
                 }
             }
@@ -599,6 +742,17 @@ impl BenchRigController {
             Value::Null
         };
 
+        let dut_pos = txpdo_values
+            .get("output_position_rad")
+            .copied()
+            .or_else(|| {
+                txpdo_values
+                    .get("motor_position_rad")
+                    .copied()
+                    .map(|p| p / self.reducer_ratio.max(1.0))
+            })
+            .or_else(|| v_metrics["positionRad"].as_f64())
+            .unwrap_or(0.0);
         let dut_vel = txpdo_values
             .get("output_velocity_rad_s")
             .copied()
@@ -630,7 +784,16 @@ impl BenchRigController {
             .or_else(|| v_metrics["inverterTempC"].as_f64())
             .unwrap_or(25.0);
 
-        let (torque_nm, vel_rad_s) = if !is_virtual && self.torque_source == "dyn200_modbus" {
+        let (torque_nm, vel_rad_s) = if !is_virtual && self.torque_source == "twincat_ads" {
+            let mut rig = self
+                .zhifang
+                .lock()
+                .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+            let st = rig.poll(DutSafetySnapshot::default())?;
+            let fb = st.feedback.ok_or("志方台架 PLC 反馈缺失")?;
+            let vel = fb.speed_rpm * std::f64::consts::TAU / 60.0;
+            (fb.torque_nm * self.torque_sign, vel)
+        } else if !is_virtual && self.torque_source == "dyn200_modbus" {
             let stream = self
                 .torque_stream
                 .as_mut()
@@ -701,6 +864,7 @@ impl BenchRigController {
 
         Ok(json!({
             "torqueNm": torque_nm,
+            "outputPositionRad": dut_pos,
             "velocityRadS": vel_rad_s,
             "velocityRpm": velocity_rpm,
             "iqA": dut_iq,
@@ -717,6 +881,63 @@ impl BenchRigController {
             "powerSource": self.power_source,
         }))
     }
+}
+
+pub(in crate::daemon) fn dispatch_zhifang_action(
+    rig_mutex: &Mutex<ZhifangRig>,
+    action: &str,
+    params: &Value,
+    dut: DutSafetySnapshot,
+    allow_virtual: bool,
+) -> Result<Value, String> {
+    let mut rig = rig_mutex
+        .lock()
+        .map_err(|_| "志方台架通信状态锁已损坏".to_owned())?;
+    let snap = match action {
+        "bench.zhifang_status" => {
+            if params["poll"] == true && rig.is_connected() {
+                rig.poll(dut)?
+            } else {
+                rig.status(dut)
+            }
+        }
+        "bench.zhifang_connect" => {
+            let use_virt = allow_virtual || params["virtual"] == true;
+            rig.connect(Some(params), use_virt, dut)?
+        }
+        "bench.zhifang_disconnect" => rig.disconnect(dut),
+        "bench.zhifang_poll" => rig.poll(dut)?,
+        "bench.zhifang_configure" => rig.update_config(params, dut)?,
+        "bench.zhifang_claim" => rig.claim(dut)?,
+        "bench.zhifang_release_control" => rig.release_control(dut)?,
+        "bench.zhifang_enable_load" => rig.enable_load(dut)?,
+        "bench.zhifang_stop_load" => rig.stop_load(dut)?,
+        "bench.zhifang_select_mode" => {
+            let mode = ZhifangControlMode::parse(params["mode"].as_str().unwrap_or("speed"));
+            rig.select_mode(mode, dut)?
+        }
+        "bench.zhifang_set_target" => {
+            let mode = ZhifangControlMode::parse(params["mode"].as_str().unwrap_or("speed"));
+            let value = params["value"]
+                .as_f64()
+                .ok_or_else(|| "缺少有效的数值型目标 value".to_owned())?;
+            rig.set_target(mode, value, dut)?
+        }
+        "bench.zhifang_zero_target" => rig.zero_target(dut)?,
+        "bench.zhifang_cylinder" => {
+            let lock = params["lock"]
+                .as_bool()
+                .ok_or_else(|| "缺少布尔型气缸指令 lock".to_owned())?;
+            rig.set_cylinder(lock, dut)?
+        }
+        "bench.zhifang_reset_alarm" => rig.reset_alarm(dut)?,
+        "bench.zhifang_scan_symbols" => {
+            let filter = params["filter"].as_str().unwrap_or("");
+            return rig.scan_symbols(filter);
+        }
+        other => return Err(format!("未知的志方台架动作: {other}")),
+    };
+    serde_json::to_value(snap).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

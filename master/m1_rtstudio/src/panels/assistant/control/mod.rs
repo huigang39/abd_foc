@@ -186,9 +186,14 @@ fn ui_command(action: &str, target: &str, value: &str) -> Result<Value, String> 
                         _ => return Err("需要 on 或 off".into()),
                     }
                 }
-                "points" => cmd["value"] = value.parse::<u64>().map_err(|_| "FFT 点数无效")?.into(),
+                "points" => {
+                    cmd["value"] = rt_shared::strip_number_separators(value)
+                        .parse::<u64>()
+                        .map_err(|_| "FFT 点数无效")?
+                        .into()
+                }
                 "window" => {
-                    cmd["value"] = value
+                    cmd["value"] = rt_shared::strip_number_separators(value)
                         .parse::<f64>()
                         .ok()
                         .filter(|n| n.is_finite() && *n >= 0.005)

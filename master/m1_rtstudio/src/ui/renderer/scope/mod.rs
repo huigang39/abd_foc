@@ -13,7 +13,7 @@ use crate::ui::canvas_plot::{
     scope_color,
 };
 use spectrum::build_fft_plot;
-use time_domain::{LocalScopeViewParams, build_time_plot};
+use time_domain::{LocalScopeViewParams, OverviewCache, build_time_plot_cached};
 mod channels;
 mod colors;
 mod picker;
@@ -60,6 +60,14 @@ struct ChannelControls {
     channel_defs_memo: Memo<Vec<Value>>,
     display_units: Signal<DisplayUnits>,
     solo_restore: Signal<Option<(String, std::collections::BTreeSet<String>)>>,
+}
+
+#[derive(Clone)]
+struct ScopeGroupChannels {
+    root: String,
+    group: Signal<Vec<u32>>,
+    panes: Rc<RefCell<std::collections::BTreeMap<String, ChannelControls>>>,
+    rev: Signal<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +170,25 @@ fn make_curve(
         points: Vec::new(),
         overview: Vec::new(),
         latest: None,
+    }
+}
+
+fn resolve_live_empty_hint(
+    paused: bool,
+    has_visible: bool,
+    connected: bool,
+    has_buffered_data: bool,
+) -> &'static str {
+    if !has_visible {
+        "请先在上方或 PDO 面板添加要观察的通道"
+    } else if has_buffered_data {
+        "当前时间窗口内无采样数据"
+    } else if paused {
+        "已冻结"
+    } else if !connected {
+        "未连接设备, 连接后将实时显示波形"
+    } else {
+        "等待波形采样数据..."
     }
 }
 
@@ -638,14 +665,12 @@ impl ScopeSync {
                 .unwrap_or(2.0);
             let time = if saved.time_view.generation == (b.epoch, b.clear_seq) {
                 saved.time_view
-            } else if is_history {
+            } else {
                 ScopeTimeView {
                     generation: (b.epoch, b.clear_seq),
                     mode: ScopeViewMode::All,
                     frozen_t: None,
                 }
-            } else {
-                ScopeTimeView::default()
             };
             (if is_history { span } else { 2.0_f64 }, time)
         };
@@ -705,7 +730,7 @@ impl ScopeSync {
                     sync.local_min_t_sig.set(None);
                     sync.frozen_t_sig.set(None);
                     sync.paused_sig.set(false);
-                    sync.view_mode_sig.set(ScopeViewMode::Follow);
+                    sync.view_mode_sig.set(ScopeViewMode::All);
                     sync.show_cursors_sig.set(false);
                     sync.cursor_a_sig.set(None);
                     sync.cursor_b_sig.set(None);
@@ -750,6 +775,12 @@ pub(super) fn render_oscilloscope_block(
             >,
         >,
     > = Default::default();
+    let group_channels = ScopeGroupChannels {
+        root: root.clone(),
+        group,
+        panes: Default::default(),
+        rev: signal(0u64),
+    };
     let container_size = signal((820.0_f32, 480.0_f32));
     let container_w = signal(820.0_f32);
     let container_h = signal(480.0_f32);
@@ -1039,6 +1070,7 @@ pub(super) fn render_oscilloscope_block(
                                     }
                                     close.scope_channels_rev.update(|n| *n = n.wrapping_add(1));
                                     group.set(panes);
+                                    close.refresh_active_scope_channels();
                                     if !is_history {
                                         close.save_scope_state();
                                     }
@@ -1126,6 +1158,7 @@ pub(super) fn render_oscilloscope_block(
                                 is_sub,
                                 is_pane_zoomed,
                                 &pane_styles,
+                                &group_channels,
                                 toolbar_controls,
                                 pane_overlay,
                             );
@@ -1193,6 +1226,7 @@ fn render_scope_pane(
             >,
         >,
     >,
+    group_channels: &ScopeGroupChannels,
     toolbar_controls: AnyElement,
     pane_overlay: Option<(String, AnyElement)>,
 ) -> AnyElement {
@@ -1299,9 +1333,10 @@ fn render_scope_pane(
             let mode = view_mode_sig.get();
             let frozen_t = frozen_t_sig.get();
             let mut persist_changed = false;
+            let mut channels_changed = false;
             if user_customized.get()
                 || title.is_some()
-                || mode != ScopeViewMode::Follow
+                || mode != ScopeViewMode::default()
                 || paused_sig.get()
                 || win_s_sig.get() != 2.0
                 || scale_mode_sig.get() != "dual"
@@ -1318,10 +1353,14 @@ fn render_scope_pane(
                 let mut views = view_ctx.scope_selections.borrow_mut();
                 let selection = views.entry(panel.clone()).or_default();
                 let b = buf_sel.borrow();
+                channels_changed = selection.channels != added || selection.hidden != hid;
+                let win_changed = match (selection.window, next_win) {
+                    (Some(a), Some(b)) => (a - b).abs() > 1e-7,
+                    (a, b) => a != b,
+                };
                 persist_changed = selection.title != title
-                    || selection.channels != added
-                    || selection.hidden != hid
-                    || selection.window != next_win
+                    || channels_changed
+                    || win_changed
                     || selection.scale_mode != next_scale
                     || selection.trigger != next_trigger;
                 selection.time_view = ScopeTimeView {
@@ -1337,18 +1376,19 @@ fn render_scope_pane(
                 selection.trigger = next_trigger;
                 selection.from = local_min_t_sig.get().map(|t| (b.epoch, t));
             }
-            if persist_changed && !is_history {
-                view_ctx.save_scope_state();
+            if channels_changed && !is_history {
                 view_ctx
                     .scope_channels_rev
                     .update(|n| *n = n.wrapping_add(1));
             }
-            if is_history || view_ctx.active_scope().as_deref() != Some(panel.as_str()) {
-                return;
+            if persist_changed && !is_history {
+                view_ctx.save_scope_state();
             }
-            let plotted: Vec<String> = added.into_iter().filter(|c| !hid.contains(c)).collect();
-            if view_ctx.active_scope_channels.get_untracked() != plotted {
-                view_ctx.active_scope_channels.set(plotted);
+            if !is_history
+                && view_ctx.active_scope().as_deref()
+                    == Some(crate::ui::state::parent_scope_id(&panel))
+            {
+                view_ctx.refresh_active_scope_channels();
             }
         });
     }
@@ -1439,6 +1479,19 @@ fn render_scope_pane(
     let fast_conn = ctx.link_fast;
     let scope_connected = computed(move || fast_conn.get()["connected"] == true);
     let buf_time = Rc::clone(&scope_buf_rc);
+    let ov_cache = RefCell::new(OverviewCache::default());
+    #[allow(clippy::type_complexity)]
+    let free_hold_cache: RefCell<
+        Option<(
+            Instant,
+            u64,
+            f64,
+            f64,
+            crate::ui::canvas_plot::SharedScopePlot,
+            Option<Value>,
+            std::ops::Range<usize>,
+        )>,
+    > = RefCell::new(None);
     let time_plot_memo = computed(move || {
         if !is_history && !paused_sig.get() {
             let _ = scope_gen_sig.get();
@@ -1461,17 +1514,87 @@ fn render_scope_pane(
         let cb = if show_cur { cursor_b_sig.get() } else { None };
         let (w, h) = time_chart_size.get();
         let px_cols = ((w - 145.0).round() as usize).clamp(128, 2400);
+        let show_ov = crate::ui::canvas_plot::show_overview(w, h);
+        let val_labels = show_value_labels.get();
+        let pos_v = position_view.get();
+        let disp_u = display_units.get();
         let snapshot = frozen_samples.get();
         let b = buf_time.borrow();
-        let (mut plot, summary, window) = build_time_plot(
-            snapshot.as_deref().unwrap_or(&b),
+        let src_buf = snapshot.as_deref().unwrap_or(&b);
+
+        let free_hold_key = if !is_history
+            && !paused
+            && tm == "auto"
+            && let ScopeViewMode::Free(free) = vm
+            && let Some((xm0, xm1)) = free
+                .x
+                .filter(|(a, b)| a.is_finite() && b.is_finite() && *b > *a + 1e-9)
+        {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            src_buf.epoch.hash(&mut hasher);
+            src_buf.clear_seq.hash(&mut hasher);
+            vis.hash(&mut hasher);
+            is_dark_mode.hash(&mut hasher);
+            val_labels.hash(&mut hasher);
+            pos_v.hash(&mut hasher);
+            disp_u.hash(&mut hasher);
+            scale_m.hash(&mut hasher);
+            min_cut.map(f64::to_bits).hash(&mut hasher);
+            ca.map(f64::to_bits).hash(&mut hasher);
+            cb.map(f64::to_bits).hash(&mut hasher);
+            px_cols.hash(&mut hasher);
+            show_ov.hash(&mut hasher);
+            xm0.to_bits().hash(&mut hasher);
+            xm1.to_bits().hash(&mut hasher);
+            free.y_left
+                .map(|(a, b)| (a.to_bits(), b.to_bits()))
+                .hash(&mut hasher);
+            free.y_right
+                .map(|(a, b)| (a.to_bits(), b.to_bits()))
+                .hash(&mut hasher);
+            for (k, st) in &styles_map {
+                k.hash(&mut hasher);
+                st.color_pair.hash(&mut hasher);
+                st.pattern.hash(&mut hasher);
+                st.width.to_bits().hash(&mut hasher);
+                st.show_points.hash(&mut hasher);
+                st.point_size.to_bits().hash(&mut hasher);
+                st.y_axis.hash(&mut hasher);
+            }
+            Some((hasher.finish(), xm0, xm1))
+        } else {
+            None
+        };
+
+        if let Some((hk, xm0, xm1)) = free_hold_key
+            && let Some((at, prev_hk, prev_first_t, prev_latest_t, ref plot, ref sum, ref win)) =
+                *free_hold_cache.borrow()
+            && prev_hk == hk
+            && xm1 < prev_latest_t
+            && src_buf.front_time().is_some_and(|ft_now| {
+                ft_now <= xm0
+                    || (src_buf.has_archive()
+                        && src_buf.session_start_time().is_some_and(|st| {
+                            let eff_st = st.max(min_cut.unwrap_or(f64::NEG_INFINITY));
+                            (eff_st - prev_first_t).abs() <= 1e-9
+                        }))
+            })
+            && at.elapsed() < Duration::from_millis(120)
+        {
+            return (plot.clone(), sum.clone(), win.clone());
+        }
+
+        let mut cache_guard = ov_cache.borrow_mut();
+        let (mut plot, summary, window) = build_time_plot_cached(
+            src_buf,
             &LocalScopeViewParams {
                 visible: &vis,
                 styles: &styles_map,
                 is_dark: is_dark_mode,
-                show_value_labels: show_value_labels.get(),
-                position_view: position_view.get(),
-                display_units: display_units.get(),
+                show_value_labels: val_labels,
+                position_view: pos_v,
+                display_units: disp_u,
                 win_s,
                 view_mode: vm,
                 scale_mode: &scale_m,
@@ -1484,22 +1607,21 @@ fn render_scope_pane(
                 cursor_a: ca,
                 cursor_b: cb,
                 px_cols,
-                show_overview: crate::ui::canvas_plot::show_overview(w, h),
+                show_overview: show_ov,
             },
+            Some(&mut *cache_guard),
         );
         let has_points = plot.curves.iter().any(|c| !c.points.is_empty());
+        let has_buffered_data = plot.axes["hasBufferedData"].as_bool() == Some(true);
         if !is_history {
             plot.axes["paused"] = paused.into();
             if !has_points {
-                let hint = if paused && !vis.is_empty() {
-                    "已冻结"
-                } else if vis.is_empty() {
-                    "请先在上方或 PDO 面板添加要观察的通道"
-                } else if !scope_connected.get() {
-                    "未连接设备, 连接后将实时显示波形"
-                } else {
-                    "等待波形采样数据..."
-                };
+                let hint = resolve_live_empty_hint(
+                    paused,
+                    !vis.is_empty(),
+                    scope_connected.get(),
+                    has_buffered_data,
+                );
                 plot.axes["emptyHint"] = hint.into();
             }
         } else if !has_points {
@@ -1510,7 +1632,26 @@ fn render_scope_pane(
             };
             plot.axes["emptyHint"] = hint.into();
         }
-        (Rc::new(plot), summary, window)
+        let shared = crate::ui::canvas_plot::SharedScopePlot(Rc::new(plot));
+        if let Some((hk, _, _)) = free_hold_key
+            && let (Some(f_min), Some(f_max)) = (
+                shared.axes["fullXMin"].as_f64(),
+                shared.axes["fullXMax"].as_f64(),
+            )
+        {
+            *free_hold_cache.borrow_mut() = Some((
+                Instant::now(),
+                hk,
+                f_min,
+                f_max,
+                shared.clone(),
+                summary.clone(),
+                window.clone(),
+            ));
+        } else {
+            *free_hold_cache.borrow_mut() = None;
+        }
+        (shared, summary, window)
     });
 
     if !is_sub && !is_history {
@@ -1541,21 +1682,24 @@ fn render_scope_pane(
             }
         });
     }
-    let paints = Rc::clone(&ctx.scope_paints);
+    let paints_base = Rc::clone(&ctx.scope_paints);
+    let paints_hover = Rc::clone(&ctx.scope_paints);
     let hover_samples = Rc::clone(&scope_buf_rc);
+    let time_plot_doc_memo = computed(move || time_plot_memo.get().0);
     let time_base_memo = computed(move || {
-        let (plot_doc, _, _) = time_plot_memo.get();
+        paints_base.set(paints_base.get().wrapping_add(1));
+        let plot_doc = time_plot_doc_memo.get();
         let (w, h) = time_chart_size.get();
         let (painter, layout) = paint_scope_base(&plot_doc, w, h, dark(), None);
         (painter.finish(), Rc::new(layout))
     });
-    let time_drawing = computed(move || {
-        paints.set(paints.get().wrapping_add(1));
-        let (base, layout) = time_base_memo.get();
+    let time_hover_drawing = computed(move || {
         let Some(hx) = time_hover_x.get() else {
-            return base;
+            return Painter::new().finish();
         };
-        let (plot_doc, _, _) = time_plot_memo.get();
+        paints_hover.set(paints_hover.get().wrapping_add(1));
+        let (_, layout) = time_base_memo.get();
+        let plot_doc = time_plot_doc_memo.get();
         let frozen = frozen_samples.get();
         let live = hover_samples.borrow();
         let buf = frozen.as_deref().unwrap_or(&live);
@@ -1563,7 +1707,7 @@ fn render_scope_pane(
         let units = display_units.get();
         let read = |curve: &ScopeCurve, t| time_domain::hover_value(buf, curve, t, &view, units);
         paint_scope_hover(
-            Painter::from(base),
+            Painter::new(),
             &plot_doc,
             dark(),
             Some(hx),
@@ -1582,7 +1726,7 @@ fn render_scope_pane(
     });
 
     let buf_fft = Rc::clone(&scope_buf_rc);
-    let fft_cache = RefCell::new(None::<(Instant, u64, Rc<ScopePlot>)>);
+    let fft_cache = RefCell::new(None::<(Instant, u64, crate::ui::canvas_plot::SharedScopePlot)>);
     let fft_plot = computed(move || {
         if !show_fft_sig.get() {
             fft_cache.borrow_mut().take();
@@ -1622,12 +1766,12 @@ fn render_scope_pane(
         };
         if let Some((at, prev_key, ref prev_doc)) = *fft_cache.borrow()
             && prev_key == key
-            && (is_history || paused || at.elapsed() < Duration::from_millis(100))
+            && (is_history || paused || at.elapsed() < Duration::from_millis(120))
         {
-            return Some(Rc::clone(prev_doc));
+            return Some(prev_doc.clone());
         }
         let b = buf_fft.borrow();
-        let fft_doc = Rc::new(build_fft_plot(
+        let fft_doc = crate::ui::canvas_plot::SharedScopePlot(Rc::new(build_fft_plot(
             snapshot.as_deref().unwrap_or(&b),
             &vis,
             &styles_map,
@@ -1637,8 +1781,8 @@ fn render_scope_pane(
             pts,
             pos_view,
             units,
-        ));
-        *fft_cache.borrow_mut() = Some((Instant::now(), key, Rc::clone(&fft_doc)));
+        )));
+        *fft_cache.borrow_mut() = Some((Instant::now(), key, fft_doc.clone()));
         Some(fft_doc)
     });
     let controls = ChannelControls {
@@ -1656,6 +1800,29 @@ fn render_scope_pane(
         display_units,
         solo_restore,
     };
+    {
+        let panes_rc = Rc::clone(&group_channels.panes);
+        let rev_sig = group_channels.rev;
+        let pid = panel_id.to_owned();
+        panes_rc.borrow_mut().insert(pid.clone(), controls);
+        rev_sig.update(|n| *n = n.wrapping_add(1));
+        cleanup(move || {
+            let removed = {
+                let mut map = panes_rc.borrow_mut();
+                if map
+                    .get(&pid)
+                    .is_some_and(|cur| cur.visible_channels == controls.visible_channels)
+                {
+                    map.remove(&pid).is_some()
+                } else {
+                    false
+                }
+            };
+            if removed {
+                rev_sig.update(|n| *n = n.wrapping_add(1));
+            }
+        });
+    }
 
     let toolbar = ScopeToolbar {
         is_history,
@@ -1680,8 +1847,16 @@ fn render_scope_pane(
         resume_after_measurement,
     };
     toolbar.bind_controls(ctx, panel_id, &scope_buf_rc);
-    let main_toolbar = (!is_sub || is_pane_zoomed)
-        .then(|| toolbar.render(ctx, &scope_buf_rc, history, toolbar_controls));
+    let main_toolbar = (!is_sub || is_pane_zoomed).then(|| {
+        toolbar.render(
+            ctx,
+            panel_id,
+            &scope_buf_rc,
+            history,
+            toolbar_controls,
+            (!is_sub && !is_pane_zoomed).then_some(group_channels),
+        )
+    });
     let sub_overlay = pane_overlay.map(|(default_title, ov_btns)| {
         view()
             .absolute()
@@ -1692,7 +1867,7 @@ fn render_scope_pane(
             .items_center()
             .gap_1()
             .child(sub_scope_title_pill(default_title, custom_title))
-            .child(picker::channel_picker_compact(controls))
+            .child(picker::channel_picker_compact(ctx, panel_id, controls))
             .child(ov_btns)
             .into_element()
     });
@@ -1772,9 +1947,6 @@ fn render_scope_pane(
                         move |origin, delta| {
                             if let Some((ref layout, base_free)) = *pa_move.borrow() {
                                 let next = pan_free_view(layout, base_free, origin, delta);
-                                if let Some((x0, x1)) = next.x {
-                                    win_s_sig.set((x1 - x0).max(MIN_TIME_SPAN_S));
-                                }
                                 view_mode_sig.set(ScopeViewMode::Free(next));
                             }
                         },
@@ -1870,9 +2042,20 @@ fn render_scope_pane(
                         view_mode_sig.set(next);
                     })
                     .child(
-                        canvas(move || Painter::from(time_drawing.get()))
+                        canvas(move || Painter::from(time_base_memo.get().0))
                             .w_full()
                             .h_full(),
+                    )
+                    .child(
+                        view()
+                            .pointer_events(PointerEvents::None)
+                            .absolute()
+                            .inset(px(0.0))
+                            .child(
+                                canvas(move || Painter::from(time_hover_drawing.get()))
+                                    .w_full()
+                                    .h_full(),
+                            ),
                     )
                     .child(dynamic(move || {
                         let (plot, _, _) = time_plot_memo.get();
@@ -1901,8 +2084,21 @@ fn pannable_plot(
     pan: impl Fn(f64) + 'static,
     click: impl Fn(&PressEvent) + 'static,
 ) -> View {
+    let pan = Rc::new(pan);
+    let pan_move = Rc::clone(&pan);
+    let pan_up = Rc::clone(&pan);
+    let pan_leave = Rc::clone(&pan);
     let dragged = signal(false);
     let last_x = signal(None::<f64>);
+    let pending_dx = Rc::new(std::cell::Cell::new(0.0_f64));
+    let pending_move = Rc::clone(&pending_dx);
+    let pending_up = Rc::clone(&pending_dx);
+    let pending_leave = Rc::clone(&pending_dx);
+    let last_pan_at: Rc<std::cell::Cell<Option<Instant>>> = Rc::new(std::cell::Cell::new(None));
+    let last_pan_down = Rc::clone(&last_pan_at);
+    let last_pan_up = Rc::clone(&last_pan_at);
+    let last_pan_leave = Rc::clone(&last_pan_at);
+    let last_hover_at: Rc<std::cell::Cell<Option<Instant>>> = Rc::new(std::cell::Cell::new(None));
     view()
         .relative()
         .flex_1()
@@ -1913,6 +2109,8 @@ fn pannable_plot(
         .cursor(Cursor::Crosshair)
         .on_press_down(move |e: &PressEvent| {
             dragged.set(false);
+            pending_dx.set(0.0);
+            last_pan_down.set(None);
             last_x.set(Some(f64::from(e.position.x.0)));
         })
         .on_mouse_move(move |e: &MouseEvent| {
@@ -1922,16 +2120,39 @@ fn pannable_plot(
                     return;
                 };
                 let dx = x - previous;
-                if dx != 0. && dx.abs() >= threshold {
+                if dx != 0. && (dragged.get_untracked() || dx.abs() >= threshold) {
                     dragged.set(true);
                     last_x.set(Some(x));
-                    pan(dx);
+                    if hover.get_untracked().is_some() {
+                        hover.set(None);
+                    }
+                    let total_dx = pending_move.get() + dx;
+                    let now = Instant::now();
+                    if last_pan_at.get().is_none_or(|t0| {
+                        now.saturating_duration_since(t0) >= Duration::from_millis(12)
+                    }) {
+                        pending_move.set(0.0);
+                        last_pan_at.set(Some(now));
+                        pan_move(total_dx);
+                    } else {
+                        pending_move.set(total_dx);
+                    }
                 }
+                return;
             } else if last_x.get_untracked().is_some() {
                 last_x.set(None);
             }
-            if hover.get_untracked() != Some(x) {
-                hover.set(Some(x));
+            let qx = (x * 2.0).round() * 0.5;
+            if hover.get_untracked() != Some(qx) {
+                let now = Instant::now();
+                if hover.get_untracked().is_none()
+                    || last_hover_at.get().is_none_or(|t0| {
+                        now.saturating_duration_since(t0) >= Duration::from_millis(10)
+                    })
+                {
+                    last_hover_at.set(Some(now));
+                    hover.set(Some(qx));
+                }
             }
         })
         .on_press(move |e: &PressEvent| {
@@ -1939,8 +2160,20 @@ fn pannable_plot(
                 click(e);
             }
         })
-        .on_mouse_up(move |_: &MouseEvent| last_x.set(None))
+        .on_mouse_up(move |_: &MouseEvent| {
+            let rem = pending_up.replace(0.0);
+            if rem != 0.0 {
+                pan_up(rem);
+            }
+            last_pan_up.set(None);
+            last_x.set(None);
+        })
         .on_mouse_leave(move |_: &MouseEvent| {
+            let rem = pending_leave.replace(0.0);
+            if rem != 0.0 {
+                pan_leave(rem);
+            }
+            last_pan_leave.set(None);
             last_x.set(None);
             hover.set(None);
         })
@@ -1953,8 +2186,22 @@ fn pannable_plot_2d(
     pan: impl Fn((f64, f64), (f64, f64)) + 'static,
     click: impl Fn(&PressEvent) + 'static,
 ) -> View {
+    let pan = Rc::new(pan);
+    let pan_move = Rc::clone(&pan);
+    let pan_up = Rc::clone(&pan);
+    let pan_leave = Rc::clone(&pan);
     let dragged = signal(false);
     let origin = signal(None::<(f64, f64)>);
+    let pending: Rc<std::cell::Cell<Option<((f64, f64), (f64, f64))>>> =
+        Rc::new(std::cell::Cell::new(None));
+    let pending_move = Rc::clone(&pending);
+    let pending_up = Rc::clone(&pending);
+    let pending_leave = Rc::clone(&pending);
+    let last_pan_at: Rc<std::cell::Cell<Option<Instant>>> = Rc::new(std::cell::Cell::new(None));
+    let last_pan_down = Rc::clone(&last_pan_at);
+    let last_pan_up = Rc::clone(&last_pan_at);
+    let last_pan_leave = Rc::clone(&last_pan_at);
+    let last_hover_at: Rc<std::cell::Cell<Option<Instant>>> = Rc::new(std::cell::Cell::new(None));
     view()
         .relative()
         .flex_1()
@@ -1965,6 +2212,8 @@ fn pannable_plot_2d(
         .cursor(Cursor::Crosshair)
         .on_press_down(move |e: &PressEvent| {
             dragged.set(false);
+            pending.set(None);
+            last_pan_down.set(None);
             origin.set(Some((f64::from(e.position.x.0), f64::from(e.position.y.0))));
             begin_pan();
         })
@@ -1979,13 +2228,35 @@ fn pannable_plot_2d(
                 let dy = y - oy;
                 if dragged.get_untracked() || dx.hypot(dy) >= threshold {
                     dragged.set(true);
-                    pan((ox, oy), (dx, dy));
+                    if hover.get_untracked().is_some() {
+                        hover.set(None);
+                    }
+                    let now = Instant::now();
+                    if last_pan_at.get().is_none_or(|t0| {
+                        now.saturating_duration_since(t0) >= Duration::from_millis(12)
+                    }) {
+                        pending_move.set(None);
+                        last_pan_at.set(Some(now));
+                        pan_move((ox, oy), (dx, dy));
+                    } else {
+                        pending_move.set(Some(((ox, oy), (dx, dy))));
+                    }
                 }
+                return;
             } else if origin.get_untracked().is_some() {
                 origin.set(None);
             }
-            if hover.get_untracked() != Some(x) {
-                hover.set(Some(x));
+            let qx = (x * 2.0).round() * 0.5;
+            if hover.get_untracked() != Some(qx) {
+                let now = Instant::now();
+                if hover.get_untracked().is_none()
+                    || last_hover_at.get().is_none_or(|t0| {
+                        now.saturating_duration_since(t0) >= Duration::from_millis(10)
+                    })
+                {
+                    last_hover_at.set(Some(now));
+                    hover.set(Some(qx));
+                }
             }
         })
         .on_press(move |e: &PressEvent| {
@@ -1993,8 +2264,18 @@ fn pannable_plot_2d(
                 click(e);
             }
         })
-        .on_mouse_up(move |_: &MouseEvent| origin.set(None))
+        .on_mouse_up(move |_: &MouseEvent| {
+            if let Some((orig, d)) = pending_up.take() {
+                pan_up(orig, d);
+            }
+            last_pan_up.set(None);
+            origin.set(None);
+        })
         .on_mouse_leave(move |_: &MouseEvent| {
+            if let Some((orig, d)) = pending_leave.take() {
+                pan_leave(orig, d);
+            }
+            last_pan_leave.set(None);
             origin.set(None);
             hover.set(None);
         })
@@ -2390,6 +2671,31 @@ mod zoom_tests {
         assert_eq!(
             make_curve(&buf, 1, Some(&forced_solid), false, false, units).pattern,
             CurvePattern::Solid
+        );
+    }
+
+    #[test]
+    fn live_empty_hint_distinguishes_panned_empty_window_from_waiting_for_samples() {
+        assert_eq!(
+            resolve_live_empty_hint(false, false, true, true),
+            "请先在上方或 PDO 面板添加要观察的通道"
+        );
+        assert_eq!(
+            resolve_live_empty_hint(false, true, true, true),
+            "当前时间窗口内无采样数据"
+        );
+        assert_eq!(
+            resolve_live_empty_hint(true, true, true, true),
+            "当前时间窗口内无采样数据"
+        );
+        assert_eq!(resolve_live_empty_hint(true, true, true, false), "已冻结");
+        assert_eq!(
+            resolve_live_empty_hint(false, true, false, false),
+            "未连接设备, 连接后将实时显示波形"
+        );
+        assert_eq!(
+            resolve_live_empty_hint(false, true, true, false),
+            "等待波形采样数据..."
         );
     }
 }

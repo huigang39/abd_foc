@@ -1,6 +1,30 @@
 use super::*;
 
 impl RtlinkDaemonState {
+    pub(in crate::daemon) fn debugger_product_for_probe(&self, probe_id: &str) -> &str {
+        let trimmed = probe_id.trim();
+        if let Some(found) = self
+            .detected_probes
+            .iter()
+            .find(|p| p.id == trimmed || (!trimmed.is_empty() && p.serial_text == trimmed))
+        {
+            return found.product.as_str();
+        }
+        if trimmed.starts_with("stlink:") {
+            "ST-Link"
+        } else if trimmed.starts_with("cmsis_dap:") {
+            "CMSIS-DAP"
+        } else if !trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit()) {
+            "J-Link"
+        } else if let Some(first) = self.detected_probes.first() {
+            first.product.as_str()
+        } else if !self.probe_serials.is_empty() {
+            "J-Link"
+        } else {
+            "调试器"
+        }
+    }
+
     pub(in crate::daemon) fn compute_connection_summary(
         &self,
         detected_probe: Option<u32>,
@@ -13,11 +37,10 @@ impl RtlinkDaemonState {
             transport.push_str(&format!(" · {:.0} Hz", self.actual_sample_hz.max(0.)));
         }
         if let Some(session) = &self.device_session {
-            if let Some(lbl) = self
-                .active_device_label
-                .as_deref()
-                .filter(|s| !s.is_empty())
-            {
+            if let Some(lbl) = rt_shared::device_sn::distinct_label(
+                self.active_device_label.as_deref(),
+                self.active_mcu_uid.as_deref(),
+            ) {
                 if let Some(uid) = self.active_mcu_uid.as_deref() {
                     let badge = rt_shared::device_sn::format_uid_badge(uid, 16);
                     return format!("编号 {lbl} · {badge} · {transport}");
@@ -47,13 +70,16 @@ impl RtlinkDaemonState {
             let dev_lbl = external_device::descriptor(&self.serial_settings.device_id)
                 .map_or(self.serial_settings.device_id.as_str(), |d| d.label);
             return format!(
-                "Serial · {port_lbl} · {} bps · {dev_lbl}",
+                "串口 · {port_lbl} · {} bps · {dev_lbl}",
                 self.serial_settings.baud_rate
             );
         }
         if self.transport == "virtual" {
             "虚拟执行器 · 内存环回 (Seqlock-v1)".to_owned()
-        } else if self.transport == "canfd" {
+        } else if self.transport == "can" {
+            if let Some(co) = &self.canopen_active {
+                return co.connection_summary();
+            }
             let adp_lbl = self
                 .canfd_adapters
                 .iter()
@@ -64,17 +90,45 @@ impl RtlinkDaemonState {
                 } else {
                     self.canfd_adapter.as_str()
                 });
-            format!(
-                "CAN-FD · {} · {} / {} Mbps · 节点 #{}",
-                adp_lbl,
-                self.canfd_nominal_bps / 1_000_000,
-                self.canfd_data_bps / 1_000_000,
-                self.canfd_node_id
-            )
-        } else if self.transport == "ethercat" {
+            if self.can_protocol == "canopen" {
+                format!(
+                    "CANopen · {} · {} kbps · 节点 #{}",
+                    adp_lbl,
+                    self.canfd_nominal_bps / 1_000,
+                    self.canfd_node_id
+                )
+            } else {
+                format!(
+                    "CAN-FD · {} · {} / {} Mbps · 节点 #{}",
+                    adp_lbl,
+                    self.canfd_nominal_bps / 1_000_000,
+                    self.canfd_data_bps / 1_000_000,
+                    self.canfd_node_id
+                )
+            }
+        } else if self.transport == "ethernet" {
+            if let Some(fsa) = &self.fsa_active {
+                return fsa.connection_summary();
+            }
+            if matches!(self.ethernet_protocol.as_str(), "fsa_v3" | "fsa_v2") {
+                let proto_lbl =
+                    crate::transport::ethernet::EthernetProtocol::parse(&self.ethernet_protocol)
+                        .label();
+                if self.ethernet_host.trim().is_empty() {
+                    return format!("以太网 · {proto_lbl} · 未选择设备");
+                }
+                let host = self.ethernet_host.as_str();
+                if self.fsa_current_version.is_empty() {
+                    return format!("以太网 · {proto_lbl} · {host}");
+                }
+                return format!(
+                    "以太网 · {proto_lbl} · {host} ({})",
+                    self.fsa_current_version
+                );
+            }
             if let Some(tchl) = &self.tchl_active {
                 return format!(
-                    "EtherCAT · {} · {}:1 · 从站 #{}",
+                    "以太网 (EtherCAT) · {} · {}:1 · 从站 #{}",
                     tchl.info.display_model(),
                     tchl.info.gear_ratio,
                     self.ethercat_slave
@@ -82,7 +136,7 @@ impl RtlinkDaemonState {
             }
             if let Some(huayan) = &self.huayan_active {
                 return format!(
-                    "EtherCAT · {} · {} · 从站 #{}",
+                    "以太网 (EtherCAT) · {} · {} · 从站 #{}",
                     huayan.info.display_model(),
                     huayan.info.gear_ratio_display(),
                     self.ethercat_slave
@@ -90,7 +144,7 @@ impl RtlinkDaemonState {
             }
             if let Some(yt) = &self.yt_active {
                 return format!(
-                    "EtherCAT · {} · {} · 从站 #{}",
+                    "以太网 (EtherCAT) · {} · {} · 从站 #{}",
                     yt.info.display_model(),
                     yt.info.reduction_ratio_display(),
                     self.ethercat_slave
@@ -106,18 +160,15 @@ impl RtlinkDaemonState {
                     .unwrap_or(self.ethercat_nic.as_str())
             };
             match (nic_lbl.is_empty(), self.ethercat_slave > 0) {
-                (false, true) => format!("EtherCAT · {nic_lbl} · 从站 #{}", self.ethercat_slave),
-                (false, false) => format!("EtherCAT · {nic_lbl}"),
-                (true, true) => format!("EtherCAT · 从站 #{}", self.ethercat_slave),
-                (true, false) => "EtherCAT · 未选择网卡".to_owned(),
+                (false, true) => format!(
+                    "以太网 (EtherCAT) · {nic_lbl} · 从站 #{}",
+                    self.ethercat_slave
+                ),
+                (false, false) => format!("以太网 (EtherCAT) · {nic_lbl}"),
+                (true, true) => format!("以太网 (EtherCAT) · 从站 #{}", self.ethercat_slave),
+                (true, false) => "以太网 (EtherCAT) · 未选择网卡".to_owned(),
             }
         } else {
-            let effective_sn = self.jlink_probe.parse::<u32>().ok().or(detected_probe);
-            let probe = if let Some(sn) = effective_sn {
-                format!("S/N {sn}")
-            } else {
-                "未连接调试器".to_owned()
-            };
             let effective_dev = if self.jlink_device.trim().is_empty() {
                 self.profile
                     .connection
@@ -135,33 +186,84 @@ impl RtlinkDaemonState {
                 "rtt-plus" | "rtt_plus" => "RTT-Plus",
                 _ => "DMR",
             };
-            format!("J-Link {probe} · {effective_dev} · {mode_txt}")
+            let matched_probe = if !self.jlink_probe.trim().is_empty() && self.jlink_probe != "auto"
+            {
+                self.detected_probes.iter().find(|p| {
+                    p.id == self.jlink_probe.trim() || p.serial_text == self.jlink_probe.trim()
+                })
+            } else if let Some(sn) = detected_probe {
+                self.detected_probes.iter().find(|p| p.serial == Some(sn))
+            } else {
+                self.detected_probes.first()
+            };
+            let probe_head = if let Some(p) = matched_probe {
+                if !p.serial_text.is_empty() && p.kind == "jlink" {
+                    format!("{} S/N {}", p.product, p.serial_text)
+                } else if !p.serial_text.is_empty() {
+                    format!("{} ({})", p.product, p.serial_text)
+                } else {
+                    p.product.clone()
+                }
+            } else if let Some(sn) = self.jlink_probe.parse::<u32>().ok().or(detected_probe) {
+                format!("J-Link S/N {sn}")
+            } else if self.jlink_probe.starts_with("stlink:") {
+                "ST-Link".to_owned()
+            } else if self.jlink_probe.starts_with("cmsis_dap:") {
+                "CMSIS-DAP".to_owned()
+            } else {
+                "未连接调试器".to_owned()
+            };
+            format!("{probe_head} · {effective_dev} · {mode_txt}")
         }
     }
 
-    pub(super) fn connection_snapshot(&self) -> Value {
-        let detected_serials = &self.probe_serials;
-        let mut probes = Vec::with_capacity(detected_serials.len());
-        for serial in detected_serials {
-            probes.push(json!({
-                "value": serial.to_string(),
-                "label": format!("J-Link · {serial}"),
-                "note": "USB"
-            }));
-        }
+    pub(in crate::daemon) fn connection_snapshot(&self) -> Value {
+        let probes: Vec<Value> = if !self.detected_probes.is_empty() {
+            self.detected_probes
+                .iter()
+                .map(DebuggerProbeInfo::to_option_json)
+                .collect()
+        } else {
+            self.probe_serials
+                .iter()
+                .map(|serial| {
+                    json!({
+                        "value": serial.to_string(),
+                        "label": format!("J-Link · {serial}"),
+                        "note": "USB"
+                    })
+                })
+                .collect()
+        };
         let effective_jlink_probe = if !self.jlink_probe.is_empty()
             && self.jlink_probe != "auto"
-            && (detected_serials.is_empty()
-                || detected_serials
+            && ((self.detected_probes.is_empty() && self.probe_serials.is_empty())
+                || self
+                    .detected_probes
+                    .iter()
+                    .any(|p| p.id == self.jlink_probe)
+                || self
+                    .probe_serials
                     .iter()
                     .any(|s| s.to_string() == self.jlink_probe))
         {
             self.jlink_probe.clone()
         } else {
-            detected_serials
+            self.detected_probes
                 .first()
-                .map(u32::to_string)
+                .map(|p| p.id.clone())
+                .or_else(|| self.probe_serials.first().map(u32::to_string))
                 .unwrap_or_default()
+        };
+        let ethernet_online_device = if !self.ethernet_host.trim().is_empty()
+            && self
+                .ethernet_devices
+                .iter()
+                .any(|d| d["value"].as_str() == Some(self.ethernet_host.as_str()))
+        {
+            json!(self.ethernet_host)
+        } else {
+            Value::Null
         };
 
         let mut flash_options = Vec::new();
@@ -186,28 +288,49 @@ impl RtlinkDaemonState {
                 .unwrap_or("")
         };
 
+        let current_fsa_ver = if let Some(f) = &self.fsa_active {
+            f.device.version_summary()
+        } else if !self.fsa_current_version.is_empty() {
+            self.fsa_current_version.clone()
+        } else {
+            "未连接 / 点击扫描检测".into()
+        };
+
         let mut connection = json!({
-            "jlinkProbe": effective_jlink_probe,
-            "jlinkDevice": effective_jlink_device,
-            "jlinkInterface": self.jlink_interface,
-            "jlinkMode": self.jlink_mode,
-            "jlinkSpeedKhz": self.jlink_speed_khz,
+            "debuggerProbe": effective_jlink_probe,
+            "debuggerDevice": effective_jlink_device,
+            "debuggerInterface": self.jlink_interface,
+            "debuggerMode": self.jlink_mode,
+            "debuggerSpeedKhz": self.jlink_speed_khz,
             "elfPath": self.elf_path,
             "firmwareFile": self.firmware_file,
             "flashOptions": flash_options,
             "flashOverwriteParameters": self.flash_overwrite_parameters,
             "flashClearCalibration": self.flash_clear_calibration,
             "flashClearLogs": self.flash_clear_logs,
-            "ethercatNic": self.ethercat_nic,
-            "ethercatSlave": if self.ethercat_slave > 0 { json!(self.ethercat_slave) } else { Value::Null },
-            "ethercatPdoProfile": self.ethercat_pdo_profile,
-            "canfdAdapter": self.canfd_adapter,
-            "canfdAdapters": self.canfd_adapters,
-            "canfdNodeId": self.canfd_node_id,
-            "canfdNodes": self.canfd_nodes,
-            "canfdNominalBitrate": self.canfd_nominal_bps,
-            "canfdDataBitrate": self.canfd_data_bps,
-            "canfdTermination": self.canfd_termination,
+            "ethernetProtocol": self.ethernet_protocol,
+            "ethernetNic": self.ethercat_nic,
+            "ethernetSlave": if self.ethercat_slave > 0 { json!(self.ethercat_slave) } else { Value::Null },
+            "ethernetPdoProfile": self.ethercat_pdo_profile,
+            "ethernetHost": self.ethernet_host,
+            "ethernetOnlineDevice": ethernet_online_device,
+            "ethernetDevices": self.ethernet_devices,
+            "fsaCurrentVersion": current_fsa_ver,
+            "fsaV3OtaVersion": self.fsa_v3_ota_version,
+            "fsaV3OtaVersions": self.fsa_v3_ota_versions,
+            "fsaV2CommOtaVersion": self.fsa_v2_comm_ota_version,
+            "fsaV2CommOtaVersions": self.fsa_v2_comm_ota_versions,
+            "fsaV2DriverOtaVersion": self.fsa_v2_driver_ota_version,
+            "fsaV2DriverOtaVersions": self.fsa_v2_driver_ota_versions,
+            "fsaOtaFile": self.fsa_ota_file,
+            "canProtocol": self.can_protocol,
+            "canAdapter": self.canfd_adapter,
+            "canAdapters": self.canfd_adapters,
+            "canNodeId": self.canfd_node_id,
+            "canNodes": self.canfd_nodes,
+            "canNominalBitrate": self.canfd_nominal_bps,
+            "canDataBitrate": self.canfd_data_bps,
+            "canTermination": self.canfd_termination,
             "serialDevice": self.serial_settings.device_id,
             "serialDevices": external_device::device_options("serial"),
             "serialPort": self.serial_settings.port,
@@ -232,35 +355,61 @@ impl RtlinkDaemonState {
 
     pub(in crate::daemon) fn communication_snapshot(&self) -> Value {
         let (transport_label, mode_label, speed_label) = match self.transport.as_str() {
-            "jlink" => {
+            "debugger" => {
                 let mode = match self.jlink_mode.as_str() {
                     "hss" => "HSS",
                     "rtt" => "RTT",
                     "rtt-plus" => "RTT-Plus",
                     _ => "DMR",
                 };
-                ("J-Link", mode, format!("{} kHz", self.jlink_speed_khz))
+                (
+                    self.debugger_product_for_probe(&self.jlink_probe),
+                    mode,
+                    format!("{} kHz", self.jlink_speed_khz),
+                )
             }
-            "ethercat" => (
-                "EtherCAT",
-                if self.ethercat_pdo_active {
-                    "PDO"
-                } else {
-                    "SDO"
-                },
-                format!("{:.0} Hz", self.configured_sample_hz.max(0.0)),
-            ),
-            "canfd" => (
-                "CAN-FD",
-                "PDO",
-                format!(
-                    "{} / {} Mbps",
-                    self.canfd_nominal_bps / 1_000_000,
-                    self.canfd_data_bps / 1_000_000
+            "ethernet" => match self.ethernet_protocol.as_str() {
+                "fsa_v3" => (
+                    "以太网",
+                    "FSA v3",
+                    format!("{:.0} Hz", self.configured_sample_hz.max(0.0)),
                 ),
-            ),
+                "fsa_v2" => (
+                    "以太网",
+                    "FSA v2",
+                    format!("{:.0} Hz", self.configured_sample_hz.max(0.0)),
+                ),
+                _ => (
+                    "以太网",
+                    if self.ethercat_pdo_active {
+                        "EtherCAT PDO"
+                    } else {
+                        "EtherCAT SDO"
+                    },
+                    format!("{:.0} Hz", self.configured_sample_hz.max(0.0)),
+                ),
+            },
+            "can" => {
+                if self.can_protocol == "canopen" {
+                    (
+                        "CAN",
+                        "CANopen",
+                        format!("{} kbps", self.canfd_nominal_bps / 1_000),
+                    )
+                } else {
+                    (
+                        "CAN",
+                        "CAN-FD",
+                        format!(
+                            "{} / {} Mbps",
+                            self.canfd_nominal_bps / 1_000_000,
+                            self.canfd_data_bps / 1_000_000
+                        ),
+                    )
+                }
+            }
             "serial" => (
-                "Serial",
+                "串口",
                 "串口",
                 format!("{} bps", self.serial_settings.baud_rate),
             ),
@@ -282,7 +431,7 @@ impl RtlinkDaemonState {
                     self.mbox_commit,
                     self.last_mbox_accepted_commit,
                 )
-            } else if self.transport == "ethercat" {
+            } else if self.transport == "ethernet" && self.ethernet_protocol == "ethercat" {
                 let code = if self.ethercat_pdo_active {
                     if self.ethercat_session_claimed { 1 } else { 0 }
                 } else {

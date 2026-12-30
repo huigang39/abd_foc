@@ -74,8 +74,22 @@ mod tests {
                     .and_then(Value::as_str)
             })
             .collect();
-        assert_eq!(actuator_ids.len(), 17);
-        assert!(actuator_ids.contains(&"yita-100p"));
+        assert_eq!(actuator_ids.len(), 27);
+        for expected in [
+            "yita_88p",
+            "yita_100p_c",
+            "yita_84p_c",
+            "yita_65p_c",
+            "yita_58p",
+            "yita_68p",
+            "yita_93k_e",
+            "yita_93k_hdb",
+            "yita_65p_c_2",
+            "yita_122p_c",
+            "yita_50p_c",
+        ] {
+            assert!(actuator_ids.contains(&expected), "{expected}");
+        }
 
         assert!(
             items(&cat["modules"])

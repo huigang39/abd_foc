@@ -123,6 +123,67 @@ pub(super) fn has_foreign_owner(buf: &[u8; 256], session: u32) -> bool {
     word(buf, 236) & 2 != 0 && !owned_by(buf, session)
 }
 
+pub(super) fn decode_echo_input_power_w(buf: &[u8; 256]) -> Option<f64> {
+    if word(buf, 224) != 0x3144_4D43 || (buf[251] & 0x20) == 0 {
+        return None;
+    }
+    let raw = u16::from_le_bytes([buf[238], buf[239]]);
+    let val = f64::from(ethercat::float16::decode(raw));
+    val.is_finite().then_some(val)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compute_power_triplet(
+    statusword: u16,
+    valid_flags: u8,
+    vel_rad_s: f64,
+    load_trq_nm: Option<f64>,
+    em_trq_nm: Option<f64>,
+    id_a: f64,
+    iq_a: f64,
+    phase_resistance_ohm: f64,
+    fw_input_power_w: Option<f64>,
+) -> (f64, f64, f64) {
+    let vel = if vel_rad_s.is_finite() {
+        vel_rad_s
+    } else {
+        0.0
+    };
+    let drive_active = (statusword & 0x006F) == 0x0027 || (valid_flags & 16) != 0;
+    let out_trq = if (valid_flags & 4) != 0 {
+        load_trq_nm.filter(|v| v.is_finite()).unwrap_or(0.0)
+    } else if (valid_flags & 128) != 0 {
+        em_trq_nm.filter(|v| v.is_finite()).unwrap_or(0.0)
+    } else {
+        load_trq_nm
+            .filter(|v| v.is_finite())
+            .or_else(|| em_trq_nm.filter(|v| v.is_finite()))
+            .unwrap_or(0.0)
+    };
+    let output_power_w = if !drive_active && vel.abs() < 1e-3 {
+        0.0
+    } else {
+        out_trq * vel
+    };
+    let input_power_w = if let Some(p_in) = fw_input_power_w.filter(|v| v.is_finite()) {
+        if drive_active { p_in } else { 0.0 }
+    } else if drive_active {
+        let em_trq = em_trq_nm.filter(|v| v.is_finite()).unwrap_or(out_trq);
+        let id = if id_a.is_finite() { id_a } else { 0.0 };
+        let iq = if iq_a.is_finite() { iq_a } else { 0.0 };
+        let r = if phase_resistance_ohm.is_finite() && phase_resistance_ohm > 0.0 {
+            phase_resistance_ohm
+        } else {
+            0.0
+        };
+        em_trq * vel + 1.5 * (id * id + iq * iq) * r
+    } else {
+        0.0
+    };
+    let loss_power_w = input_power_w - output_power_w;
+    (input_power_w, output_power_w, loss_power_w)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Request {
     Claim,
@@ -299,16 +360,20 @@ impl RtlinkDaemonState {
         self.sample_window_started = Instant::now();
         self.sample_window_count = 0;
         self.actual_sample_hz = 0.0;
-        self.txpdo_values.clear();
-        self.rxpdo_actual_values.clear();
+        let was_connected = self.connected;
         self.connected = true;
-        self.last_scope_t_s = 0.0;
         self.hss_session = None;
         self.dmr_fast_session = None;
         self.hss_retry_after = None;
         self.hss_failures = 0;
-        self.pending_scope_rows.clear();
-        self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
+        if !was_connected {
+            self.txpdo_values.clear();
+            self.rxpdo_actual_values.clear();
+            self.started = Instant::now();
+            self.last_scope_t_s = 0.0;
+            self.pending_scope_rows.clear();
+            self.send_to_rtscope("scope.configure", json!({"action": "clear"}));
+        }
         Ok(())
     }
 
@@ -503,7 +568,10 @@ impl RtlinkDaemonState {
             if routed_off != 48 && trq_ff.is_finite() {
                 req_buf[48..52].copy_from_slice(&trq_ff.to_le_bytes());
             }
-            if desired_mode == 10 && eff_id.is_finite() && eff_id != 0.0 {
+            if self.mode_supports_id_target(i64::from(desired_mode))
+                && eff_id.is_finite()
+                && eff_id != 0.0
+            {
                 req_buf[52..56].copy_from_slice(&eff_id.to_le_bytes());
             }
             if send_tuning {
@@ -681,6 +749,42 @@ impl RtlinkDaemonState {
         }
     }
 
+    pub(in crate::daemon) fn scan_ethercat_slaves_quiet(&mut self) {
+        let nic = self.ethercat_nic.trim().to_owned();
+        if nic.is_empty() {
+            self.scanned_slaves.clear();
+            self.ethercat_slave = 0;
+            return;
+        }
+        let prev_slaves = self.scanned_slaves.clone();
+        match ethercat::Master::open(&nic) {
+            Ok(master) => {
+                let list = Self::format_ethercat_slaves(&master.slaves);
+                let count = list.len();
+                if !master
+                    .slaves
+                    .iter()
+                    .any(|s| s.position == self.ethercat_slave)
+                {
+                    self.ethercat_slave = master.slaves.first().map_or(0, |s| s.position);
+                }
+                let changed = list != prev_slaves;
+                self.scanned_slaves = list;
+                if changed && count > 0 {
+                    self.push_log(
+                        "info",
+                        LogSource::Connect,
+                        format!("已在网卡 {nic} 自动扫描到 {count} 台 EtherCAT 从站"),
+                    );
+                }
+            }
+            Err(_) => {
+                self.scanned_slaves.clear();
+                self.ethercat_slave = 0;
+            }
+        }
+    }
+
     pub(super) fn record_hardware_sample(&mut self) {
         self.record_hardware_samples(1);
     }
@@ -734,7 +838,11 @@ impl RtlinkDaemonState {
         eff_q.to_bits().hash(&mut h);
         eff_id.to_bits().hash(&mut h);
         if (cur_statusword & 0x0004) != 0
-            && (self.waveform_running || self.sysid_sweeping() || self.excitation_shape != "none")
+            && (self.waveform_running
+                || self.manual_ramp.running
+                || self.trajectory.running
+                || self.sysid_sweeping()
+                || self.excitation_shape != "none")
             && !(desired_mode == 1 && self.pp_setpoint.phase != motion::PpPhase::Idle)
         {
             self.started.elapsed().as_micros().hash(&mut h);
@@ -781,16 +889,20 @@ impl RtlinkDaemonState {
 
     pub(super) fn decode_mailbox_readback(&mut self, buf: &[u8; 256], request_ok: bool) -> bool {
         self.record_host_capabilities(buf);
+        let rx_trq_conv = self.rx_torque_converter();
         let mut got_any = false;
         for entry in &self.profile.pdo.rxpdo {
             let Some(off) = entry.effective_mailbox_offset().map(|v| v as usize) else {
                 continue;
             };
-            let value = buf
+            let mut value = buf
                 .get(off..)
                 .filter(|_| request_ok || !(12..100).contains(&off))
                 .and_then(|data| entry.decode_from_slice(data))
                 .unwrap_or(f64::NAN);
+            if entry.key() == "rx_torque_nm" && value.is_finite() {
+                value = rx_trq_conv.current_to_torque(value);
+            }
             got_any |= value.is_finite();
             update_value(&mut self.rxpdo_actual_values, entry.key(), value);
         }
@@ -1057,9 +1169,77 @@ impl RtlinkDaemonState {
     pub(super) fn record_mbox_comm_state(&mut self, spec: &MailboxProtocolSpec, buf: &[u8; 256]) {
         self.last_mbox_status = Some(word(buf, 104));
         self.last_mbox_source = Some(word(buf, 108));
-        self.last_mbox_echo_flags = word(buf, 236);
+        self.last_mbox_echo_flags = word(buf, 236) & 0xff;
         self.mbox_owned = owned_by(buf, spec.session_id());
         self.mbox_foreign_owner = (self.last_mbox_echo_flags & 2) != 0 && !self.mbox_owned;
+    }
+
+    pub(super) fn phase_resistance_ohm_hint(&self) -> f64 {
+        self.sdo_values
+            .get("sdo.1102")
+            .and_then(as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.0)
+    }
+
+    pub(super) fn update_derived_power_channels(&mut self, fw_input_power_w: Option<f64>) -> bool {
+        let mut has_in = false;
+        let mut has_out = false;
+        let mut has_loss = false;
+        for entry in &self.profile.pdo.txpdo {
+            match entry.key() {
+                "input_power_w" => has_in = true,
+                "output_power_w" => has_out = true,
+                "loss_power_w" => has_loss = true,
+                _ => {}
+            }
+        }
+        if !has_in && !has_out && !has_loss {
+            return false;
+        }
+        let statusword = self
+            .txpdo_values
+            .get("statusword")
+            .copied()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0) as u16;
+        let valid_flags = self
+            .txpdo_values
+            .get("valid_flags")
+            .copied()
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0) as u8;
+        let vel = self
+            .txpdo_values
+            .get("output_velocity_rad_s")
+            .copied()
+            .unwrap_or(0.0);
+        let load_trq = self.txpdo_values.get("load_torque_nm").copied();
+        let em_trq = self.txpdo_values.get("em_torque_nm").copied();
+        let id_a = self.txpdo_values.get("id_a").copied().unwrap_or(0.0);
+        let iq_a = self.txpdo_values.get("iq_a").copied().unwrap_or(0.0);
+        let r_ohm = self.phase_resistance_ohm_hint();
+        let (p_in, p_out, p_loss) = compute_power_triplet(
+            statusword,
+            valid_flags,
+            vel,
+            load_trq,
+            em_trq,
+            id_a,
+            iq_a,
+            r_ohm,
+            fw_input_power_w,
+        );
+        if has_in {
+            update_value(&mut self.txpdo_values, "input_power_w", p_in);
+        }
+        if has_out {
+            update_value(&mut self.txpdo_values, "output_power_w", p_out);
+        }
+        if has_loss {
+            update_value(&mut self.txpdo_values, "loss_power_w", p_loss);
+        }
+        true
     }
 
     fn decode_tx_feedback(
@@ -1131,6 +1311,8 @@ impl RtlinkDaemonState {
                 }
             }
         }
+        let fw_power = decode_echo_input_power_w(buf);
+        got_any |= self.update_derived_power_channels(fw_power);
         if got_any {
             self.observe_motion_feedback(Instant::now(), Some(pub_seq));
             if emit_scope_sample {
@@ -1522,7 +1704,7 @@ mod tests {
     #[test]
     fn programming_releases_a_disabled_session_when_parameter_io_fails() {
         use std::cell::{Cell, RefCell};
-        let profile = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
+        let profile = crate::project_profiles::yita_dir().join("YITA_100P_C.rtlink.json");
         let mut state = RtlinkDaemonState::initialize(Some(&profile), None);
         let base = state.profile.mailbox_base_address().unwrap();
         let params = sdo::address(&state.profile).unwrap();
@@ -1586,7 +1768,7 @@ mod tests {
     #[test]
     fn reconnect_uses_accepted_commit_and_requires_its_own_disabled_echo() {
         use std::cell::{Cell, RefCell};
-        let profile = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
+        let profile = crate::project_profiles::yita_dir().join("YITA_100P_C.rtlink.json");
         let mut s = RtlinkDaemonState::initialize(Some(&profile), None);
         let spec = s.profile.connection.mailbox.clone().unwrap();
         let base = s.profile.mailbox_base_address().unwrap();
@@ -2308,7 +2490,7 @@ mod tests {
 
     #[test]
     fn claim_mailbox_adopts_device_feedback_mode_when_rxpdo_mode_is_unsupported() {
-        let profile = crate::project_profiles::yita_dir().join("YITA_100P.rtlink.json");
+        let profile = crate::project_profiles::yita_dir().join("YITA_100P_C.rtlink.json");
         let mut s = RtlinkDaemonState::initialize(Some(&profile), None);
         let spec = s.profile.connection.mailbox.clone().unwrap();
         let base = s.profile.mailbox_base_address().unwrap();

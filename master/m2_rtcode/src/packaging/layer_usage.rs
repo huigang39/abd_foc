@@ -1046,7 +1046,7 @@ Image component sizes
 
     #[test]
     fn real_yita_elf_if_present_splits_into_three_nonzero_layers() {
-        let project_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../projects/YITA_100P");
+        let project_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../projects/YITA_100P_C");
         let manifest_path = project_dir.join("build/manifest.json");
         if !manifest_path.is_file() {
             return;
@@ -1062,7 +1062,7 @@ Image component sizes
         }
         populate_manifest_layers(&project_dir, &mut manifest);
         let breakdown = LayerBytes::from_value(&manifest["images"][0]["layerBreakdown"])
-            .expect("expected layerBreakdown on YITA_100P");
+            .expect("expected layerBreakdown on YITA_100P_C");
         assert!(breakdown.hw > 20_000, "hw too small: {breakdown:?}");
         assert!(breakdown.algo > 40_000, "algo too small: {breakdown:?}");
         assert!(breakdown.app > 60_000, "app too small: {breakdown:?}");

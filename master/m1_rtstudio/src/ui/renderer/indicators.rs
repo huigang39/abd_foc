@@ -109,6 +109,7 @@ pub(super) fn render_env_checks_grid_block(ctx: &StudioCtx, block: &Value) -> An
                 let ready = item["ready"].as_bool().unwrap_or(true);
                 row = row.child(
                     view()
+                        .app_class(crate::ui::theme::SUBCARD_HOVER_CLASS)
                         .flex()
                         .flex_row()
                         .items_center()
@@ -121,6 +122,7 @@ pub(super) fn render_env_checks_grid_block(ctx: &StudioCtx, block: &Value) -> An
                         .bg(pal::card_subtle())
                         .border_1()
                         .border_color(pal::BORDER)
+                        .hover(|h| h.border_color(pal::brand_border()).bg(pal::CARD_HOVER_BG))
                         .child(
                             text(name)
                                 .text_xs()
@@ -599,6 +601,7 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
                     };
                     row = row.child(
                         view()
+                            .app_class(crate::ui::theme::SUBCARD_HOVER_CLASS)
                             .flex()
                             .flex_col()
                             .flex_1()
@@ -610,6 +613,7 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
                             .bg(pal::card_bg())
                             .border_1()
                             .border_color(pal::BORDER)
+                            .hover(|h| h.border_color(pal::brand_border()).bg(pal::CARD_HOVER_BG))
                             .when(!lbl.is_empty(), |card| {
                                 card.child(
                                     text(lbl.to_owned())
@@ -624,6 +628,7 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
                 } else if (min_w - 128.0).abs() > 1.0 {
                     row = row.child(
                         view()
+                            .app_class(crate::ui::theme::SUBCARD_HOVER_CLASS)
                             .flex()
                             .flex_col()
                             .flex_1()
@@ -634,6 +639,7 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
                             .bg(pal::card_bg())
                             .border_1()
                             .border_color(pal::BORDER)
+                            .hover(|h| h.border_color(pal::brand_border()).bg(pal::CARD_HOVER_BG))
                             .child(text(lbl.to_owned()).text_xs().text_color(pal::TEXT_FAINT))
                             .child(
                                 view()

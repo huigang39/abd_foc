@@ -1,3 +1,4 @@
+#include "math_constants.h"
 #include "sound.h"
 #include <math.h>
 
@@ -33,7 +34,7 @@ static SoundOscillatorReference oscillator(float hz,
         amplitude <= 0.0f)
         return output;
     output.phase_step = (uint32_t)(hz * dt * 4294967296.0f);
-    output.omega_rad_s = 6.283185307f * hz;
+    output.omega_rad_s = MATH_TAU * hz;
     const float available = 0.4f / (dt * hz);
     const float nyq2 = fminf(1.0f, fmaxf(0.0f, available - 2.0f));
     const float nyq3 = fminf(1.0f, fmaxf(0.0f, available - 3.0f));

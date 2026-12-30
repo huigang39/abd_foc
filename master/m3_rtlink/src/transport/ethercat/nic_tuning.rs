@@ -48,6 +48,32 @@ fn extract_guid(interface: &str) -> Option<String> {
     (g.len() == 38).then(|| g.to_ascii_uppercase())
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn collect_windows_nic_flags(
+    mut read_val: impl FnMut(&str) -> Option<String>,
+) -> Vec<&'static str> {
+    let mut flags = Vec::new();
+    if read_val("*InterruptModeration").as_deref() == Some("1") {
+        flags.push("中断节流 (*InterruptModeration=Enabled)");
+    }
+    if read_val("*EEE").as_deref() == Some("1")
+        || read_val("EEELinkAdvertisement").as_deref() == Some("1")
+        || read_val("AdvancedEEE").as_deref() == Some("1")
+    {
+        flags.push("节能以太网 (*EEE=Enabled)");
+    }
+    if read_val("PowerSavingMode").as_deref() == Some("1") {
+        flags.push("省电模式 (PowerSavingMode=Enabled)");
+    }
+    if read_val("EnableGreenEthernet").as_deref() == Some("1") {
+        flags.push("环保节能 (EnableGreenEthernet=Enabled)");
+    }
+    if read_val("*SelectiveSuspend").as_deref() == Some("1") {
+        flags.push("选择性暂停 (*SelectiveSuspend=Enabled)");
+    }
+    flags
+}
+
 #[cfg(target_os = "windows")]
 fn inspect_windows_nic(interface: &str) -> NicRealtimeReport {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
@@ -135,19 +161,10 @@ fn inspect_windows_nic(interface: &str) -> NicRealtimeReport {
         let matched = read_reg_str(sub_key, "NetCfgInstanceId")
             .is_some_and(|id| id.eq_ignore_ascii_case(&target_guid));
         if matched {
-            let mut flags = Vec::new();
-            if read_reg_str(sub_key, "*InterruptModeration").as_deref() == Some("1") {
-                flags.push("中断节流 (*InterruptModeration=Enabled)");
-            }
-            if read_reg_str(sub_key, "*EEE").as_deref() == Some("1")
-                || read_reg_str(sub_key, "EEELinkAdvertisement").as_deref() == Some("1")
-                || read_reg_str(sub_key, "AdvancedEEE").as_deref() == Some("1")
-            {
-                flags.push("节能以太网 (*EEE=Enabled)");
-            }
+            let flags = collect_windows_nic_flags(|name| read_reg_str(sub_key, name));
             if !flags.is_empty() {
                 warnings.push(format!(
-                    "当前 EtherCAT 网卡开启了 {}, 可能增加 50-250 us 收包延迟抖动; 高频周期控制可在网卡高级属性中将其关闭",
+                    "当前 EtherCAT 网卡开启了 {}, 可能引起 50 us - 25 ms 收包延迟抖动; 建议在网卡高级属性中将其关闭",
                     flags.join(" 与 ")
                 ));
             }
@@ -181,5 +198,21 @@ mod tests {
         );
         assert_eq!(extract_guid("en0"), None);
         assert!(!super::super::backend_label().is_empty());
+    }
+
+    #[test]
+    fn detects_realtek_power_saving_and_green_ethernet_flags() {
+        let flags = collect_windows_nic_flags(|key| match key {
+            "*InterruptModeration" | "*EEE" | "AdvancedEEE" => Some("0".to_owned()),
+            "PowerSavingMode" | "EnableGreenEthernet" => Some("1".to_owned()),
+            _ => None,
+        });
+        assert_eq!(
+            flags,
+            vec![
+                "省电模式 (PowerSavingMode=Enabled)",
+                "环保节能 (EnableGreenEthernet=Enabled)",
+            ]
+        );
     }
 }

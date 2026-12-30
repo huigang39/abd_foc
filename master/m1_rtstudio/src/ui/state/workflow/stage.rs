@@ -21,8 +21,10 @@ pub(crate) fn stage_description(wf: &Value, full: &Value) -> String {
         && let Some(choice) = wf["activeVariant"].as_str().filter(|v| !v.is_empty())
     {
         let (target, local) = if choice == "all" {
-            let point = ((pct / 25.) as usize).min(3);
-            (20 + 20 * point, (pct - point as f64 * 25.) * 4.)
+            let tenths = (pct * 10.).round().max(0.) as usize;
+            let point = ((tenths * 3 + 2) / 1000).min(2);
+            let local = (pct * 3. - point as f64 * 100.).clamp(0., 100.);
+            (30 + 20 * point, local)
         } else {
             (choice.parse().unwrap_or_default(), pct)
         };
@@ -136,7 +138,7 @@ fn stage_detail(
                 _ => None,
             }
         }
-        "torque_ripple" => match stage {
+        "harmonic_reducer_torque_ripple" => match stage {
             1 | 3 => {
                 let fraction = if stage == 1 { pct } else { pct - 45. };
                 let label = if stage == 1 { "正向" } else { "反向" };
@@ -159,7 +161,7 @@ fn stage_detail(
             let pairs = spec["pairs"].as_f64()? as usize;
             let leg = index(2 * (warm + pairs));
             if stage == 1 && warm > 0 {
-                return Some(format!("往返预热 · 第 {}/{} 次", leg / 2 + 1, warm));
+                return Some(format!("应力释放 · 第 {}/{} 次", leg / 2 + 1, warm));
             }
             let k = leg.saturating_sub(2 * warm);
             let action = match stage {
@@ -216,14 +218,33 @@ mod tests {
         );
         assert_eq!(detail(94, 100., 5.), None);
         assert_eq!(detail(0, 0., 5.), None);
+
+        let full = json!({"txpdoValues":{"motor_temp_c":31.4}});
+        for (pct, expected) in [(0.0, "30 °C"), (33.3, "50 °C"), (66.6, "70 °C")] {
+            let wf = json!({
+                "id":"friction_id",
+                "activeVariant":"all",
+                "stage":84,
+                "progressPct":pct,
+                "progressView":spec
+            });
+            let text = stage_description(&wf, &full);
+            assert!(
+                text.contains(expected) && text.contains("正向预动作"),
+                "{text}"
+            );
+        }
     }
 
     #[test]
     fn ripple_and_zero_use_their_own_firmware_stages() {
         let spec = json!({"warmupCycles":3,"pairs":3});
         let label = |id, stage, pct| stage_detail(id, &spec, stage, pct, None).unwrap();
-        assert_eq!(label("torque_ripple", 3, 65.), "反向整圈采集 · 50%");
-        assert_eq!(label("load_torque_zero", 1, 41.6), "往返预热 · 第 3/3 次");
+        assert_eq!(
+            label("harmonic_reducer_torque_ripple", 3, 65.),
+            "反向整圈采集 · 50%"
+        );
+        assert_eq!(label("load_torque_zero", 1, 41.6), "应力释放 · 第 3/3 次");
         assert_eq!(
             label("load_torque_zero", 5, 91.6),
             "第 3/3 组 · 反向回位 · 采集静态力矩"

@@ -1,5 +1,40 @@
 use super::*;
 
+fn resolve_pdo_group(sel: &str, available: &[String]) -> String {
+    if sel == "全部" || available.iter().any(|g| g == sel) {
+        return sel.to_owned();
+    }
+    let alias = match sel {
+        "电流" => Some("电流电压"),
+        "电流电压" => Some("电流"),
+        _ => None,
+    };
+    if let Some(alt) = alias
+        && available.iter().any(|g| g == alt)
+    {
+        return alt.to_owned();
+    }
+    "全部".into()
+}
+
+fn normalize_dq_entry_order(mut entries: Vec<Value>) -> Vec<Value> {
+    for (d_id, q_id) in [
+        ("id_a", "iq_a"),
+        ("rx_id_a", "rx_iq_a"),
+        ("cmd_id_a", "cmd_iq_a"),
+    ] {
+        let d_pos = entries.iter().position(|e| e["id"].as_str() == Some(d_id));
+        let q_pos = entries.iter().position(|e| e["id"].as_str() == Some(q_id));
+        if let (Some(dp), Some(qp)) = (d_pos, q_pos)
+            && qp < dp
+        {
+            let d_entry = entries.remove(dp);
+            entries.insert(qp, d_entry);
+        }
+    }
+    entries
+}
+
 pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let tab_key = block["tabStateKey"].as_str().unwrap_or("pdoTab").to_owned();
     let tabs = block["tabs"].as_array().cloned().unwrap_or_default();
@@ -29,7 +64,6 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
         &tab_pairs,
         true,
         move |tid| {
-            c_sw.pdo_group.set("全部".into());
             c_sw.execute_action(
                 &json!({"action": "set_ui", "key": tk_sw, "value": "$value"}),
                 json!(tid),
@@ -92,14 +126,7 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
             let grp_sig = c_bar.pdo_group;
             let grps_for_cur = group_names;
             let bar = tabs_bar_reactive(
-                move || {
-                    let cur = grp_sig.get();
-                    if cur == "全部" || grps_for_cur.iter().any(|g| g == &cur) {
-                        cur
-                    } else {
-                        "全部".into()
-                    }
-                },
+                move || resolve_pdo_group(&grp_sig.get(), &grps_for_cur),
                 &pair_refs,
                 true,
                 true,
@@ -124,75 +151,82 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .w_full()
                 .min_h(px(0.0))
                 .overflow_hidden()
-                .child(dynamic(move || {
-                    let sel_grp = c_tbl.pdo_group.get();
-                    let collapsed_set = c_tbl.pdo_collapsed.get();
-                    let (entries, values_path, req_conn, scope_tog) =
-                        with_tracked_data(&c_tbl, false, false, |dc| {
-                            let cur = dc
-                                .ui
-                                .get(&tab_key)
-                                .and_then(Value::as_str)
-                                .unwrap_or("txpdo");
-                            let t_spec = tabs
-                                .iter()
-                                .find(|t| t["id"].as_str() == Some(cur))
-                                .or_else(|| tabs.first());
-                            let ep = t_spec.and_then(|t| t["entriesPath"].as_str()).unwrap_or("");
-                            let vp = t_spec
-                                .and_then(|t| t["valuesPath"].as_str())
-                                .unwrap_or("")
-                                .to_owned();
-                            let rc = t_spec
-                                .and_then(|t| t["requireConnected"].as_bool())
-                                .unwrap_or(false);
-                            let st = t_spec
-                                .and_then(|t| t["scopeToggle"].as_bool())
-                                .unwrap_or(false);
-                            let arr = dc.rows(ep).to_vec();
-                            (arr, vp, rc, st)
-                        });
+                .child(
+                    scroll()
+                        .flex_1()
+                        .w_full()
+                        .min_h(px(0.0))
+                        .child(dynamic(move || {
+                            let sel_grp = c_tbl.pdo_group.get();
+                            let collapsed_set = c_tbl.pdo_collapsed.get();
+                            let (entries, values_path, req_conn, scope_tog) =
+                                with_tracked_data(&c_tbl, false, false, |dc| {
+                                    let cur = dc
+                                        .ui
+                                        .get(&tab_key)
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("txpdo");
+                                    let t_spec = tabs
+                                        .iter()
+                                        .find(|t| t["id"].as_str() == Some(cur))
+                                        .or_else(|| tabs.first());
+                                    let ep = t_spec
+                                        .and_then(|t| t["entriesPath"].as_str())
+                                        .unwrap_or("");
+                                    let vp = t_spec
+                                        .and_then(|t| t["valuesPath"].as_str())
+                                        .unwrap_or("")
+                                        .to_owned();
+                                    let rc = t_spec
+                                        .and_then(|t| t["requireConnected"].as_bool())
+                                        .unwrap_or(false);
+                                    let st = t_spec
+                                        .and_then(|t| t["scopeToggle"].as_bool())
+                                        .unwrap_or(false);
+                                    let arr = dc.rows(ep).to_vec();
+                                    (arr, vp, rc, st)
+                                });
 
-                    if entries.is_empty() {
-                        return empty_state_with_hint(
-                            "pdo",
-                            "暂无 PDO 数据",
-                            "加载工程或连接设备后将在此显示实时过程数据",
-                        );
-                    }
+                            if entries.is_empty() {
+                                return empty_state_with_hint(
+                                    "pdo",
+                                    "暂无 PDO 数据",
+                                    "加载工程或连接设备后将在此显示实时过程数据",
+                                );
+                            }
 
-                    let mut grouped: Vec<(String, Vec<(usize, Value)>)> = Vec::new();
-                    for (idx, entry) in entries.into_iter().enumerate() {
-                        let g = entry["group"].as_str().unwrap_or("常规").trim().to_owned();
-                        if let Some((_, bucket)) = grouped.iter_mut().find(|(name, _)| name == &g) {
-                            bucket.push((idx, entry));
-                        } else {
-                            grouped.push((g, vec![(idx, entry)]));
-                        }
-                    }
+                            let entries = normalize_dq_entry_order(entries);
+                            let mut grouped: Vec<(String, Vec<(usize, Value)>)> = Vec::new();
+                            for (idx, entry) in entries.into_iter().enumerate() {
+                                let g = entry["group"].as_str().unwrap_or("常规").trim().to_owned();
+                                if let Some((_, bucket)) =
+                                    grouped.iter_mut().find(|(name, _)| name == &g)
+                                {
+                                    bucket.push((idx, entry));
+                                } else {
+                                    grouped.push((g, vec![(idx, entry)]));
+                                }
+                            }
 
-                    let eff_filter =
-                        if sel_grp == "全部" || grouped.iter().any(|(name, _)| name == &sel_grp) {
-                            sel_grp
-                        } else {
-                            "全部".into()
-                        };
-                    let show_section_headers = eff_filter == "全部" && grouped.len() > 1;
+                            let group_keys: Vec<String> =
+                                grouped.iter().map(|(name, _)| name.clone()).collect();
+                            let eff_filter = resolve_pdo_group(&sel_grp, &group_keys);
+                            let show_section_headers = eff_filter == "全部" && grouped.len() > 1;
 
-                    let mut list = view().flex().flex_col().w_full().p_2().gap_1p5();
+                            let mut list = view().flex().flex_col().w_full().p_2().gap_1p5();
 
-                    for (g_idx, (grp_name, items)) in grouped.into_iter().enumerate() {
-                        if eff_filter != "全部" && grp_name != eff_filter {
-                            continue;
-                        }
-                        let is_collapsed =
-                            show_section_headers && collapsed_set.contains(&grp_name);
+                            for (g_idx, (grp_name, items)) in grouped.into_iter().enumerate() {
+                                if eff_filter != "全部" && grp_name != eff_filter {
+                                    continue;
+                                }
+                                let is_collapsed =
+                                    show_section_headers && collapsed_set.contains(&grp_name);
 
-                        if show_section_headers {
-                            let col_sig = c_tbl.pdo_collapsed;
-                            let g_toggle = grp_name.clone();
-                            let item_cnt = items.len();
-                            list = list.child(
+                                if show_section_headers {
+                                    let col_sig = c_tbl.pdo_collapsed;
+                                    let g_toggle = grp_name.clone();
+                                    let item_cnt = items.len();
+                                    list = list.child(
                                 button()
                                     .app_class("transition-colors duration-150 ease-out")
                                     .flex()
@@ -250,200 +284,280 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                             .text_color(pal::TEXT_FAINT),
                                     ),
                             );
-                        }
+                                }
 
-                        if is_collapsed {
-                            continue;
-                        }
+                                if is_collapsed {
+                                    continue;
+                                }
 
-                        for (idx, entry) in items {
-                            let key = entry["id"].as_str().unwrap_or("").to_owned();
-                            let lbl = entry["label"].as_str().unwrap_or(&key).to_owned();
-                            let unit = entry["unit"].as_str().unwrap_or("").to_owned();
-                            let fmt_hint = entry["format"].as_str().unwrap_or("").to_owned();
-                            let entry_ty = entry["type"].as_str().unwrap_or("f32").to_owned();
-                            let enum_opts = entry.get("options").cloned().unwrap_or(Value::Null);
+                                for (idx, entry) in items {
+                                    let key = entry["id"].as_str().unwrap_or("").to_owned();
+                                    let lbl = entry["label"].as_str().unwrap_or(&key).to_owned();
+                                    let unit = entry["unit"].as_str().unwrap_or("").to_owned();
+                                    let fmt_hint =
+                                        entry["format"].as_str().unwrap_or("").to_owned();
+                                    let entry_ty =
+                                        entry["type"].as_str().unwrap_or("f32").to_owned();
+                                    let enum_opts =
+                                        entry.get("options").cloned().unwrap_or(Value::Null);
 
-                            let c_card = c_tbl.clone();
-                            let c_val = c_tbl.clone();
-                            let vp_cp = values_path.clone();
-                            let key_val = key.clone();
-                            let key_spark = key.clone();
-                            let key_press = key.clone();
-                            let drag_label = lbl.clone();
-                            let drag_key = key.clone();
-                            let turn_key = key.clone();
-                            let position_view = c_tbl.position_view;
-                            let display_units = c_tbl.display_units;
-                            let key_active = key;
-                            let unit_val = unit.clone();
-                            let unit_paint = unit.clone();
-                            let active_chs_sig = c_tbl.active_scope_channels;
-                            let scope_active = computed(move || {
-                                scope_tog && active_chs_sig.get().iter().any(|x| x == &key_active)
-                            });
-                            let scope_gen_sig = c_tbl.pdo_gen;
-                            let scope_buf_val = Rc::clone(&c_tbl.scope_buf);
-                            let scope_buf_spark = Rc::clone(&c_tbl.scope_buf);
+                                    let c_card = c_tbl.clone();
+                                    let c_val = c_tbl.clone();
+                                    let vp_cp = values_path.clone();
+                                    let key_val = key.clone();
+                                    let key_spark = key.clone();
+                                    let key_press = key.clone();
+                                    let drag_label = lbl.clone();
+                                    let drag_key = key.clone();
+                                    let turn_key = key.clone();
+                                    let position_view = c_tbl.position_view;
+                                    let display_units = c_tbl.display_units;
+                                    let key_active = key;
+                                    let unit_val = unit.clone();
+                                    let unit_paint = unit.clone();
+                                    let active_chs_sig = c_tbl.active_scope_channels;
+                                    let scope_active = computed(move || {
+                                        scope_tog
+                                            && active_chs_sig.get().iter().any(|x| x == &key_active)
+                                    });
+                                    let scope_gen_sig = c_tbl.pdo_gen;
+                                    let scope_buf_val = Rc::clone(&c_tbl.scope_buf);
+                                    let scope_buf_spark = Rc::clone(&c_tbl.scope_buf);
 
-                            let [l_tile, l_ch] = {
-                                let (tb, cr) = pdo_tile_tinted_rgb(idx, None, false);
-                                [
-                                    ((tb[0] as u32) << 16) | ((tb[1] as u32) << 8) | (tb[2] as u32),
-                                    ((cr[0] as u32) << 16) | ((cr[1] as u32) << 8) | (cr[2] as u32),
-                                ]
-                            };
-                            let [d_tile, d_ch] = {
-                                let (tb, cr) = pdo_tile_tinted_rgb(idx, None, true);
-                                [
-                                    ((tb[0] as u32) << 16) | ((tb[1] as u32) << 8) | (tb[2] as u32),
-                                    ((cr[0] as u32) << 16) | ((cr[1] as u32) << 8) | (cr[2] as u32),
-                                ]
-                            };
-                            let tile_bg_col = AdaptiveColor::rgb(l_tile, d_tile);
-                            let ch_col = AdaptiveColor::rgb(l_ch, d_ch);
+                                    let [l_tile, l_ch] = {
+                                        let (tb, cr) = pdo_tile_tinted_rgb(idx, None, false);
+                                        [
+                                            ((tb[0] as u32) << 16)
+                                                | ((tb[1] as u32) << 8)
+                                                | (tb[2] as u32),
+                                            ((cr[0] as u32) << 16)
+                                                | ((cr[1] as u32) << 8)
+                                                | (cr[2] as u32),
+                                        ]
+                                    };
+                                    let [d_tile, d_ch] = {
+                                        let (tb, cr) = pdo_tile_tinted_rgb(idx, None, true);
+                                        [
+                                            ((tb[0] as u32) << 16)
+                                                | ((tb[1] as u32) << 8)
+                                                | (tb[2] as u32),
+                                            ((cr[0] as u32) << 16)
+                                                | ((cr[1] as u32) << 8)
+                                                | (cr[2] as u32),
+                                        ]
+                                    };
+                                    let tile_bg_col = AdaptiveColor::rgb(l_tile, d_tile);
+                                    let ch_col = AdaptiveColor::rgb(l_ch, d_ch);
 
-                            let val_memo = computed(move || {
-                                let column = crate::ui::state::DisplayColumn::with_units(
-                                    0,
-                                    &key_val,
-                                    &unit_val,
-                                    &position_view.get(),
-                                    display_units.get(),
-                                );
-                                let _ = scope_gen_sig.get();
-                                let latest_buf = scope_buf_val.borrow().latest_value(&key_val);
-                                with_tracked_data(&c_val, latest_buf.is_none(), false, |dc| {
-                                    let conn =
-                                        dc.resolve("$link/connected").as_bool() == Some(true);
-                                    if req_conn && !conn {
-                                        return ("---".to_owned(), true);
-                                    }
-                                    let raw_v = dc.resolve(&format!("{vp_cp}/{key_val}"));
-                                    let num_v = if conn {
-                                        latest_buf.or_else(|| raw_v.as_f64())
-                                    } else {
-                                        raw_v.as_f64()
-                                    }
-                                    .map(|v| column.value(v));
-                                    if (fmt_hint == "hex"
+                                    let is_hex = fmt_hint == "hex"
                                         || key_val.contains("controlword")
-                                        || key_val == "statusword")
-                                        && let Some(f) = num_v
-                                    {
-                                        let u = f.round().max(0.0) as u64;
-                                        return if entry_ty == "u32" {
-                                            (format!("0x{u:08X}"), true)
-                                        } else {
-                                            (format!("0x{u:04X}"), true)
+                                        || key_val == "statusword";
+                                    let has_enum =
+                                        enum_opts.as_object().is_some_and(|m| !m.is_empty());
+                                    let is_int_ty = matches!(
+                                        entry_ty.as_str(),
+                                        "u8" | "i8" | "u16" | "i16" | "u32" | "i32"
+                                    );
+                                    let smooth_in_buf = !is_hex
+                                        && !has_enum
+                                        && (!is_int_ty
+                                            || (matches!(entry_ty.as_str(), "i16" | "i32")
+                                                && !unit_val.is_empty()));
+                                    let decimals: u8 = if is_int_ty { 0 } else { 3 };
+                                    let display_lsb = if is_int_ty { 1.0 } else { 0.001 };
+                                    let stabilizer = RefCell::new(
+                                        crate::ui::canvas_plot::PdoReadoutStabilizer::default(),
+                                    );
+
+                                    let val_memo = computed(move || {
+                                        let column = crate::ui::state::DisplayColumn::with_units(
+                                            0,
+                                            &key_val,
+                                            &unit_val,
+                                            &position_view.get(),
+                                            display_units.get(),
+                                        );
+                                        let _ = scope_gen_sig.get();
+                                        let (buf_reading, buf_epoch) = {
+                                            let buf = scope_buf_val.borrow();
+                                            let reading = if smooth_in_buf {
+                                                buf.readout_value(&key_val, column, display_lsb)
+                                            } else {
+                                                buf.latest_value_with_time(&key_val)
+                                                    .map(|(v, t)| (column.value(v), t))
+                                            };
+                                            (reading, buf.epoch)
                                         };
-                                    }
-                                    if let Some(map) = enum_opts.as_object()
-                                        && !map.is_empty()
-                                        && let Some(f) = num_v
-                                    {
-                                        let k_int = (f.round() as i64).to_string();
-                                        if let Some(lbl_s) = map.get(&k_int).and_then(Value::as_str)
-                                        {
-                                            return (
-                                                lbl_s.to_owned(),
-                                                crate::ui::canvas_plot::is_lcd_text(lbl_s),
-                                            );
-                                        }
-                                    }
-                                    if let Some(f) = num_v {
-                                        if matches!(
-                                            entry_ty.as_str(),
-                                            "u8" | "i8" | "u16" | "i16" | "u32" | "i32"
-                                        ) {
-                                            (format!("{:.0}", f.round()), true)
-                                        } else {
-                                            (format!("{f:.3}"), true)
-                                        }
-                                    } else {
-                                        let s = format_enum_or_value(&raw_v, None);
-                                        let out = if s == "-" { "---".into() } else { s };
-                                        let use_lcd = crate::ui::canvas_plot::is_lcd_text(&out);
-                                        (out, use_lcd)
-                                    }
-                                })
-                            });
+                                        with_tracked_data(
+                                            &c_val,
+                                            buf_reading.is_none(),
+                                            false,
+                                            |dc| {
+                                                let conn = dc.resolve("$link/connected").as_bool()
+                                                    == Some(true);
+                                                if req_conn && !conn {
+                                                    stabilizer.borrow_mut().reset();
+                                                    return ("---".to_owned(), true);
+                                                }
+                                                let raw_v =
+                                                    dc.resolve(&format!("{vp_cp}/{key_val}"));
+                                                let (num_v, live_sample_t) = if conn {
+                                                    if let Some((v, t)) = buf_reading {
+                                                        (Some(v), Some(t))
+                                                    } else {
+                                                        (
+                                                            raw_v.as_f64().map(|v| column.value(v)),
+                                                            None,
+                                                        )
+                                                    }
+                                                } else {
+                                                    (raw_v.as_f64().map(|v| column.value(v)), None)
+                                                };
+                                                if is_hex && let Some(f) = num_v {
+                                                    stabilizer.borrow_mut().reset();
+                                                    let u = f.round().max(0.0) as u64;
+                                                    return if entry_ty == "u32" {
+                                                        (format!("0x{u:08X}"), true)
+                                                    } else {
+                                                        (format!("0x{u:04X}"), true)
+                                                    };
+                                                }
+                                                if let Some(map) = enum_opts.as_object()
+                                                    && !map.is_empty()
+                                                    && let Some(f) = num_v
+                                                {
+                                                    let k_int = (f.round() as i64).to_string();
+                                                    if let Some(lbl_s) =
+                                                        map.get(&k_int).and_then(Value::as_str)
+                                                    {
+                                                        stabilizer.borrow_mut().reset();
+                                                        return (
+                                                            lbl_s.to_owned(),
+                                                            crate::ui::canvas_plot::is_lcd_text(
+                                                                lbl_s,
+                                                            ),
+                                                        );
+                                                    }
+                                                }
+                                                if let Some(f) = num_v {
+                                                    let out = if let Some(sample_t) = live_sample_t
+                                                    {
+                                                        stabilizer.borrow_mut().update(
+                                                f,
+                                                crate::ui::canvas_plot::PdoReadoutSpec {
+                                                    decimals,
+                                                    epoch: buf_epoch,
+                                                    scale: column.scale,
+                                                    single_turn: column.single,
+                                                },
+                                                sample_t,
+                                                std::time::Instant::now(),
+                                            )
+                                                    } else {
+                                                        stabilizer.borrow_mut().reset();
+                                                        crate::ui::canvas_plot::format_pdo_numeric(
+                                                            f, decimals,
+                                                        )
+                                                    };
+                                                    (out, true)
+                                                } else {
+                                                    stabilizer.borrow_mut().reset();
+                                                    let s = format_enum_or_value(&raw_v, None);
+                                                    let out =
+                                                        if s == "-" { "---".into() } else { s };
+                                                    let use_lcd =
+                                                        crate::ui::canvas_plot::is_lcd_text(&out);
+                                                    (out, use_lcd)
+                                                }
+                                            },
+                                        )
+                                    });
 
-                            let spark_w = signal(132.0_f32);
-                            let display_w = signal(148.0_f32);
+                                    let spark_w = signal(132.0_f32);
+                                    let display_w = signal(148.0_f32);
 
-                            let value_column = || {
-                                view()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .w(relative(0.55))
-                                    .max_w(px(198.))
-                                    .min_w(px(0.))
-                            };
-                            let label = view()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_1p5()
-                                .min_w(px(0.0))
-                                .child(
-                                    view()
-                                        .relative()
-                                        .size(px(7.0))
+                                    let value_column = || {
+                                        view()
+                                            .flex()
+                                            .flex_row()
+                                            .items_center()
+                                            .w(relative(0.55))
+                                            .max_w(px(198.))
+                                            .min_w(px(0.))
+                                    };
+                                    let label = view()
                                         .flex()
+                                        .flex_row()
                                         .items_center()
-                                        .justify_center()
-                                        .flex_shrink_0()
-                                        .child(dynamic(move || {
-                                            let vis = scope_active.get();
+                                        .gap_1p5()
+                                        .min_w(px(0.0))
+                                        .child(
                                             view()
                                                 .relative()
-                                                .size(px(if vis { 7.0 } else { 5.5 }))
-                                                .when(vis, |d| {
-                                                    d.child(
-                                                        view()
-                                                            .pointer_events(PointerEvents::None)
-                                                            .absolute()
-                                                            .inset(px(-2.0))
-                                                            .rounded_full()
-                                                            .bg(ch_col.opacity(0.26)),
-                                                    )
-                                                })
-                                                .child(
+                                                .size(px(7.0))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .flex_shrink_0()
+                                                .child(dynamic(move || {
+                                                    let vis = scope_active.get();
                                                     view()
+                                                        .relative()
                                                         .size(px(if vis { 7.0 } else { 5.5 }))
-                                                        .rounded_full()
-                                                        .bg(ch_col)
-                                                        .opacity(if vis || !scope_tog {
-                                                            1.0
-                                                        } else {
-                                                            0.45
-                                                        }),
-                                                )
-                                        })),
-                                )
-                                .child(
-                                    text(lbl)
-                                        .text_xs()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(pal::TEXT_PRIMARY),
-                                );
-                            let header_label = if crate::ui::state::PositionView::axis(&turn_key)
-                                .is_some()
-                            {
-                                value_column()
-                                    .justify_between()
-                                    .gap_1p5()
-                                    .child(label)
-                                    .child(super::scope::position_turn_switch(&c_tbl, &turn_key))
-                                    .into_element()
-                            } else {
-                                label.into_element()
-                            };
+                                                        .when(vis, |d| {
+                                                            d.child(
+                                                                view()
+                                                                    .pointer_events(
+                                                                        PointerEvents::None,
+                                                                    )
+                                                                    .absolute()
+                                                                    .inset(px(-2.0))
+                                                                    .rounded_full()
+                                                                    .bg(ch_col.opacity(0.26)),
+                                                            )
+                                                        })
+                                                        .child(
+                                                            view()
+                                                                .size(px(if vis {
+                                                                    7.0
+                                                                } else {
+                                                                    5.5
+                                                                }))
+                                                                .rounded_full()
+                                                                .bg(ch_col)
+                                                                .opacity(if vis || !scope_tog {
+                                                                    1.0
+                                                                } else {
+                                                                    0.45
+                                                                }),
+                                                        )
+                                                })),
+                                        )
+                                        .child(
+                                            text(lbl)
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(pal::TEXT_PRIMARY),
+                                        );
+                                    let header_label = if crate::ui::state::PositionView::axis(
+                                        &turn_key,
+                                    )
+                                    .is_some()
+                                    {
+                                        value_column()
+                                            .justify_between()
+                                            .gap_1p5()
+                                            .child(label)
+                                            .child(super::scope::position_turn_switch(
+                                                &c_tbl, &turn_key,
+                                            ))
+                                            .into_element()
+                                    } else {
+                                        label.into_element()
+                                    };
 
-                            let card_inner = view()
-                        .app_class("shadow-2xs hover:shadow-xs transition-all duration-150 ease-out")
+                                    let card_inner = view()
+                        .app_class(crate::ui::theme::SUBCARD_HOVER_CLASS)
                         .flex()
                         .flex_col()
                         .w_full()
@@ -459,29 +573,14 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                 pal::BORDER
                             }
                         })
+                        .hover(move |h| h.border_color(ch_col).bg(pal::CARD_HOVER_BG))
                         .when(scope_tog, |v| {
                             c_tbl
                                 .pdo_drag
                                 .source(v, &c_tbl, drag_key, drag_label)
                                 .cursor(Cursor::Pointer)
-                                .hover(|h| h.bg(pal::HOVER_WHISPER))
                                 .on_press(move || {
-                                    let panel = c_card.active_scope();
-                                    let action =
-                                        json!({"op":"toggle_channel", "channel":key_press});
-                                    if let Some(ref id) = panel
-                                        && let Some(handler) =
-                                            c_card.scope_controls.borrow().get(id).cloned()
-                                    {
-                                        let _ = handler(&action);
-                                    }
-                                    if panel.as_deref().is_none_or(|id| {
-                                        c_card.scope_target().is_some_and(|(_, base)| id == base)
-                                    }) {
-                                        c_card.call_rtscope(json!({
-                                            "action":"toggle_channel", "channel":key_press
-                                        }));
-                                    }
+                                    c_card.toggle_pdo_channel_in_active_scope(&key_press);
                                 })
                         })
                         .child(
@@ -541,19 +640,12 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                         .child(dynamic(move || {
                                             let (txt, use_lcd) = val_memo.get();
                                             if use_lcd {
-                                                let units: f32 = txt
-                                                    .chars()
-                                                    .map(|ch| {
-                                                        if matches!(ch, '.' | ':') {
-                                                            0.35
-                                                        } else {
-                                                            0.62
-                                                        }
-                                                    })
-                                                    .sum();
-                                                let font_sz = ((display_w.get() - 16.)
-                                                    / units.max(1.))
-                                                .clamp(12., 38.);
+                                                let units =
+                                                    crate::ui::canvas_plot::lcd_text_layout_units(
+                                                        &txt,
+                                                    );
+                                                let font_sz = ((display_w.get() - 16.) / units)
+                                                    .clamp(12., 38.);
                                                 text(txt)
                                                     .font_family(pal::FONT_LCD)
                                                     .text_size(px(font_sz))
@@ -614,16 +706,63 @@ pub(super) fn render_pdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                                 ),
                         );
 
-                            list = list.child(card_inner);
-                        }
-                    }
-                    scroll()
-                        .flex_1()
-                        .w_full()
-                        .min_h(px(0.0))
-                        .child(list)
-                        .into_element()
-                })),
+                                    list = list.child(card_inner);
+                                }
+                            }
+                            list.into_element()
+                        })),
+                ),
         )
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdo_group_persists_across_tx_rx_and_maps_current_group_aliases() {
+        let tx_groups = vec![
+            "输出轴".to_owned(),
+            "电机轴".to_owned(),
+            "电流电压".to_owned(),
+            "状态".to_owned(),
+        ];
+        let rx_groups = vec![
+            "输出轴".to_owned(),
+            "电机轴".to_owned(),
+            "电流".to_owned(),
+            "状态".to_owned(),
+            "调参".to_owned(),
+        ];
+        assert_eq!(resolve_pdo_group("输出轴", &rx_groups), "输出轴");
+        assert_eq!(resolve_pdo_group("电机轴", &tx_groups), "电机轴");
+        assert_eq!(resolve_pdo_group("电流", &tx_groups), "电流电压");
+        assert_eq!(resolve_pdo_group("电流电压", &rx_groups), "电流");
+        assert_eq!(resolve_pdo_group("调参", &tx_groups), "全部");
+        assert_eq!(resolve_pdo_group("调参", &rx_groups), "调参");
+    }
+
+    #[test]
+    fn dq_currents_always_place_d_axis_above_q_axis() {
+        let raw = vec![
+            json!({"id": "rx_output_position_rad", "group": "输出轴"}),
+            json!({"id": "rx_iq_a", "group": "电流"}),
+            json!({"id": "rx_id_a", "group": "电流"}),
+            json!({"id": "cmd_iq_a", "group": "电流"}),
+            json!({"id": "cmd_id_a", "group": "电流"}),
+        ];
+        let ordered = normalize_dq_entry_order(raw);
+        let ids: Vec<&str> = ordered.iter().filter_map(|e| e["id"].as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "rx_output_position_rad",
+                "rx_id_a",
+                "rx_iq_a",
+                "cmd_id_a",
+                "cmd_iq_a",
+            ]
+        );
+    }
 }

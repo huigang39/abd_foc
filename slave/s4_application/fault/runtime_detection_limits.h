@@ -56,16 +56,16 @@ typedef struct DetectionLimits {
     uint32_t friction_stable_us;
     float friction_soak_rate;
     float friction_band_c;
-    uint32_t ripple_ready_us;
-    uint32_t ripple_data_us;
-    uint32_t ripple_step_us;
-    float ripple_mean_ratio;
-    float ripple_velocity_ratio;
-    float ripple_max_factor;
-    float ripple_min_limit;
-    uint32_t ripple_bin_samples;
-    double ripple_step_turns;
-    double ripple_amplitude;
+    uint32_t harmonic_reducer_torque_ripple_ready_us;
+    uint32_t harmonic_reducer_torque_ripple_data_us;
+    uint32_t harmonic_reducer_torque_ripple_step_us;
+    float harmonic_reducer_torque_ripple_mean_ratio;
+    float harmonic_reducer_torque_ripple_velocity_ratio;
+    float harmonic_reducer_torque_ripple_max_factor;
+    float harmonic_reducer_torque_ripple_min_limit;
+    uint32_t harmonic_reducer_torque_ripple_bin_samples;
+    double harmonic_reducer_torque_ripple_step_turns;
+    double harmonic_reducer_torque_ripple_amplitude;
     float zero_velocity_peak;
     uint32_t zero_step_us;
     uint32_t zero_frame_us;
@@ -129,16 +129,17 @@ static inline DetectionLimits detection_limits_defaults(void) {
         .friction_stable_us = FRICTION_STABLE_US,
         .friction_soak_rate = FRICTION_SOAK_RATE,
         .friction_band_c = FRICTION_BAND_C,
-        .ripple_ready_us = RIPPLE_READY_US,
-        .ripple_data_us = RIPPLE_DATA_US,
-        .ripple_step_us = RIPPLE_STEP_US,
-        .ripple_mean_ratio = RIPPLE_MEAN_RATIO,
-        .ripple_velocity_ratio = RIPPLE_VELOCITY_RATIO,
-        .ripple_max_factor = RIPPLE_MAX_FACTOR,
-        .ripple_min_limit = RIPPLE_MIN_LIMIT,
-        .ripple_bin_samples = RIPPLE_BIN_SAMPLES,
-        .ripple_step_turns = RIPPLE_STEP_TURNS,
-        .ripple_amplitude = RIPPLE_AMPLITUDE,
+        .harmonic_reducer_torque_ripple_ready_us = HARMONIC_REDUCER_TORQUE_RIPPLE_READY_US,
+        .harmonic_reducer_torque_ripple_data_us = HARMONIC_REDUCER_TORQUE_RIPPLE_DATA_US,
+        .harmonic_reducer_torque_ripple_step_us = HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_US,
+        .harmonic_reducer_torque_ripple_mean_ratio = HARMONIC_REDUCER_TORQUE_RIPPLE_MEAN_RATIO,
+        .harmonic_reducer_torque_ripple_velocity_ratio =
+            HARMONIC_REDUCER_TORQUE_RIPPLE_VELOCITY_RATIO,
+        .harmonic_reducer_torque_ripple_max_factor = HARMONIC_REDUCER_TORQUE_RIPPLE_MAX_FACTOR,
+        .harmonic_reducer_torque_ripple_min_limit = HARMONIC_REDUCER_TORQUE_RIPPLE_MIN_LIMIT,
+        .harmonic_reducer_torque_ripple_bin_samples = HARMONIC_REDUCER_TORQUE_RIPPLE_BIN_SAMPLES,
+        .harmonic_reducer_torque_ripple_step_turns = HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_TURNS,
+        .harmonic_reducer_torque_ripple_amplitude = HARMONIC_REDUCER_TORQUE_RIPPLE_AMPLITUDE,
         .zero_velocity_peak = ZERO_VELOCITY_PEAK,
         .zero_step_us = ZERO_STEP_US,
         .zero_frame_us = ZERO_FRAME_US,
@@ -201,16 +202,16 @@ DetectionLimits runtime_detection_limits = {
     .friction_stable_us = FRICTION_STABLE_US,
     .friction_soak_rate = FRICTION_SOAK_RATE,
     .friction_band_c = FRICTION_BAND_C,
-    .ripple_ready_us = RIPPLE_READY_US,
-    .ripple_data_us = RIPPLE_DATA_US,
-    .ripple_step_us = RIPPLE_STEP_US,
-    .ripple_mean_ratio = RIPPLE_MEAN_RATIO,
-    .ripple_velocity_ratio = RIPPLE_VELOCITY_RATIO,
-    .ripple_max_factor = RIPPLE_MAX_FACTOR,
-    .ripple_min_limit = RIPPLE_MIN_LIMIT,
-    .ripple_bin_samples = RIPPLE_BIN_SAMPLES,
-    .ripple_step_turns = RIPPLE_STEP_TURNS,
-    .ripple_amplitude = RIPPLE_AMPLITUDE,
+    .harmonic_reducer_torque_ripple_ready_us = HARMONIC_REDUCER_TORQUE_RIPPLE_READY_US,
+    .harmonic_reducer_torque_ripple_data_us = HARMONIC_REDUCER_TORQUE_RIPPLE_DATA_US,
+    .harmonic_reducer_torque_ripple_step_us = HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_US,
+    .harmonic_reducer_torque_ripple_mean_ratio = HARMONIC_REDUCER_TORQUE_RIPPLE_MEAN_RATIO,
+    .harmonic_reducer_torque_ripple_velocity_ratio = HARMONIC_REDUCER_TORQUE_RIPPLE_VELOCITY_RATIO,
+    .harmonic_reducer_torque_ripple_max_factor = HARMONIC_REDUCER_TORQUE_RIPPLE_MAX_FACTOR,
+    .harmonic_reducer_torque_ripple_min_limit = HARMONIC_REDUCER_TORQUE_RIPPLE_MIN_LIMIT,
+    .harmonic_reducer_torque_ripple_bin_samples = HARMONIC_REDUCER_TORQUE_RIPPLE_BIN_SAMPLES,
+    .harmonic_reducer_torque_ripple_step_turns = HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_TURNS,
+    .harmonic_reducer_torque_ripple_amplitude = HARMONIC_REDUCER_TORQUE_RIPPLE_AMPLITUDE,
     .zero_velocity_peak = ZERO_VELOCITY_PEAK,
     .zero_step_us = ZERO_STEP_US,
     .zero_frame_us = ZERO_FRAME_US,
@@ -271,16 +272,16 @@ DetectionLimits runtime_detection_limits = {
 #undef FRICTION_STABLE_US
 #undef FRICTION_SOAK_RATE
 #undef FRICTION_BAND_C
-#undef RIPPLE_READY_US
-#undef RIPPLE_DATA_US
-#undef RIPPLE_STEP_US
-#undef RIPPLE_MEAN_RATIO
-#undef RIPPLE_VELOCITY_RATIO
-#undef RIPPLE_MAX_FACTOR
-#undef RIPPLE_MIN_LIMIT
-#undef RIPPLE_BIN_SAMPLES
-#undef RIPPLE_STEP_TURNS
-#undef RIPPLE_AMPLITUDE
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_READY_US
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_DATA_US
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_US
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_MEAN_RATIO
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_VELOCITY_RATIO
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_MAX_FACTOR
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_MIN_LIMIT
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_BIN_SAMPLES
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_TURNS
+#undef HARMONIC_REDUCER_TORQUE_RIPPLE_AMPLITUDE
 #undef ZERO_VELOCITY_PEAK
 #undef ZERO_STEP_US
 #undef ZERO_FRAME_US
@@ -339,16 +340,26 @@ DetectionLimits runtime_detection_limits = {
 #define FRICTION_STABLE_US (runtime_detection_limits.friction_stable_us)
 #define FRICTION_SOAK_RATE (runtime_detection_limits.friction_soak_rate)
 #define FRICTION_BAND_C (runtime_detection_limits.friction_band_c)
-#define RIPPLE_READY_US (runtime_detection_limits.ripple_ready_us)
-#define RIPPLE_DATA_US (runtime_detection_limits.ripple_data_us)
-#define RIPPLE_STEP_US (runtime_detection_limits.ripple_step_us)
-#define RIPPLE_MEAN_RATIO (runtime_detection_limits.ripple_mean_ratio)
-#define RIPPLE_VELOCITY_RATIO (runtime_detection_limits.ripple_velocity_ratio)
-#define RIPPLE_MAX_FACTOR (runtime_detection_limits.ripple_max_factor)
-#define RIPPLE_MIN_LIMIT (runtime_detection_limits.ripple_min_limit)
-#define RIPPLE_BIN_SAMPLES (runtime_detection_limits.ripple_bin_samples)
-#define RIPPLE_STEP_TURNS (runtime_detection_limits.ripple_step_turns)
-#define RIPPLE_AMPLITUDE (runtime_detection_limits.ripple_amplitude)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_READY_US                                                    \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_ready_us)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_DATA_US                                                     \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_data_us)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_US                                                     \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_step_us)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_MEAN_RATIO                                                  \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_mean_ratio)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_VELOCITY_RATIO                                              \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_velocity_ratio)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_MAX_FACTOR                                                  \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_max_factor)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_MIN_LIMIT                                                   \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_min_limit)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_BIN_SAMPLES                                                 \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_bin_samples)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_TURNS                                                  \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_step_turns)
+#define HARMONIC_REDUCER_TORQUE_RIPPLE_AMPLITUDE                                                   \
+    (runtime_detection_limits.harmonic_reducer_torque_ripple_amplitude)
 #define ZERO_VELOCITY_PEAK (runtime_detection_limits.zero_velocity_peak)
 #define ZERO_STEP_US (runtime_detection_limits.zero_step_us)
 #define ZERO_FRAME_US (runtime_detection_limits.zero_frame_us)

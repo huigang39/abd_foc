@@ -8,6 +8,7 @@ pub use device::{render_backup_table, render_sdo_snapshot_table};
 use groups::*;
 
 use crate::ui::state::sdo::{is_live_entry, visible_sdo_entry};
+use std::cell::Cell;
 
 pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let compact = signal(false);
@@ -23,6 +24,38 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
                 .to_owned()
         } else {
             "offline".to_owned()
+        }
+    });
+    let code = ctx.code_state;
+    let had_table_entries = Rc::new(Cell::new(false));
+    let had_for_placeholder = Rc::clone(&had_table_entries);
+    let compute_placeholder = move || {
+        let current = source.get();
+        let lf = full.get();
+        let has_live = lf["sdoEntries"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(is_live_entry));
+        let has_preview = code.get()["sdoPreview"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty());
+        if has_live || has_preview {
+            had_for_placeholder.set(true);
+        }
+        match current.as_str() {
+            "pending" if !had_for_placeholder.get() => {
+                Some(("loader-circle", "正在读取 SDO...", false, true, true))
+            }
+            "failed" => Some(("triangle-alert", "读取 SDO 失败", true, true, false)),
+            "profile" if !has_live => Some(("sdo", "读取在线参数", false, true, false)),
+            "offline" | "pending" | "profile" | "firmware" | "coe" | "device" => None,
+            _ => Some(("sdo", "当前连接不支持在线调参", false, false, false)),
+        }
+    };
+    let placeholder = signal(nsh_core::element::untracked(&compute_placeholder));
+    effect(move || {
+        let next = compute_placeholder();
+        if placeholder.get_untracked() != next {
+            placeholder.set(next);
         }
     });
     let panel = ctx.clone();
@@ -41,49 +74,35 @@ pub(super) fn render_sdo_table_block(ctx: &StudioCtx, block: &Value) -> AnyEleme
             },
         )
         .child(dynamic(move || {
-            let current = source.get();
-            let pending = current == "pending";
-            let (title, show_read) = match current.as_str() {
-                "pending" => ("正在读取 SDO...", true),
-                "failed" => ("读取 SDO 失败", true),
-                "profile"
-                    if !full.get()["sdoEntries"]
-                        .as_array()
-                        .is_some_and(|items| items.iter().any(is_live_entry)) =>
-                {
-                    ("读取在线参数", true)
-                }
-                "offline" | "profile" | "firmware" | "coe" | "device" => {
-                    return render_device_table(&panel, &spec, compact.get(), &current);
-                }
-                _ => ("当前连接不支持在线调参", false),
+            let Some((icon, title, warn, show_read, pending)) = placeholder.get() else {
+                return render_device_table(&panel, &spec, compact, source);
             };
             let c = panel.clone();
-            view()
-                .flex()
-                .flex_col()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .p_3()
-                .bg(pal::app_bg())
-                .child(icon_svg("sdo", 24.).text_color(pal::TEXT_MUTED))
-                .child(
-                    text(title)
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(pal::TEXT_PRIMARY),
-                )
-                .when(show_read, |v| {
-                    v.child(action_btn(
+            let body = if show_read {
+                empty_state_with_action(
+                    icon,
+                    title,
+                    None,
+                    warn,
+                    action_btn(
                         "读取设备",
                         Some("refresh"),
                         BtnTone::Outline,
                         pending,
                         move || c.call_rtlink("sdo.read", json!({}), None),
-                    ))
-                })
+                    ),
+                )
+            } else if warn {
+                empty_state_warning(icon, title)
+            } else {
+                empty_state(icon, title)
+            };
+            view()
+                .flex()
+                .flex_col()
+                .size_full()
+                .bg(pal::app_bg())
+                .child(body)
                 .into_element()
         }))
         .into_element()

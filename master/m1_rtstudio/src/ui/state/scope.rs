@@ -14,6 +14,51 @@ fn is_persisted_scope_id(panel_id: &str) -> bool {
     }
 }
 
+pub(crate) fn parent_scope_id(id: &str) -> &str {
+    id.split_once("::sub").map_or(id, |(root, _)| root)
+}
+
+pub(crate) fn is_sibling_scope_pane(target: &str, candidate: &str) -> bool {
+    candidate != target && parent_scope_id(candidate) == parent_scope_id(target)
+}
+
+fn deduplicate_sibling_scope_selections(
+    selections: &mut ScopeSelectionMap,
+    groups: &ScopeGroupMap,
+) {
+    let mut roots: Vec<String> = selections
+        .keys()
+        .map(|k| parent_scope_id(k).to_owned())
+        .collect();
+    roots.sort();
+    roots.dedup();
+
+    for root in roots {
+        let mut pane_order = vec![root.clone()];
+        if let Some((children, _)) = groups.get(&root) {
+            for &sub in children {
+                pane_order.push(format!("{root}::sub{sub}"));
+            }
+        }
+        let sub_prefix = format!("{root}::sub");
+        for key in selections.keys() {
+            if key.starts_with(&sub_prefix) && !pane_order.contains(key) {
+                pane_order.push(key.clone());
+            }
+        }
+        if pane_order.len() <= 1 {
+            continue;
+        }
+        let mut claimed = std::collections::BTreeSet::new();
+        for key in pane_order {
+            if let Some(sel) = selections.get_mut(&key) {
+                sel.channels.retain(|ch| claimed.insert(ch.clone()));
+                sel.hidden.retain(|ch| sel.channels.contains(ch));
+            }
+        }
+    }
+}
+
 fn parse_scope_settings(doc: &Value) -> (bool, PositionView, ScopeSelectionMap, ScopeGroupMap) {
     let show_labels = doc["showValueLabels"].as_bool().unwrap_or(true);
     let pos_view = PositionView::from_settings(&doc["singleTurn"]);
@@ -82,6 +127,7 @@ fn parse_scope_settings(doc: &Value) -> (bool, PositionView, ScopeSelectionMap, 
             groups.insert(id.clone(), (children, stacked));
         }
     }
+    deduplicate_sibling_scope_selections(&mut selections, &groups);
     (show_labels, pos_view, selections, groups)
 }
 
@@ -172,17 +218,23 @@ impl StudioCtx {
         if self.headless {
             return;
         }
-        let dir = StudioPaths::config_dir();
-        let path = dir.join("scope.json");
-        let settings = serialize_scope_settings(
-            self.scope_value_labels.get_untracked(),
-            self.position_view.get_untracked(),
-            &self.scope_selections.borrow(),
-            &self.scope_groups.borrow(),
-        );
-        let payload = settings.to_string();
+        let seq = self.scope_save_seq.get().wrapping_add(1);
+        self.scope_save_seq.set(seq);
         let ctx = self.clone();
         self.spawn_task(async move {
+            nsh_core::element::timer(Duration::from_millis(360)).await;
+            if ctx.scope_save_seq.get() != seq {
+                return;
+            }
+            let dir = StudioPaths::config_dir();
+            let path = dir.join("scope.json");
+            let settings = serialize_scope_settings(
+                ctx.scope_value_labels.get_untracked(),
+                ctx.position_view.get_untracked(),
+                &ctx.scope_selections.borrow(),
+                &ctx.scope_groups.borrow(),
+            );
+            let payload = settings.to_string();
             let res = blocking(move || -> std::io::Result<()> {
                 if std::fs::read_to_string(&path).ok().as_deref() == Some(payload.as_str()) {
                     return Ok(());
@@ -202,6 +254,132 @@ impl StudioCtx {
                 );
             }
         });
+    }
+
+    pub(crate) fn refresh_active_scope_channels(&self) {
+        let root_opt = self.active_scope().or_else(|| {
+            let ws = self.active_workspace.get_untracked();
+            let layouts = self.dock_layouts.get_untracked();
+            let mut open = Vec::new();
+            if let Some(layout) = layouts.get(&ws) {
+                crate::ui::state::collect_all_scope_panels(layout, &mut open);
+            }
+            if open.is_empty() {
+                for layout in layouts.values() {
+                    crate::ui::state::collect_all_scope_panels(layout, &mut open);
+                }
+            }
+            let pref = self.media_panel.get_untracked();
+            open.iter()
+                .find(|id| *id == &pref)
+                .cloned()
+                .or_else(|| open.into_iter().next())
+        });
+        let Some(root) = root_opt else {
+            if !self.active_scope_channels.get_untracked().is_empty() {
+                self.active_scope_channels.set(Vec::new());
+            }
+            return;
+        };
+        if crate::ui::state::is_history_scope_id(&root) {
+            return;
+        }
+        let mut ordered_keys = vec![root.clone()];
+        if let Some((children, _)) = self.scope_groups.borrow().get(&root) {
+            for &sub_id in children {
+                ordered_keys.push(format!("{root}::sub{sub_id}"));
+            }
+        }
+        let sub_prefix = format!("{root}::sub");
+        let selections = self.scope_selections.borrow();
+        for key in selections.keys() {
+            if key.starts_with(&sub_prefix) && !ordered_keys.contains(key) {
+                ordered_keys.push(key.clone());
+            }
+        }
+        let mut plotted = Vec::new();
+        for key in &ordered_keys {
+            if let Some(sel) = selections.get(key) {
+                for ch in &sel.channels {
+                    if !sel.hidden.contains(ch) && !plotted.contains(ch) {
+                        plotted.push(ch.clone());
+                    }
+                }
+            }
+        }
+        drop(selections);
+        if self.active_scope_channels.get_untracked() != plotted {
+            self.active_scope_channels.set(plotted);
+        }
+    }
+
+    pub(crate) fn remove_channel_from_sibling_panes(&self, pane_id: &str, channel: &str) {
+        let siblings: Vec<_> = self
+            .scope_controls
+            .borrow()
+            .iter()
+            .filter(|(other, _)| is_sibling_scope_pane(pane_id, other))
+            .map(|(_, h)| Rc::clone(h))
+            .collect();
+        for sibling in siblings {
+            let _ = sibling(&json!({"op":"remove_channel","channel":channel}));
+        }
+        let mut changed = false;
+        {
+            let mut selections = self.scope_selections.borrow_mut();
+            for (other, sel) in selections.iter_mut() {
+                if is_sibling_scope_pane(pane_id, other) {
+                    let before = sel.channels.len();
+                    sel.channels.retain(|ch| ch != channel);
+                    let removed_ch = sel.channels.len() != before;
+                    let removed_hid = sel.hidden.remove(channel);
+                    if removed_ch || removed_hid {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            self.refresh_active_scope_channels();
+            self.scope_channels_rev.update(|n| *n = n.wrapping_add(1));
+            self.save_scope_state();
+        }
+    }
+
+    pub(crate) fn toggle_pdo_channel_in_active_scope(&self, channel: &str) {
+        let panel = self.active_scope();
+        if let Some(ref root) = panel {
+            let mut owner_panes = Vec::new();
+            let sub_prefix = format!("{root}::sub");
+            {
+                let selections = self.scope_selections.borrow();
+                for (key, sel) in selections.iter() {
+                    if (key == root || key.starts_with(&sub_prefix))
+                        && sel.channels.iter().any(|c| c == channel)
+                        && !sel.hidden.contains(channel)
+                    {
+                        owner_panes.push(key.clone());
+                    }
+                }
+            }
+            if !owner_panes.is_empty() {
+                for pane in owner_panes {
+                    if let Some(handler) = self.scope_controls.borrow().get(&pane).cloned() {
+                        let _ = handler(&json!({"op":"remove_channel", "channel":channel}));
+                    }
+                }
+            } else if let Some(handler) = self.scope_controls.borrow().get(root).cloned() {
+                let _ = handler(&json!({"op":"add_channel", "channel":channel}));
+            }
+        }
+        if panel
+            .as_deref()
+            .is_none_or(|id| self.scope_target().is_some_and(|(_, base)| id == base))
+        {
+            self.call_rtscope(json!({
+                "action":"toggle_channel", "channel":channel
+            }));
+        }
     }
 
     pub fn reset_scope(&self) {
@@ -259,21 +437,54 @@ impl StudioCtx {
     }
 
     pub fn call_rtscope(&self, mut action_params: Value) {
-        if action_params["action"].as_str() == Some("export_csv")
-            && !action_params["value"].is_string()
-            && !action_params["path"].is_string()
-        {
-            let base = self.code_state.get_untracked()["devicesDir"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir);
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            let path = base.join(format!("scope-{stamp}.csv"));
-            action_params["path"] = json!(path);
+        if action_params["action"].as_str() == Some("export_csv") {
+            let explicit_path = action_params
+                .get("value")
+                .and_then(Value::as_str)
+                .or_else(|| action_params["path"].as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(PathBuf::from);
+            let out_path = explicit_path.unwrap_or_else(|| {
+                let base = self.code_state.get_untracked()["devicesDir"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(std::env::temp_dir);
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                base.join(format!("scope-{stamp}.csv"))
+            });
+            action_params["path"] = json!(&out_path);
+            let local_snap = {
+                let buf = self.scope_buf.borrow();
+                (!buf.ring.is_empty() && !buf.channels.is_empty())
+                    .then(|| (buf.ring.clone(), buf.channels.clone()))
+            };
+            if let Some((ring_snap, channels_snap)) = local_snap {
+                let quiet = action_params["quiet"] == true;
+                let ctx = self.clone();
+                self.spawn_task(async move {
+                    let export_target = out_path.clone();
+                    let res =
+                        blocking(move || ring_snap.write_csv(&channels_snap, &export_target)).await;
+                    match res {
+                        Ok(Ok(())) => {
+                            if !quiet {
+                                ctx.push_toast(
+                                    "success",
+                                    "已导出 CSV 波形数据",
+                                    out_path.display().to_string(),
+                                );
+                            }
+                        }
+                        Ok(Err(e)) => ctx.push_toast("danger", "示波器操作失败", e),
+                        Err(_) => {}
+                    }
+                });
+                return;
+            }
         }
         let ctx = self.clone();
         let orch = Arc::clone(&self.orch);
@@ -522,12 +733,16 @@ impl StudioCtx {
             &decoded.preferred_channels,
             &live_selected,
         );
-        let buf = ScopeSampleBuffer::from_history_flat(
-            decoded.channels,
-            defs,
-            axis_groups,
-            &decoded.flat_rows,
-        );
+        let buf = if let Some(ring) = decoded.ring {
+            ScopeSampleBuffer::from_history_ring(decoded.channels, defs, axis_groups, ring)
+        } else {
+            ScopeSampleBuffer::from_history_flat(
+                decoded.channels,
+                defs,
+                axis_groups,
+                &decoded.flat_rows,
+            )
+        };
         if buf.len() < 2 {
             return Err("有效采样点不足 (少于 2 点)".to_owned());
         }
@@ -736,6 +951,7 @@ mod tests {
                 channel_labels: BTreeMap::new(),
                 preferred_channels: Vec::new(),
                 flat_rows: vec![0.0, 48.0, 0.1, 0.01, 48.1, 0.2, 0.02, 47.9, 0.3],
+                ring: None,
                 records_db: None,
                 session_id: Some(99),
                 calibration_id: None,
@@ -764,5 +980,32 @@ mod tests {
             HistoryScopeTestProps::default,
         ));
         let _ = core.commit();
+    }
+
+    #[test]
+    fn sibling_sub_scopes_deduplicate_persisted_and_live_channel_assignments() {
+        let (_, _, selections, _) = parse_scope_settings(&json!({
+            "selections": {
+                "op::scope": {
+                    "channels": ["load_torque_nm", "output_velocity_rad_s"]
+                },
+                "op::scope::sub1": {
+                    "channels": ["output_velocity_rad_s", "motor_temp_c"],
+                    "hidden": ["output_velocity_rad_s"]
+                }
+            },
+            "groups": {
+                "op::scope": {
+                    "children": [1],
+                    "stacked": true
+                }
+            }
+        }));
+        assert_eq!(
+            selections["op::scope"].channels,
+            vec!["load_torque_nm", "output_velocity_rad_s"]
+        );
+        assert_eq!(selections["op::scope::sub1"].channels, vec!["motor_temp_c"]);
+        assert!(selections["op::scope::sub1"].hidden.is_empty());
     }
 }

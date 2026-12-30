@@ -292,7 +292,7 @@ impl Library {
                     | "sensorless-calibration"
                     | "nonlinear-calibration"
                     | "friction-calibration"
-                    | "torque-ripple-calibration"
+                    | "harmonic-reducer-torque-ripple-calibration"
                     | "sound"
                     | "profiling"
                     | "event-log"

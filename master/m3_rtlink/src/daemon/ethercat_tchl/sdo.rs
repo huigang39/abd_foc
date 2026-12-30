@@ -122,6 +122,15 @@ impl TchlSdoState {
         }
     }
 
+    pub(in crate::daemon) fn remove_mit_virtual_entries(&mut self) {
+        let before = self.entries.len();
+        self.entries
+            .retain(|e| e["id"] != "tchl.4003" && e["id"] != "tchl.4004");
+        if self.entries.len() != before {
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+
     pub(in crate::daemon) fn value_of(&self, id: &str) -> Option<f64> {
         self.entries
             .iter()

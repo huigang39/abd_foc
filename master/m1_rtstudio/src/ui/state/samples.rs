@@ -3,6 +3,7 @@ use rt_shared::sample_pyramid::PyramidRing;
 use std::ops::Range;
 
 pub(crate) const MAX_CLIENT_SCOPE_ROWS: usize = 524_288;
+pub(crate) const LIVE_SCOPE_MAX_ROWS: usize = 1_073_741_824;
 
 #[derive(Clone, Copy)]
 pub(crate) struct DisplayColumn {
@@ -69,6 +70,12 @@ pub struct ScopeSampleBuffer {
 
 impl Default for ScopeSampleBuffer {
     fn default() -> Self {
+        Self::with_max_rows(MAX_CLIENT_SCOPE_ROWS)
+    }
+}
+
+impl ScopeSampleBuffer {
+    pub fn with_max_rows(max_rows: usize) -> Self {
         Self {
             channels: Vec::new(),
             channel_defs: Vec::new(),
@@ -82,8 +89,12 @@ impl Default for ScopeSampleBuffer {
             epoch: 0,
             clear_seq: 0,
             truncated: false,
-            ring: PyramidRing::new(MAX_CLIENT_SCOPE_ROWS, true),
+            ring: PyramidRing::new(max_rows.max(1), true),
         }
+    }
+
+    pub fn new_live() -> Self {
+        Self::with_max_rows(LIVE_SCOPE_MAX_ROWS)
     }
 }
 
@@ -97,6 +108,8 @@ pub(crate) struct SampleDelta {
     reset: bool,
     #[serde(default)]
     truncated: bool,
+    #[serde(default)]
+    pub(crate) has_more: bool,
     channels: Option<Vec<String>>,
     channel_defs: Option<Vec<Value>>,
     default_visible: Option<Vec<String>>,
@@ -140,6 +153,7 @@ impl SampleDelta {
             ui_revision: Some(delta.ui_revision),
             reset: delta.reset,
             truncated: delta.truncated,
+            has_more: delta.has_more,
             channels,
             channel_defs,
             default_visible,
@@ -250,10 +264,29 @@ impl ScopeSampleBuffer {
     }
 
     pub fn reset(&mut self) {
+        let max_rows = self.ring.max_raw_rows();
         *self = Self {
             epoch: self.epoch.wrapping_add(1),
-            ..Default::default()
+            ..Self::with_max_rows(max_rows)
         };
+    }
+
+    pub fn from_history_ring(
+        channels: Vec<String>,
+        channel_defs: Vec<Value>,
+        axis_groups: Value,
+        ring: PyramidRing,
+    ) -> Self {
+        let seq = ring.len() as u64;
+        Self {
+            channels,
+            channel_defs,
+            axis_groups,
+            epoch: 1,
+            seq,
+            ring,
+            ..Self::with_max_rows(seq.max(1) as usize)
+        }
     }
 
     pub fn from_history_flat(
@@ -268,7 +301,7 @@ impl ScopeSampleBuffer {
         } else {
             0
         };
-        let cap = row_count.clamp(1, MAX_CLIENT_SCOPE_ROWS);
+        let cap = row_count.max(1);
         let mut ring = PyramidRing::new(cap, false);
         let mask = build_wrapped_mask(&channels);
         if !channels.is_empty() {
@@ -460,14 +493,120 @@ impl ScopeSampleBuffer {
         changes
     }
 
+    #[cfg(test)]
     pub fn latest_value(&self, id: &str) -> Option<f64> {
+        self.latest_value_with_time(id).map(|(v, _)| v)
+    }
+
+    pub(crate) fn latest_value_with_time(&self, id: &str) -> Option<(f64, Option<f64>)> {
         let col = self.channels.iter().position(|name| name == id)?;
         if self.ring.is_empty() {
             return None;
         }
-        self.ring
-            .value_at(self.ring.len() - 1, col)
-            .filter(|value| value.is_finite())
+        let idx = self.ring.len() - 1;
+        let val = self
+            .ring
+            .value_at(idx, col)
+            .filter(|value| value.is_finite())?;
+        let t = self.ring.time_at(idx);
+        Some((val, t.is_finite().then_some(t)))
+    }
+
+    pub(crate) fn readout_value(
+        &self,
+        id: &str,
+        col: DisplayColumn,
+        display_lsb: f64,
+    ) -> Option<(f64, Option<f64>)> {
+        const WINDOW_S: f64 = 0.160;
+        const NOISE_LOOKBACK_S: f64 = 0.250;
+        const MAX_SAMPLES: usize = 256;
+
+        let ch = self.channels.iter().position(|name| name == id)?;
+        let len = self.ring.len();
+        if len == 0 {
+            return None;
+        }
+        let latest_idx = len - 1;
+        let x_latest = self
+            .ring
+            .value_at(latest_idx, ch)
+            .filter(|value| value.is_finite())?;
+        let t_latest = self.ring.time_at(latest_idx);
+        if !t_latest.is_finite() {
+            return Some((col.value(x_latest), None));
+        }
+        if !display_lsb.is_finite() || display_lsb <= 0.0 {
+            return Some((col.value(x_latest), Some(t_latest)));
+        }
+
+        let mut recent = [0.0_f64; 18];
+        let mut r_len = 0usize;
+        let mut prev_t = t_latest;
+        for idx in (len.saturating_sub(18)..len).rev() {
+            let t = self.ring.time_at(idx);
+            if !t.is_finite() || t > prev_t || t_latest - t > NOISE_LOOKBACK_S {
+                break;
+            }
+            let Some(v) = self
+                .ring
+                .value_at(idx, ch)
+                .filter(|value| value.is_finite())
+            else {
+                break;
+            };
+            recent[r_len] = v;
+            r_len += 1;
+            prev_t = t;
+        }
+        if r_len < 4 {
+            return Some((col.value(x_latest), Some(t_latest)));
+        }
+
+        let m = r_len - 2;
+        let mut d2 = [0.0_f64; 16];
+        for k in 0..m {
+            d2[k] = (recent[k] - 2.0 * recent[k + 1] + recent[k + 2]).abs();
+        }
+        d2[..m].sort_unstable_by(f64::total_cmp);
+        let pick = if m <= 3 { 0 } else { (m - 1) / 2 };
+        let sigma_raw = d2[pick] / 1.652;
+
+        let scale = col.scale.abs().max(1e-12);
+        let lsb_raw = (display_lsb / scale).max(1e-12);
+        let band_raw = (6.0 * sigma_raw)
+            .max(4.0 * lsb_raw)
+            .max(0.005 * x_latest.abs());
+
+        let mut sum = 0.0_f64;
+        let mut count = 0usize;
+        let mut scan_prev_t = t_latest;
+        for idx in (len.saturating_sub(MAX_SAMPLES)..len).rev() {
+            let t = self.ring.time_at(idx);
+            if !t.is_finite() || t > scan_prev_t || t_latest - t > WINDOW_S {
+                break;
+            }
+            let Some(v) = self
+                .ring
+                .value_at(idx, ch)
+                .filter(|value| value.is_finite())
+            else {
+                break;
+            };
+            if (v - x_latest).abs() > band_raw {
+                break;
+            }
+            sum += v;
+            count += 1;
+            scan_prev_t = t;
+        }
+
+        let mean_raw = if count > 0 {
+            sum / (count as f64)
+        } else {
+            x_latest
+        };
+        Some((col.value(mean_raw), Some(t_latest)))
     }
 
     fn clear_samples(&mut self) {
@@ -706,6 +845,77 @@ mod tests {
             &json!({"seq":1,"clearSeq":1,"uiRevision":2,"channelDefs":[{"id":"a"}],"rows":[]})
         ));
         assert_eq!(buf.channel_defs[0]["id"], "a");
+    }
+
+    #[test]
+    fn readout_value_suppresses_steady_noise_and_truncates_immediately_on_zero_step() {
+        let mut buf = ScopeSampleBuffer {
+            channels: vec!["iq_a".into()],
+            ..Default::default()
+        };
+        buf.sync_channel_layout();
+        let col = DisplayColumn::new(0, "iq_a", &PositionView::default());
+
+        for i in 0..160 {
+            let t = i as f64 * 0.001;
+            let ripple = if i % 2 == 0 { 0.024 } else { -0.024 };
+            buf.push_row(&[t, 5.0 + ripple]);
+        }
+        let (steady, t_steady) = buf.readout_value("iq_a", col, 0.001).unwrap();
+        assert!((steady - 5.0).abs() < 0.002, "steady={steady}");
+        assert_eq!(t_steady, Some(0.159));
+
+        buf.push_row(&[0.160, 0.001]);
+        let (after_one_zero, _) = buf.readout_value("iq_a", col, 0.001).unwrap();
+        assert!(
+            after_one_zero.abs() < 0.005,
+            "expected immediate drop to ~0 without decay tail, got {after_one_zero}"
+        );
+
+        buf.push_row(&[0.161, -0.001]);
+        let (after_two_zero, _) = buf.readout_value("iq_a", col, 0.001).unwrap();
+        assert!(
+            after_two_zero.abs() < 1e-6,
+            "expected exact zero cancellation, got {after_two_zero}"
+        );
+    }
+
+    #[test]
+    fn readout_value_tracks_deceleration_ramp_to_zero_and_avoids_single_turn_wrap_ghost() {
+        use std::f64::consts::TAU;
+
+        let mut ramp_buf = ScopeSampleBuffer {
+            channels: vec!["vel".into()],
+            ..Default::default()
+        };
+        ramp_buf.sync_channel_layout();
+        let vel_col = DisplayColumn::new(0, "vel", &PositionView::default());
+        for (i, v) in [3.0, 2.5, 2.0, 1.5, 1.0, 0.5, 0.0].into_iter().enumerate() {
+            ramp_buf.push_row(&[i as f64 * 0.020, v]);
+        }
+        let (at_zero, _) = ramp_buf.readout_value("vel", vel_col, 0.001).unwrap();
+        assert_eq!(at_zero, 0.0);
+
+        let mut wrap_buf = ScopeSampleBuffer {
+            channels: vec!["motor_position_rad".into()],
+            ..Default::default()
+        };
+        wrap_buf.sync_channel_layout();
+        let single_view = PositionView::from_settings(&json!({"motor": true}));
+        let pos_col = DisplayColumn::new(0, "motor_position_rad", &single_view);
+        for (i, v) in [TAU - 0.015, TAU - 0.010, TAU - 0.003, 0.002, 0.004]
+            .into_iter()
+            .enumerate()
+        {
+            wrap_buf.push_row(&[i as f64 * 0.005, v]);
+        }
+        let (wrapped, _) = wrap_buf
+            .readout_value("motor_position_rad", pos_col, 0.001)
+            .unwrap();
+        assert!(
+            (wrapped - 0.003).abs() < 0.002,
+            "expected post-wrap value near 0.003, got {wrapped}"
+        );
     }
 
     #[test]

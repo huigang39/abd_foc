@@ -342,3 +342,76 @@ pub struct SyncReport {
     pub server_seq: i64,
     pub elapsed_ms: u64,
 }
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabPublishRequest {
+    #[serde(default)]
+    pub short_code: Option<String>,
+    pub ticket: String,
+    pub host_label: String,
+    #[serde(default)]
+    pub device_summary: String,
+    pub permission: String,
+    #[serde(default)]
+    pub peer_count: usize,
+    pub machine_id: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabSessionEntry {
+    pub short_code: String,
+    pub display_code: String,
+    pub host_label: String,
+    pub device_summary: String,
+    pub permission: String,
+    pub peer_count: usize,
+    pub owner_user_id: String,
+    pub owner_username: String,
+    pub owner_display_name: String,
+    pub machine_id: String,
+    pub updated_at: i64,
+    pub expires_at: i64,
+    #[serde(default)]
+    pub ticket: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabSessionsListResponse {
+    pub sessions: Vec<CollabSessionEntry>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CollabDeleteResponse {
+    pub ok: bool,
+    pub removed: bool,
+}
+
+pub fn normalize_collab_short_code(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 16 || trimmed.contains(':') {
+        return None;
+    }
+    let mut digits = String::with_capacity(6);
+    for ch in trimmed.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else if matches!(ch, '-' | ' ') {
+            continue;
+        } else {
+            return None;
+        }
+    }
+    (digits.len() == 6).then_some(digits)
+}
+
+pub fn format_collab_short_code(code: &str) -> String {
+    if let Some(norm) = normalize_collab_short_code(code) {
+        format!("{}-{}", &norm[..3], &norm[3..])
+    } else {
+        code.trim().to_owned()
+    }
+}

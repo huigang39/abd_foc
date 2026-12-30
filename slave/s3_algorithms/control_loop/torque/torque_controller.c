@@ -1,7 +1,7 @@
 #include "torque_controller.h"
+#include "math_constants.h"
 #include <math.h>
 #include <string.h>
-#define TAU 6.28318530717958647692f
 
 bool torque_controller_validate(const TorqueControllerConfig *config) {
     return config && isfinite(config->limit_nm) && config->limit_nm >= 0 &&
@@ -36,7 +36,7 @@ bool torque_controller_feedback(const TorqueControllerConfig *config,
     const float measurement_hz =
         config->measurement_cutoff_hz > 0 ? config->measurement_cutoff_hz : 200.0f;
     const float rate_hz = config->rate_cutoff_hz > 0 ? config->rate_cutoff_hz : 100.0f;
-    const float kt = TAU * measurement_hz * sample_dt, ks = TAU * rate_hz * sample_dt;
+    const float kt = MATH_TAU * measurement_hz * sample_dt, ks = MATH_TAU * rate_hz * sample_dt;
     const float measured = previous + kt / (1 + kt) * (measured_nm - previous);
     const float rate = (measured - previous) / sample_dt;
     const float filtered_rate =
@@ -71,7 +71,7 @@ bool torque_controller_step(const TorqueControllerConfig *config,
     const float target = fmaxf(minimum_nm, fminf(maximum_nm, requested_nm));
     float filtered = target;
     if (config->reference_cutoff_hz > 0) {
-        const float k = TAU * config->reference_cutoff_hz * dt;
+        const float k = MATH_TAU * config->reference_cutoff_hz * dt;
         const float previous = fmaxf(minimum_nm, fminf(maximum_nm, state->filtered_reference_nm));
         filtered = previous + k / (1 + k) * (target - previous);
         if (!isfinite(filtered))

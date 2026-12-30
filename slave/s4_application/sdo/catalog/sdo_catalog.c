@@ -1,3 +1,4 @@
+#include "math_constants.h"
 #include "sdo_internal.h"
 #include <math.h>
 
@@ -34,11 +35,12 @@ static float current_limit(const DriveConfig *config) {
 float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
     if (id >= 0xE302u && id <= 0xE30du) {
         const unsigned slot = id - 0xE302u;
-        return slot & 1u ? drive_config->torque.harmonic.sine_nm[slot / 2u]
-                         : drive_config->torque.harmonic.cosine_nm[slot / 2u];
+        return slot & 1u
+                   ? drive_config->torque.harmonic_reducer_torque_harmonic.sine_nm[slot / 2u]
+                   : drive_config->torque.harmonic_reducer_torque_harmonic.cosine_nm[slot / 2u];
     }
-    if (id >= 0x8201u && id <= 0x8208u)
-        return drive_config->torque.filter.motor_orders[id - 0x8201u];
+    if (id >= 0x8301u && id <= 0x8308u)
+        return drive_config->torque.filter.motor_orders[id - 0x8301u];
     switch (id) {
     case 0x6202:
         return drive_config->torque.dob.gain;
@@ -48,18 +50,30 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
         return drive_config->torque.dob.slew_nm_s;
     case 0x6204:
         return drive_config->torque.dob.limit_nm;
-    case 0x7301:
+    case 0x7401:
         return drive_config->torque.vibration_damping.gain;
-    case 0x7302:
+    case 0x7402:
         return drive_config->torque.vibration_damping.rate_gain;
-    case 0x7303:
+    case 0x7403:
         return drive_config->torque.vibration_damping.velocity_gain;
-    case 0x7304:
+    case 0x7404:
         return drive_config->torque.vibration_damping.highpass_hz;
-    case 0x7305:
+    case 0x7405:
         return drive_config->torque.vibration_damping.lowpass_hz;
-    case 0x7306:
+    case 0x7406:
         return drive_config->torque.vibration_damping.limit_nm;
+    case 0x7301:
+        return drive_config->torque.thermal_gradient.gain;
+    case 0x7302:
+        return drive_config->torque.thermal_gradient.temp_gain_nm_per_c;
+    case 0x7303:
+        return drive_config->torque.thermal_gradient.conduction_tau_s;
+    case 0x7304:
+        return drive_config->torque.thermal_gradient.friction_gain;
+    case 0x7305:
+        return drive_config->torque.thermal_gradient.friction_tau_s;
+    case 0x7306:
+        return drive_config->torque.thermal_gradient.limit_nm;
     case 0x1106:
         return drive_config->motor_inertia_kg_m2;
     case 0x6105:
@@ -75,9 +89,9 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x6106:
         return drive_config->sensorless.current_a;
     case 0x6107:
-        return drive_config->sensorless.switch_rad_s / 6.283185307179586f;
+        return drive_config->sensorless.switch_rad_s * MATH_INV_TAU;
     case 0x6108:
-        return drive_config->sensorless.acceleration_rad_s2 / 6.283185307179586f;
+        return drive_config->sensorless.acceleration_rad_s2 * MATH_INV_TAU;
     case 0x6109:
         return drive_config->sensorless.blend_s * 1000;
     case 0x610A:
@@ -87,37 +101,37 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x610C:
         return drive_config->sensorless.hfi.polarity_current_a;
 
-    case 0x7101:
-        return drive_config->torque.harmonic.gain;
-    case 0x7102:
-        return drive_config->torque.harmonic.limit_nm;
-    case 0x7401:
+    case 0x7201:
+        return drive_config->torque.harmonic_reducer_torque_harmonic.gain;
+    case 0x7202:
+        return drive_config->torque.harmonic_reducer_torque_harmonic.limit_nm;
+    case 0x7103:
         return drive_config->torque.cogging.gain;
-    case 0x7402:
+    case 0x7104:
         return drive_config->torque.cogging.limit_a;
     case 0xE301:
-        return drive_config->torque.harmonic.delay_us;
+        return drive_config->torque.harmonic_reducer_torque_harmonic.delay_us;
     case 0x9401:
-        return drive_config->torque_ripple_identification.velocity_rad_s;
+        return drive_config->harmonic_reducer_torque_ripple_identification.velocity_rad_s;
     case 0x9402:
-        return drive_config->torque_ripple_identification.current_a;
-    case 0x9501:
+        return drive_config->harmonic_reducer_torque_ripple_identification.current_a;
+    case 0x9305:
         return drive_config->cogging_identification.current_a;
-    case 0x8301:
+    case 0x8101:
         return drive_config->motor_temperature_filter_us
                    ? 159154.943091895f / drive_config->motor_temperature_filter_us
                    : 0;
-    case 0x8302:
+    case 0x8102:
         return drive_config->inverter_temperature_filter_us
                    ? 159154.943091895f / drive_config->inverter_temperature_filter_us
                    : 0;
-    case 0x8101:
+    case 0x8201:
         return drive_config->torque.filter.cutoff_hz;
     case 0x420A:
         return drive_config->torque.velocity_cutoff_hz;
     case 0x420B:
         return drive_config->torque.output_velocity_cutoff_hz;
-    case 0x8209:
+    case 0x8309:
         return drive_config->torque.filter.tracking_q;
     case 0x1108:
         return drive_config->actuator_peak_current_a;
@@ -183,8 +197,7 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
                          (float)drive_config->sample_period_us
                    : 150.0f;
     case 0x3102:
-        return drive_config->current.kp_d /
-               (6.28318530717958647692f * drive_config->current.inductance_d_h);
+        return drive_config->current.kp_d / (MATH_TAU * drive_config->current.inductance_d_h);
     case 0x3103:
         return drive_config->current.feedforward ? 1 : 0;
     case 0x3105:
@@ -213,7 +226,7 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
     case 0x9201:
         return drive_config->calibration_current_a;
     case 0x9202:
-        return 9.42477796076938f /
+        return MATH_THREE_PI /
                (drive_config->pole_pairs * drive_config->ratio * drive_config->calibration.sweep_s);
     case 0x9102:
         return drive_config->encoder_calibration_current_a;
@@ -229,9 +242,9 @@ float sdo_config_value(const DriveConfig *drive_config, uint32_t id) {
         return drive_config->friction_heat_limit_a;
     case 0x9301:
         return (float)drive_config->friction_identification.model;
-    case 0x7201:
+    case 0x7101:
         return drive_config->torque.friction.gain;
-    case 0x7202:
+    case 0x7102:
         return drive_config->torque.friction.limit_a;
     case 0xE201:
         return drive_config->torque.friction.coulomb_a;
@@ -292,13 +305,13 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     if (id >= 0xE302u && id <= 0xE30du) {
         const unsigned slot = id - 0xE302u;
         if (slot & 1u)
-            drive_config->torque.harmonic.sine_nm[slot / 2u] = v;
+            drive_config->torque.harmonic_reducer_torque_harmonic.sine_nm[slot / 2u] = v;
         else
-            drive_config->torque.harmonic.cosine_nm[slot / 2u] = v;
+            drive_config->torque.harmonic_reducer_torque_harmonic.cosine_nm[slot / 2u] = v;
         return;
     }
-    if (id >= 0x8201u && id <= 0x8208u) {
-        drive_config->torque.filter.motor_orders[id - 0x8201u] = v;
+    if (id >= 0x8301u && id <= 0x8308u) {
+        drive_config->torque.filter.motor_orders[id - 0x8301u] = v;
         return;
     }
     switch (id) {
@@ -314,23 +327,41 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0x6204:
         drive_config->torque.dob.limit_nm = v;
         break;
-    case 0x7301:
+    case 0x7401:
         drive_config->torque.vibration_damping.gain = v;
         break;
-    case 0x7302:
+    case 0x7402:
         drive_config->torque.vibration_damping.rate_gain = v;
         break;
-    case 0x7303:
+    case 0x7403:
         drive_config->torque.vibration_damping.velocity_gain = v;
         break;
-    case 0x7304:
+    case 0x7404:
         drive_config->torque.vibration_damping.highpass_hz = v;
         break;
-    case 0x7305:
+    case 0x7405:
         drive_config->torque.vibration_damping.lowpass_hz = v;
         break;
-    case 0x7306:
+    case 0x7406:
         drive_config->torque.vibration_damping.limit_nm = v;
+        break;
+    case 0x7301:
+        drive_config->torque.thermal_gradient.gain = v;
+        break;
+    case 0x7302:
+        drive_config->torque.thermal_gradient.temp_gain_nm_per_c = v;
+        break;
+    case 0x7303:
+        drive_config->torque.thermal_gradient.conduction_tau_s = v;
+        break;
+    case 0x7304:
+        drive_config->torque.thermal_gradient.friction_gain = v;
+        break;
+    case 0x7305:
+        drive_config->torque.thermal_gradient.friction_tau_s = v;
+        break;
+    case 0x7306:
+        drive_config->torque.thermal_gradient.limit_nm = v;
         break;
     case 0x6105:
         drive_config->flux_observer.pll_bandwidth_hz = v;
@@ -354,10 +385,10 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->sensorless.current_a = v;
         break;
     case 0x6107:
-        drive_config->sensorless.switch_rad_s = v * 6.283185307179586f;
+        drive_config->sensorless.switch_rad_s = v * MATH_TAU;
         break;
     case 0x6108:
-        drive_config->sensorless.acceleration_rad_s2 = v * 6.283185307179586f;
+        drive_config->sensorless.acceleration_rad_s2 = v * MATH_TAU;
         break;
     case 0x6109:
         drive_config->sensorless.blend_s = v * 0.001f;
@@ -372,39 +403,39 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         drive_config->sensorless.hfi.polarity_current_a = v;
         break;
 
-    case 0x7101:
-        drive_config->torque.harmonic.gain = v;
+    case 0x7201:
+        drive_config->torque.harmonic_reducer_torque_harmonic.gain = v;
         break;
-    case 0x7102:
-        drive_config->torque.harmonic.limit_nm = v;
+    case 0x7202:
+        drive_config->torque.harmonic_reducer_torque_harmonic.limit_nm = v;
         break;
-    case 0x7401:
+    case 0x7103:
         drive_config->torque.cogging.gain = v;
         break;
-    case 0x7402:
+    case 0x7104:
         drive_config->torque.cogging.limit_a = v;
         break;
     case 0xE301:
-        drive_config->torque.harmonic.delay_us = v;
+        drive_config->torque.harmonic_reducer_torque_harmonic.delay_us = v;
         break;
     case 0x9401:
-        drive_config->torque_ripple_identification.velocity_rad_s = v;
+        drive_config->harmonic_reducer_torque_ripple_identification.velocity_rad_s = v;
         break;
     case 0x9402:
-        drive_config->torque_ripple_identification.current_a = v;
+        drive_config->harmonic_reducer_torque_ripple_identification.current_a = v;
         break;
-    case 0x9501:
+    case 0x9305:
         drive_config->cogging_identification.current_a = v;
         break;
-    case 0x8301:
+    case 0x8101:
         drive_config->motor_temperature_filter_us =
             v > 0 ? (uint32_t)roundf(159154.943091895f / v) : 0;
         break;
-    case 0x8302:
+    case 0x8102:
         drive_config->inverter_temperature_filter_us =
             v > 0 ? (uint32_t)roundf(159154.943091895f / v) : 0;
         break;
-    case 0x8101:
+    case 0x8201:
         drive_config->torque.filter.cutoff_hz = v;
         break;
     case 0x420A:
@@ -413,7 +444,7 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0x420B:
         drive_config->torque.output_velocity_cutoff_hz = v;
         break;
-    case 0x8209:
+    case 0x8309:
         drive_config->torque.filter.tracking_q = v;
         break;
     case 0x1106:
@@ -435,7 +466,7 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
             drive_config->calibration.sweep_s /= scale;
             drive_config->open_loop.velocity_limit_rad_s /= scale;
         }
-        drive_config->torque_ripple_identification.ratio = v;
+        drive_config->harmonic_reducer_torque_ripple_identification.ratio = v;
         drive_config->cogging_identification.ratio = v;
         drive_config->ratio = v;
         break;
@@ -681,12 +712,9 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
         }
         break;
     case 0x3102:
-        drive_config->current.kp_d =
-            6.28318530717958647692f * v * drive_config->current.inductance_d_h;
-        drive_config->current.kp_q =
-            6.28318530717958647692f * v * drive_config->current.inductance_q_h;
-        drive_config->current.ki =
-            6.28318530717958647692f * v * drive_config->current.resistance_ohm;
+        drive_config->current.kp_d = MATH_TAU * v * drive_config->current.inductance_d_h;
+        drive_config->current.kp_q = MATH_TAU * v * drive_config->current.inductance_q_h;
+        drive_config->current.ki = MATH_TAU * v * drive_config->current.resistance_ohm;
         break;
     case 0x3103:
         drive_config->current.feedforward = v != 0;
@@ -732,7 +760,7 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0x9202: {
         const float denom = drive_config->pole_pairs * drive_config->ratio * v;
         if (denom > 0.0f)
-            drive_config->calibration.sweep_s = 9.42477796076938f / denom;
+            drive_config->calibration.sweep_s = MATH_THREE_PI / denom;
         break;
     }
     case 0x9102:
@@ -767,10 +795,10 @@ void sdo_config_assign(DriveConfig *drive_config, uint32_t id, float v) {
     case 0x9301:
         drive_config->friction_identification.model = (uint32_t)v;
         break;
-    case 0x7201:
+    case 0x7101:
         drive_config->torque.friction.gain = v;
         break;
-    case 0x7202:
+    case 0x7102:
         drive_config->torque.friction.limit_a = v;
         break;
     case 0xE201:
@@ -1173,8 +1201,7 @@ static bool runtime_limits_valid(const DriveConfig *config) {
         config->adc_rail <= 0.0f || config->adc_offset_tolerance >= 0.5f - config->adc_rail)
         return false;
     if (config->sample_period_us > 0u && config->current.inductance_d_h > 0.0f) {
-        const float bw =
-            config->current.kp_d / (6.28318530717958647692f * config->current.inductance_d_h);
+        const float bw = config->current.kp_d / (MATH_TAU * config->current.inductance_d_h);
         const float nyquist =
             500000.0f / ((float)config->sample_period_us * (float)config->current_divider);
         if (!isfinite(bw) || bw <= 0.0f || bw >= nyquist)
@@ -1276,11 +1303,12 @@ bool sdo_config_valid(const DriveConfig *drive_config) {
             fabsf(drive_config->current.current_limit_a - limit) > fmaxf(1e-6f, limit * 1e-6f))
             return false;
     }
-    if (drive_config->torque_ripple_identification_enabled &&
-        (!torque_ripple_identification_validate(&drive_config->torque_ripple_identification) ||
-         drive_config->torque_ripple_identification.current_a >
+    if (drive_config->harmonic_reducer_torque_ripple_identification_enabled &&
+        (!harmonic_reducer_torque_ripple_identification_validate(
+             &drive_config->harmonic_reducer_torque_ripple_identification) ||
+         drive_config->harmonic_reducer_torque_ripple_identification.current_a >
              drive_config->current.current_limit_a ||
-         drive_config->torque_ripple_identification.velocity_rad_s >
+         drive_config->harmonic_reducer_torque_ripple_identification.velocity_rad_s >
              drive_config->open_loop.velocity_limit_rad_s))
         return false;
     if (drive_config->friction_identification_enabled && drive_config->cogging_configured &&
@@ -1315,7 +1343,7 @@ bool sdo_config_valid(const DriveConfig *drive_config) {
           (!drive_config->flux_observer_enabled ||
            drive_config->encoder_calibration_velocity_rad_s * drive_config->ratio *
                    drive_config->pole_pairs <=
-               3.141592653589793f * drive_config->flux_observer.drift_cutoff_hz)) ||
+               MATH_PI * drive_config->flux_observer.drift_cutoff_hz)) ||
          (drive_config->encoder_calibration_observer == ROTOR_OBSERVER_SLIDING_MODE &&
           (!drive_config->sliding_mode_observer_enabled ||
            drive_config->encoder_calibration_velocity_rad_s * drive_config->ratio *
@@ -1380,6 +1408,10 @@ void sdo_config_apply(DriveState *drive, const DriveConfig *drive_config) {
                sizeof(VibrationDampingConfig))) {
         vibration_damping_reset(&drive->torque.vibration_damping);
         drive->torque.damping_nm = 0;
+    }
+    if (!drive_config->torque.thermal_gradient.configured) {
+        torque_thermal_gradient_reset(&drive->torque.thermal_gradient);
+        drive->torque.thermal_nm = 0;
     }
     if (drive->config.torque.controller.enabled != drive_config->torque.controller.enabled)
         torque_control_transition_loop(&drive->torque, &drive_config->torque);
@@ -1510,11 +1542,64 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             .000001f,
             1e6f);
     }
-    if (limits->torque.sensor_enabled && limits->torque.vibration_damping.configured) {
-        add(sdo, limits, 0x7301, SDO_TYPE_FLOAT32, 0, "振动抑制", "力矩比例增益", "", 0, 10);
+    if (limits->torque.sensor_enabled && limits->torque.thermal_gradient.configured) {
+        add(sdo, limits, 0x7301, SDO_TYPE_FLOAT32, 0, "力矩传感器热梯度补偿", "增益", "", 0, 5);
         add(sdo,
             limits,
             0x7302,
+            SDO_TYPE_FLOAT32,
+            0,
+            "力矩传感器热梯度补偿",
+            "电机温差系数",
+            "N*m/C",
+            -1.0f,
+            1.0f);
+        add(sdo,
+            limits,
+            0x7303,
+            SDO_TYPE_FLOAT32,
+            0,
+            "力矩传感器热梯度补偿",
+            "热传导时间常数",
+            "s",
+            5.0f,
+            1800.0f);
+        add(sdo,
+            limits,
+            0x7304,
+            SDO_TYPE_FLOAT32,
+            0,
+            "力矩传感器热梯度补偿",
+            "减速器发热系数",
+            "N*m*s^2/rad^2",
+            -1.0f,
+            1.0f);
+        add(sdo,
+            limits,
+            0x7305,
+            SDO_TYPE_FLOAT32,
+            0,
+            "力矩传感器热梯度补偿",
+            "减速器散热时间常数",
+            "s",
+            10.0f,
+            3600.0f);
+        add(sdo,
+            limits,
+            0x7306,
+            SDO_TYPE_FLOAT32,
+            0,
+            "力矩传感器热梯度补偿",
+            "力矩限幅",
+            "N*m",
+            0.0f,
+            10.0f);
+    }
+    if (limits->torque.sensor_enabled && limits->torque.vibration_damping.configured) {
+        add(sdo, limits, 0x7401, SDO_TYPE_FLOAT32, 0, "振动抑制", "力矩比例增益", "", 0, 10);
+        add(sdo,
+            limits,
+            0x7402,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
             "振动抑制",
@@ -1524,7 +1609,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             0.05f);
         add(sdo,
             limits,
-            0x7303,
+            0x7403,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
             "振动抑制",
@@ -1534,7 +1619,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             200);
         add(sdo,
             limits,
-            0x7304,
+            0x7404,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
             "振动抑制",
@@ -1544,7 +1629,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             20);
         add(sdo,
             limits,
-            0x7305,
+            0x7405,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
             "振动抑制",
@@ -1554,7 +1639,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             200);
         add(sdo,
             limits,
-            0x7306,
+            0x7406,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
             "振动抑制",
@@ -1563,7 +1648,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             0,
             30);
     }
-    const float observer_hz = 1000000.0f / (6.283185307179586f * limits->sample_period_us);
+    const float observer_hz = 1000000.0f / (MATH_TAU * limits->sample_period_us);
     if (limits->flux_observer_enabled) {
         add(sdo,
             limits,
@@ -1694,7 +1779,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
     if (limits->motor_temperature_filter_us)
         add(sdo,
             limits,
-            0x8301,
+            0x8101,
             SDO_TYPE_FLOAT32,
             0,
             "温度低通滤波器",
@@ -1705,7 +1790,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
     if (limits->inverter_temperature_filter_us)
         add(sdo,
             limits,
-            0x8302,
+            0x8102,
             SDO_TYPE_FLOAT32,
             0,
             "温度低通滤波器",
@@ -1716,7 +1801,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
     if (limits->torque.filter.cutoff_hz > 0)
         add(sdo,
             limits,
-            0x8101,
+            0x8201,
             SDO_TYPE_FLOAT32,
             0,
             "负载力矩低通滤波器",
@@ -1729,10 +1814,10 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
     if (limits->torque.tracking_filter_configured) {
         add(sdo,
             limits,
-            0x8209,
+            0x8309,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
-            "负载力矩动态陷波器",
+            "谐波减速机力矩动态陷波器",
             "Q",
             "",
             .1f,
@@ -1742,10 +1827,10 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
         for (unsigned i = 0; i < TORQUE_FILTER_NOTCHES; ++i)
             add(sdo,
                 limits,
-                0x8201u + i,
+                0x8301u + i,
                 SDO_TYPE_FLOAT32,
                 SDO_FLAG_DISABLED,
-                "负载力矩动态陷波器",
+                "谐波减速机力矩动态陷波器",
                 names[i],
                 "",
                 0,
@@ -1947,10 +2032,10 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             10000.0f);
     }
     if (limits->friction_configured) {
-        add(sdo, limits, 0x7201, SDO_TYPE_FLOAT32, 0, "摩擦补偿", "增益", "", 0, 2);
+        add(sdo, limits, 0x7101, SDO_TYPE_FLOAT32, 0, "摩擦补偿", "增益", "", 0, 2);
         add(sdo,
             limits,
-            0x7202,
+            0x7102,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
             "摩擦补偿",
@@ -2049,14 +2134,14 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             0,
             1e6f);
     }
-    if (limits->harmonic_configured) {
-        add(sdo, limits, 0x7101, SDO_TYPE_FLOAT32, 0, "负载力矩倍频", "增益", "", 0, 2);
+    if (limits->harmonic_reducer_torque_harmonic_configured) {
+        add(sdo, limits, 0x7201, SDO_TYPE_FLOAT32, 0, "谐波减速机力矩倍频补偿", "增益", "", 0, 2);
         add(sdo,
             limits,
-            0x7102,
+            0x7202,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
-            "负载力矩倍频",
+            "谐波减速机力矩倍频补偿",
             "力矩限幅",
             "N*m",
             .000001f,
@@ -2066,42 +2151,42 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             0xE301,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED | SDO_FLAG_CALIBRATION,
-            "负载力矩倍频辨识",
+            "谐波减速机力矩倍频辨识",
             "采样延迟",
             "us",
             0,
             1e6f);
-        const char *names[TORQUE_HARMONIC_TERMS] = {"电机轴 1 阶 cos",
-                                                    "电机轴 1 阶 sin",
-                                                    "电机轴 2 阶 cos",
-                                                    "电机轴 2 阶 sin",
-                                                    "电机轴 4 阶 cos",
-                                                    "电机轴 4 阶 sin",
-                                                    "电机轴 8 阶 cos",
-                                                    "电机轴 8 阶 sin",
-                                                    "电机轴 20 阶 cos",
-                                                    "电机轴 20 阶 sin",
-                                                    "输出轴 2 阶 cos",
-                                                    "输出轴 2 阶 sin"};
-        for (unsigned i = 0; i < TORQUE_HARMONIC_TERMS; ++i)
+        const char *names[HARMONIC_REDUCER_TORQUE_HARMONIC_TERMS] = {"电机轴 1 阶 cos",
+                                                                     "电机轴 1 阶 sin",
+                                                                     "电机轴 2 阶 cos",
+                                                                     "电机轴 2 阶 sin",
+                                                                     "电机轴 4 阶 cos",
+                                                                     "电机轴 4 阶 sin",
+                                                                     "电机轴 8 阶 cos",
+                                                                     "电机轴 8 阶 sin",
+                                                                     "电机轴 20 阶 cos",
+                                                                     "电机轴 20 阶 sin",
+                                                                     "输出轴 2 阶 cos",
+                                                                     "输出轴 2 阶 sin"};
+        for (unsigned i = 0; i < HARMONIC_REDUCER_TORQUE_HARMONIC_TERMS; ++i)
             add(sdo,
                 limits,
                 0xE302u + i,
                 SDO_TYPE_FLOAT32,
                 SDO_FLAG_DISABLED | SDO_FLAG_CALIBRATION,
-                "负载力矩倍频辨识",
+                "谐波减速机力矩倍频辨识",
                 names[i],
                 "N*m",
                 -1e6f,
                 1e6f);
     }
-    if (limits->torque_ripple_identification_enabled) {
+    if (limits->harmonic_reducer_torque_ripple_identification_enabled) {
         add(sdo,
             limits,
             0x9401,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
-            "负载力矩倍频辨识",
+            "谐波减速机力矩倍频辨识",
             "辨识速度",
             "rad/s",
             .01f,
@@ -2111,17 +2196,17 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             0x9402,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
-            "负载力矩倍频辨识",
+            "谐波减速机力矩倍频辨识",
             "q 轴电流限幅",
             "A",
             .01f,
             limits->current.current_limit_a);
     }
     if (limits->cogging_configured) {
-        add(sdo, limits, 0x7401, SDO_TYPE_FLOAT32, 0, "齿槽转矩补偿", "增益", "", 0, 2);
+        add(sdo, limits, 0x7103, SDO_TYPE_FLOAT32, 0, "齿槽转矩补偿", "增益", "", 0, 2);
         add(sdo,
             limits,
-            0x7402,
+            0x7104,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
             "齿槽转矩补偿",
@@ -2133,7 +2218,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
     if (limits->friction_identification_enabled && limits->cogging_configured) {
         add(sdo,
             limits,
-            0x9501,
+            0x9305,
             SDO_TYPE_FLOAT32,
             SDO_FLAG_DISABLED,
             "摩擦与齿槽辨识",
@@ -2410,7 +2495,7 @@ void sdo_catalog_init(SdoService *sdo, const DriveConfig *limits) {
             "A",
             0.001f,
             limits->current.current_limit_a);
-        const float coefficient = 9.42477796076938f / (limits->pole_pairs * limits->ratio);
+        const float coefficient = MATH_THREE_PI / (limits->pole_pairs * limits->ratio);
         add(sdo,
             limits,
             0x9202,

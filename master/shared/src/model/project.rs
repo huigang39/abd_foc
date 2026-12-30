@@ -67,6 +67,36 @@ fn interpolate_torque(points: &[(f32, f32)], value: f32) -> f32 {
     }
 }
 
+pub fn current_to_torque_nm(points: &[(f32, f32)], current_a: f32) -> Option<f32> {
+    if !current_a.is_finite() || points.is_empty() || points.len() > 32 {
+        return None;
+    }
+    let torque = interpolate_torque(points, current_a);
+    torque.is_finite().then_some(torque)
+}
+
+pub fn torque_to_current_a(
+    points: &[(f32, f32)],
+    torque_nm: f32,
+    limit_a: Option<f32>,
+) -> Option<f32> {
+    if !torque_nm.is_finite() || points.is_empty() || points.len() > 32 {
+        return None;
+    }
+    let mut inverse = [(0.0f32, 0.0f32); 32];
+    for (dst, &(curr, trq)) in inverse.iter_mut().zip(points.iter()) {
+        *dst = (trq, curr);
+    }
+    let mut current = interpolate_torque(&inverse[..points.len()], torque_nm);
+    if !current.is_finite() {
+        return None;
+    }
+    if let Some(lim) = limit_a.filter(|v| v.is_finite() && *v > 0.0) {
+        current = current.clamp(-lim, lim);
+    }
+    Some(current)
+}
+
 pub fn torque_effort_limits(points: &[(f32, f32)], limit_a: f32) -> Option<(f32, f32)> {
     if !limit_a.is_finite() || limit_a <= 0.0 || points.len() > 32 {
         return None;
@@ -97,5 +127,10 @@ mod tests {
             torque_effort_limits(&[(5.0, 10.0), (10.0, 18.0)], 15.0),
             Some((-18.0, 18.0))
         );
+        let curve = [(0.0, 0.0), (5.0, 10.0), (10.0, 18.0)];
+        let trq = current_to_torque_nm(&curve, -7.5).unwrap();
+        assert!((trq - -14.0).abs() < 1e-5);
+        let iq = torque_to_current_a(&curve, -14.0, Some(12.0)).unwrap();
+        assert!((iq - -7.5).abs() < 1e-5);
     }
 }

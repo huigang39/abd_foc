@@ -1,6 +1,8 @@
 #ifndef FAULT_ACTUATOR_H
 #define FAULT_ACTUATOR_H
 
+#include "math_constants.h"
+
 #include "detection_limits.h"
 
 static void phase_window_clear(DriveState *drive_state) {
@@ -35,7 +37,7 @@ static void phase_check(
     }
     const float delta = angle_wrap_signed(angle - drive_state->phase_previous_angle);
     drive_state->phase_previous_angle = angle;
-    if (fabsf(delta) > PI * 0.5f ||
+    if (fabsf(delta) > MATH_HALF_PI ||
         (fabsf(delta) > 0.0001f && drive_state->phase_direction * delta < 0.0f)) {
         phase_restart(drive_state);
         return;
@@ -59,7 +61,7 @@ static void phase_check(
         phase_restart(drive_state);
         return;
     }
-    if (fabsf(drive_state->phase_span) < TAU * PHASE_TURNS ||
+    if (fabsf(drive_state->phase_span) < MATH_TAU * PHASE_TURNS ||
         drive_state->phase_elapsed_us < PHASE_MIN_WINDOW_US ||
         drive_state->phase_samples < PHASE_MIN_SAMPLES)
         return;

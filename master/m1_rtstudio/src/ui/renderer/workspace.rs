@@ -36,7 +36,6 @@ pub(super) fn render_sidebar_pages_workspace(
     let c_hdr_act = ctx.clone();
     let ws_hdr_act = ws_id.clone();
     let pages_hdr_act = pages.clone();
-    let c_sw = ctx.clone();
     let c_nav = ctx.clone();
     let ws_nav = ws_id.clone();
     let ws_hdr_for_nav = ws_id.clone();
@@ -44,7 +43,6 @@ pub(super) fn render_sidebar_pages_workspace(
     let loading = computed(move || startup.get() != crate::ui::cli_client::StartupStage::Ready);
     let c_page = ctx.clone();
     let ws_sidebar = ws_id.clone();
-    let ws_sidebar_nav = ws_id.clone();
     let ws_toggle = ws_id.clone();
     let ws_page = ws_id;
 
@@ -107,44 +105,35 @@ pub(super) fn render_sidebar_pages_workspace(
                 .w_full()
                 .min_h(px(0.0))
                 .overflow_hidden()
-                .child(
-                    view()
-                        .w(move || {
-                            if c_sw.is_sidebar_collapsed(&ws_sidebar) {
-                                px(SIDEBAR_RAIL_WIDTH)
-                            } else {
-                                px(c_sw.responsive().sidebar_width)
-                            }
-                        })
-                        .h_full()
-                        .flex_shrink_0()
-                        .border_r_1()
-                        .border_color(pal::sidebar_border())
-                        .child({
-                            let pages_sig = c_nav.active_pages;
-                            let selected = computed(move || {
-                                pages_sig
-                                    .get()
-                                    .get(&ws_nav)
-                                    .cloned()
-                                    .unwrap_or_else(|| "overview".into())
-                            });
-                            dynamic(move || {
-                                let collapsed = c_nav.is_sidebar_collapsed(&ws_sidebar_nav);
-                                let target = c_nav.clone();
-                                let name = ws_hdr_for_nav.clone();
-                                settings_navigation(
-                                    &c_nav,
-                                    &sidebar_title,
-                                    "page",
-                                    &groups,
-                                    selected,
-                                    collapsed,
-                                    move |page| target.navigate_page(Some(&name), &page),
-                                )
-                            })
-                        }),
-                )
+                .child(collapsible_sidebar_shell(
+                    ctx,
+                    ws_sidebar,
+                    |c| c.responsive().sidebar_width,
+                    move |visually_collapsed| {
+                        let pages_sig = c_nav.active_pages;
+                        let selected = computed(move || {
+                            pages_sig
+                                .get()
+                                .get(&ws_nav)
+                                .cloned()
+                                .unwrap_or_else(|| "overview".into())
+                        });
+                        view().child(dynamic(move || {
+                            let collapsed = visually_collapsed.get();
+                            let target = c_nav.clone();
+                            let name = ws_hdr_for_nav.clone();
+                            settings_navigation(
+                                &c_nav,
+                                &sidebar_title,
+                                "page",
+                                &groups,
+                                selected,
+                                collapsed,
+                                move |page| target.navigate_page(Some(&name), &page),
+                            )
+                        }))
+                    },
+                ))
                 .child(
                     view()
                         .flex()
@@ -232,7 +221,7 @@ fn configuration_columns(
 ) -> AnyElement {
     let style = crate::ui::theme::live::current();
     let gap = px(f32::from(style.layout.gap));
-    if split == 0 || split >= cards.len() {
+    if split == 0 || split > cards.len() {
         return view()
             .flex()
             .flex_col()
@@ -279,6 +268,9 @@ fn configuration_columns(
 }
 
 pub(super) fn grouped_configuration_cards(cards: Vec<(usize, AnyElement)>) -> AnyElement {
+    if cards.is_empty() {
+        return view().into_element();
+    }
     let total: usize = cards.iter().map(|(n, _)| n + 2).sum();
     let mut left = 0;
     let split = (1..cards.len())
@@ -286,7 +278,7 @@ pub(super) fn grouped_configuration_cards(cards: Vec<(usize, AnyElement)>) -> An
             left += cards[i - 1].0 + 2;
             total.abs_diff(left * 2)
         })
-        .unwrap_or_default();
+        .unwrap_or(1);
     configuration_columns(
         cards.into_iter().map(|(_, card)| card).collect(),
         split,
@@ -579,9 +571,7 @@ pub(super) fn settings_navigation(
             .w_full()
             .p_1p5()
             .gap_1()
-            .indicator_class(
-                "inset-x-[6px] rounded-[8px] shadow-xs transition-all ease-spring-[540,36]",
-            )
+            .indicator_class(crate::ui::theme::SIDEBAR_RAIL_INDICATOR_CLASS)
             .indicator_style(|s| {
                 s.bg(pal::brand_soft())
                     .border_1()
@@ -628,9 +618,7 @@ pub(super) fn settings_navigation(
         .w_full()
         .p_2p5()
         .gap_1()
-        .indicator_class(
-            "inset-x-[10px] rounded-[7px] shadow-xs transition-all ease-spring-[540,36]",
-        )
+        .indicator_class(crate::ui::theme::SIDEBAR_NAV_INDICATOR_CLASS)
         .indicator_style(|s| {
             s.bg(pal::brand_soft())
                 .border_1()
@@ -806,4 +794,82 @@ pub(super) fn settings_navigation(
         .bg(pal::sidebar_bg())
         .child(nav_tabs)
         .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_core::{ApproxTextEngine, Core, MountItem, element::Root};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+    struct GroupedCardsProps {
+        two_cards: bool,
+    }
+
+    #[component]
+    fn GroupedCardsFixture(props: GroupedCardsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+        let mut cards = vec![(
+            2,
+            view()
+                .test_id("card-left")
+                .w_full()
+                .h(px(80.0))
+                .child(text("速度源"))
+                .into_element(),
+        )];
+        if props.two_cards {
+            cards.push((
+                3,
+                view()
+                    .test_id("card-right")
+                    .w_full()
+                    .h(px(100.0))
+                    .child(text("PD 环"))
+                    .into_element(),
+            ));
+        }
+        view().w_full().child(grouped_configuration_cards(cards))
+    }
+
+    fn measure_left_card(viewport_w: f32, two_cards: bool) -> (f32, f32) {
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(viewport_w), px(240.0)));
+        core.mount_root(&Root::new::<GroupedCardsFixture>(move || {
+            GroupedCardsProps { two_cards }
+        }));
+        let mount = core.commit().unwrap();
+        let id = mount
+            .items
+            .iter()
+            .find_map(|item| match item {
+                MountItem::ViewProps { id, props }
+                    if props.test_id.as_deref() == Some("card-left") =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .expect("card-left");
+        let b = core.measure(id).unwrap();
+        (b.page.x.0, b.frame.size.width.0)
+    }
+
+    #[test]
+    fn single_grouped_card_keeps_same_left_column_slot_as_two_cards() {
+        let (two_x, two_w) = measure_left_card(1400.0, true);
+        let (one_x, one_w) = measure_left_card(1400.0, false);
+        assert!(
+            (two_x - one_x).abs() < 0.5 && (two_w - one_w).abs() < 0.5,
+            "single card ({one_x}, {one_w}) should keep exact left-column slot of two cards ({two_x}, {two_w})"
+        );
+        assert!(
+            one_w < 720.0,
+            "single card on wide viewport should occupy left half-column, got {one_w}"
+        );
+
+        let (narrow_x, narrow_w) = measure_left_card(700.0, false);
+        assert!(
+            narrow_x.abs() < 0.5 && (narrow_w - 700.0).abs() < 0.5,
+            "single card on narrow viewport should fill full width, got ({narrow_x}, {narrow_w})"
+        );
+    }
 }

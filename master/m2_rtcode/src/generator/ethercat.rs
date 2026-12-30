@@ -671,11 +671,11 @@ mod tests {
     fn hpm5e_sii_uses_on_chip_bus_pdi_control_and_updates_crc() {
         let p = protocol();
         let stm_sii = sii_for_pdi(p, "NEO_TEST", 0x82);
-        let hpm_sii = sii_for_pdi(p, "YITA_100P", 0x80);
+        let hpm_sii = sii_for_pdi(p, "YITA_100P_C", 0x80);
         assert_eq!(stm_sii[0], 0x82);
         assert_eq!(hpm_sii[0], 0x80);
         assert_ne!(stm_sii[14], hpm_sii[14]);
-        let hpm_xml = esi_for_pdi(p, "YITA_100P", 0x80);
+        let hpm_xml = esi_for_pdi(p, "YITA_100P_C", 0x80);
         assert!(hpm_xml.contains("<ConfigData>800204440500FF00000040C00000</ConfigData>"));
     }
 }

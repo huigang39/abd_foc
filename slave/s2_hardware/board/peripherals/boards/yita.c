@@ -233,7 +233,7 @@ static bool pwm_init(void) {
     }
     pwmv2_shadow_register_unlock(HPM_PWM0);
     pwmv2_set_shadow_val(HPM_PWM0, 0, period_ticks - 1, 0, false);
-    pwmv2_set_shadow_val(HPM_PWM0, 9, 1, 0, false);
+    pwmv2_set_shadow_val(HPM_PWM0, 9, (period_ticks - 1u) >> 1, 0, false);
     for (unsigned p = 0; p < 3; ++p) {
         pwmv2_disable_counter(HPM_PWM0, p);
         pwmv2_reset_counter(HPM_PWM0, p);

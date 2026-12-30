@@ -478,21 +478,21 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
         }
         "calibration_050f" => {
             let cal_p = &config["instances"]["algo-calibration"]["parameters"];
-            if let Some(velocity) = cal_p["rippleVelocityRadS"]
+            if let Some(velocity) = cal_p["harmonicReducerTorqueRippleVelocityRadS"]
                 .as_f64()
                 .filter(|v| v.is_finite() && *v > 0.0)
             {
-                let factor = rule["detection"]["rippleMaxFactor"]
+                let factor = rule["detection"]["harmonicReducerTorqueRippleMaxFactor"]
                     .as_f64()
                     .filter(|v| v.is_finite() && *v >= 1.0)
                     .unwrap_or(2.5);
-                let min_lim = rule["detection"]["rippleMinLimit"]
+                let min_lim = rule["detection"]["harmonicReducerTorqueRippleMinLimit"]
                     .as_f64()
                     .filter(|v| v.is_finite() && *v > 0.0)
                     .unwrap_or(0.2);
                 out.push(readonly_fault_field(
                     fid,
-                    "rippleVelocityLimitRadS",
+                    "harmonicReducerTorqueRippleVelocityLimitRadS",
                     "辨识速度上限",
                     "number",
                     "rad/s",

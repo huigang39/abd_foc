@@ -192,7 +192,7 @@ fn decorates_serial_sensor_status_and_builds_sensor_faults() {
     });
     decorate(&mut data);
     assert_eq!(data["statusSummary"]["shortLabel"], "采集中");
-    assert_eq!(data["statusSummary"]["label"], "采集中 · Serial");
+    assert_eq!(data["statusSummary"]["label"], "采集中 · 串口");
     assert_eq!(data["statusSummary"]["tone"], "success");
 
     data["statusSummary"]["state"] = json!("warning");
@@ -233,8 +233,8 @@ fn communication_card_renders_right_below_foc_with_status_codes_and_counters() {
         "statusSummary": { "state": "ready", "faultBits": 0, "shortLabel": "就绪", "tone": "success" },
         "diagnostics": { "sample": sample, "stale": false },
         "communication": {
-            "transport": "jlink",
-            "transportLabel": "J-Link",
+            "transport": "debugger",
+            "transportLabel": "调试器",
             "modeLabel": "HSS",
             "speedLabel": "11941 kHz",
             "realtimeMode": "high_performance",
@@ -261,7 +261,7 @@ fn communication_card_renders_right_below_foc_with_status_codes_and_counters() {
     assert_eq!(cards[2]["id"], "communication");
     assert_eq!(cards[2]["title"], "通信");
     assert_eq!(cards[2]["frequency"], "1000 Hz");
-    assert_eq!(cards[2]["meta"], "J-Link · HSS · 11941 kHz");
+    assert_eq!(cards[2]["meta"], "调试器 · HSS · 11941 kHz");
     assert_eq!(cards[2]["badgeLabel"], "指令异常");
     assert_eq!(cards[2]["badgeTone"], "danger");
     assert_eq!(cards[2]["metrics"].as_array().unwrap().len(), 8);

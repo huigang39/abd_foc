@@ -1,11 +1,5 @@
 use super::{RtscopeDaemonState, SampleRing};
-use std::{
-    fs::{self, File},
-    io::{self, BufWriter, Write},
-    path::PathBuf,
-};
-
-const CSV_BUF_BYTES: usize = 64 * 1024;
+use std::path::PathBuf;
 
 pub(super) fn write_csv_snapshot(
     samples: &SampleRing,
@@ -16,42 +10,7 @@ pub(super) fn write_csv_snapshot(
         Some(p) if !p.trim().is_empty() => PathBuf::from(p),
         _ => std::env::temp_dir().join("rtscope").join("capture.csv"),
     };
-    let save = || -> io::Result<()> {
-        if let Some(parent) = out_path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-            fs::create_dir_all(parent)?;
-        }
-        if channels.iter().any(|name| name.contains(['\r', '\n'])) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "通道名不能含换行符",
-            ));
-        }
-        let mut csv = BufWriter::with_capacity(CSV_BUF_BYTES, File::create(&out_path)?);
-        csv.write_all(b"time_s")?;
-        for name in channels {
-            if name.contains([',', '"']) {
-                write!(csv, ",\"{}\"", name.replace('"', "\"\""))?;
-            } else {
-                write!(csv, ",{name}")?;
-            }
-        }
-        csv.write_all(b"\n")?;
-        let nrows = samples.len();
-        let ncols = channels.len();
-        for row_i in 0..nrows {
-            write!(csv, "{:.6}", samples.time_at(row_i))?;
-            for col in 0..ncols {
-                if let Some(value) = samples.value_at(row_i, col).filter(|v| v.is_finite()) {
-                    write!(csv, ",{value:.6}")?;
-                } else {
-                    csv.write_all(b",")?;
-                }
-            }
-            csv.write_all(b"\n")?;
-        }
-        csv.flush()
-    };
-    save().map_err(|e| format!("导出 CSV 失败: {e}"))?;
+    samples.write_csv(channels, &out_path)?;
     Ok(out_path)
 }
 

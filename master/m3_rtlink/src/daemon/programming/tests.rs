@@ -120,9 +120,9 @@ fn erase_backup_validates_region_connection_and_storage_range() {
     assert!(erase_backup(&mut state, &json!({"region": 9}), &|_| {}).is_err());
     assert!(erase_backup(&mut state, &json!({"region": 0}), &|_| {}).is_err());
     state.connected = true;
-    state.transport = "canfd".into();
+    state.transport = "can".into();
     assert!(erase_backup(&mut state, &json!({"region": 0}), &|_| {}).is_err());
-    state.transport = "jlink".into();
+    state.transport = "debugger".into();
     assert!(erase_backup(&mut state, &json!({"region": 1}), &|_| {}).is_err());
 
     let ranges = vec![
