@@ -1,7 +1,5 @@
 use super::*;
-use crate::runtime_configuration::{
-    child_visible, fixed_children, fixed_function, legacy_child, legacy_consumers,
-};
+use crate::runtime_configuration::{child_visible, fixed_children, fixed_function};
 use std::collections::{HashMap, HashSet};
 const MODULES: &[&str] = &["algo-observer", "algo-filter", "algo-compensator"];
 fn repeatable(child: &Value) -> bool {
@@ -165,8 +163,12 @@ fn receiving(resource: &Value) -> bool {
     if resource["kind"] == "adc" {
         return pins.as_object().is_some_and(|pins| {
             pins.iter().any(|(key, value)| {
-                (key.starts_with("INP") || key.starts_with("INN"))
-                    && key[3..].bytes().all(|b| b.is_ascii_digit())
+                key.strip_prefix("INP")
+                    .or_else(|| key.strip_prefix("INN"))
+                    .or_else(|| key.strip_prefix("IN"))
+                    .is_some_and(|rest| {
+                        !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
+                    })
                     && configured(value)
             })
         });
@@ -486,28 +488,7 @@ fn child_issues(project: &Value) -> Vec<Value> {
                         child,
                     );
                 }
-            } else if !matches!(text(&child["type"]), "smo" | "flux") {
-                child_issue(
-                    &mut issues,
-                    &format!("algorithm-legacy-function-{id}"),
-                    "pending",
-                    "旧功能待替换",
-                    "此旧配置不能等价映射到现有固定功能, 配置已保留, 请替换或移除",
-                    module,
-                    child,
-                );
             }
-        }
-        if *module == "algo-compensator" && child["compiled"] == true && legacy_child(child) {
-            child_issue(
-                &mut issues,
-                &format!("algorithm-legacy-compensation-{id}"),
-                "pending",
-                "旧补偿连接待替换",
-                "补偿器使用固定输入, 旧自定义连接已保留, 请替换或移除",
-                module,
-                child,
-            );
         }
         if counts[id] > 1 {
             child_issue(
@@ -953,119 +934,6 @@ pub(super) fn calibration_source_available(project: &Value, source: &str) -> boo
     }
     independent(project, &reference, &bad, &mut HashSet::new())
 }
-fn paths(project: &Value) -> Vec<Value> {
-    let mut issues = Vec::new();
-    let paths = array(&parameters(project, "app-fault")["protectionPaths"]);
-    let mut fields = HashMap::new();
-    for s in array(&project["design"]["structures"])
-        .iter()
-        .filter(|s| enabled(project, text(&s["owner"])))
-    {
-        for f in array(&s["fields"]) {
-            for n in 0..f["count"].as_u64().unwrap_or(1).min(256) {
-                fields.insert(format!("{}:{}:{n}", text(&s["id"]), text(&f["id"])), f);
-            }
-        }
-    }
-    let mut add = |id: &str, level: &str, message: &str| {
-        issues.push(issue(
-            &format!("algorithm-path-{id}"),
-            level,
-            "算法保护路径",
-            message,
-            "app-fault",
-            "protectionPaths",
-        ))
-    };
-    for p in paths
-        .iter()
-        .filter(|p| p["compiled"] == true && p["enabled"] == true)
-    {
-        let id = text(&p["id"]);
-        let left = fields.get(text(&p["field"]));
-        if left.is_none() {
-            add(
-                &format!("{id}-field"),
-                "pending",
-                "选择已编译模块中的数据字段",
-            );
-        }
-        if p["operator"] != "invalid"
-            && p["comparisonSource"] == "constant"
-            && p["threshold"].is_null()
-        {
-            add(&format!("{id}-threshold"), "pending", "填写比较值");
-        }
-        if left.is_some_and(|f| f["type"] == "bool") && !matches!(text(&p["operator"]), "eq" | "ne")
-        {
-            add(
-                &format!("{id}-operator"),
-                "error",
-                "布尔字段使用等于或不等于条件",
-            );
-        }
-        if p["operator"] != "invalid" && p["comparisonSource"] == "field" {
-            if let Some(right) = fields.get(text(&p["comparisonField"])) {
-                if let Some(left) = left {
-                    if left["unit"] != right["unit"] {
-                        add(
-                            &format!("{id}-unit"),
-                            "error",
-                            "两侧字段单位不一致, 需先换算",
-                        );
-                    }
-                    if (left["type"] == "bool") != (right["type"] == "bool") {
-                        add(
-                            &format!("{id}-type"),
-                            "error",
-                            "布尔字段与数值字段不能直接比较",
-                        );
-                    }
-                }
-            } else {
-                add(
-                    &format!("{id}-comparison"),
-                    "pending",
-                    "选择有效比较数据字段",
-                );
-            }
-        }
-        if p["action"] == "asc" {
-            add(
-                &format!("{id}-asc"),
-                "error",
-                "三相短路制动尚未接入独立功率级适配和进入退出逻辑",
-            );
-        }
-    }
-    if paths.iter().any(|p| p["compiled"] == true) {
-        add(
-            "implementation",
-            "error",
-            "自定义算法保护路径尚未接入生成器, 不能生成可用保护代码",
-        );
-    }
-    issues
-}
 pub(super) fn validate(project: &Value) -> Vec<Value> {
-    let mut issues = child_issues(project);
-    issues.extend(paths(project));
-    for binding in legacy_consumers(project) {
-        let key = text(&binding["paramKey"]);
-        let mut value = issue(
-            &format!("signal-consumer-{key}"),
-            "pending",
-            "旧连接待替换",
-            format!(
-                "\"{}\"仍保留旧信号连接\"{}\". 请在\"控制环\"中显式移除旧连接, 再使用固定功能配置; 旧连接不会自动执行",
-                text(&binding["label"]),
-                text(&binding["signalLabel"])
-            ),
-            text(&binding["moduleId"]),
-            key,
-        );
-        value["code"] = "legacy-consumer-binding".into();
-        issues.push(value);
-    }
-    issues
+    child_issues(project)
 }

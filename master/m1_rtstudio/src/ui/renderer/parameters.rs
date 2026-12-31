@@ -247,6 +247,10 @@ fn parameter_table_sized_with_value(
         ParameterColumns::Plain => (0., 156., 240., 136.),
     };
     let has_index = base_index_width > 0.;
+    let has_range = !matches!(columns, ParameterColumns::Plain)
+        || rows.iter().any(|row| {
+            !row.span_range && !row.range.is_empty() && row.range != "-" && row.range != "—"
+        });
     let own_index_width = if has_index {
         rows.iter()
             .filter_map(|row| row.index.as_deref())
@@ -260,9 +264,13 @@ fn parameter_table_sized_with_value(
     let own_label_width = estimate_label_width(&rows, base_label_width, max_label_width)
         .max(min_label_width.unwrap_or(0.0))
         .min(max_label_width);
-    let own_range_width = estimate_range_width(&rows, max_range_width)
-        .max(min_range_width.unwrap_or(0.0))
-        .min(max_range_width);
+    let own_range_width = if has_range {
+        estimate_range_width(&rows, max_range_width)
+            .max(min_range_width.unwrap_or(0.0))
+            .min(max_range_width)
+    } else {
+        0.
+    };
     let is_stored = matches!(columns, ParameterColumns::Stored { .. });
     let is_compact = matches!(
         columns,
@@ -332,7 +340,7 @@ fn parameter_table_sized_with_value(
             text(value_heading)
                 .flex_1()
                 .min_w(px(value_width))
-                .pr_3()
+                .when(has_range, |t| t.pr_3())
                 .whitespace_nowrap()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
@@ -343,22 +351,24 @@ fn parameter_table_sized_with_value(
                 .min_w(px(value_width))
                 .flex_grow(0.0)
                 .flex_shrink(1.0)
-                .pr_3()
+                .when(has_range, |t| t.pr_3())
                 .whitespace_nowrap()
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal::TEXT_MUTED)
         })
-        .child(
-            text(if is_stored { "单位" } else { "范围" })
-                .w(move || px(resolved.get().3))
-                .flex_shrink_0()
-                .text_right()
-                .whitespace_nowrap()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(pal::TEXT_MUTED),
-        );
+        .when(has_range, |header| {
+            header.child(
+                text(if is_stored { "单位" } else { "范围" })
+                    .w(move || px(resolved.get().3))
+                    .flex_shrink_0()
+                    .text_right()
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal::TEXT_MUTED),
+            )
+        });
 
     let has_span = rows.iter().any(|row| row.span_range);
     let total = rows.len();
@@ -454,7 +464,7 @@ fn parameter_table_sized_with_value(
                 view()
                     .flex_1()
                     .min_w(px(value_width))
-                    .pr_3()
+                    .when(has_range, |v| v.pr_3())
                     .child(view().w_full().min_w(px(0.0)).child(ctrl))
             } else {
                 view()
@@ -462,18 +472,20 @@ fn parameter_table_sized_with_value(
                     .min_w(px(value_width))
                     .flex_grow(0.0)
                     .flex_shrink(1.0)
-                    .pr_3()
+                    .when(has_range, |v| v.pr_3())
                     .child(view().w_full().min_w(px(0.0)).child(ctrl))
             };
-            row.child(val_cell).child(
-                text(range_txt)
-                    .w(move || px(resolved.get().3))
-                    .flex_shrink_0()
-                    .text_right()
-                    .app_class("tabular-nums")
-                    .text_xs()
-                    .text_color(pal::TEXT_SECONDARY),
-            )
+            row.child(val_cell).when(has_range, |r| {
+                r.child(
+                    text(range_txt)
+                        .w(move || px(resolved.get().3))
+                        .flex_shrink_0()
+                        .text_right()
+                        .app_class("tabular-nums")
+                        .text_xs()
+                        .text_color(pal::TEXT_SECONDARY),
+                )
+            })
         };
         body = body.child(row);
     }
@@ -484,12 +496,13 @@ fn parameter_table_sized_with_value(
         .w_full()
         .min_w(move || {
             let (iw, lw, _, rw) = resolved.get();
+            let eff_rw = if has_range { rw } else { 0.0 };
             px(iw
                 + lw
                 + if has_span {
-                    (value_width + rw).max(256.)
+                    (value_width + eff_rw).max(256.)
                 } else {
-                    value_width + rw
+                    value_width + eff_rw
                 }
                 + 28.)
         })
@@ -536,9 +549,9 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
                 }
                 let raw_lbl = item["label"].as_str().unwrap_or("");
                 let lbl = dc.interpolate(raw_lbl);
-                let is_disabled = item["readonly"].as_bool() == Some(true)
-                    || (item.get("disabledWhen").is_some_and(|dw| !dw.is_null())
-                        && dc.eval_when(&item["disabledWhen"]));
+                let is_readonly = item["readonly"].as_bool() == Some(true);
+                let is_disabled = item.get("disabledWhen").is_some_and(|dw| !dw.is_null())
+                    && dc.eval_when(&item["disabledWhen"]);
                 let index = item["valuePath"]
                     .as_str()
                     .filter(|_| !project_only && item["projectOnly"] != true)
@@ -547,7 +560,7 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
                 if item["requiresSdo"] == true && index.is_none() {
                     continue;
                 }
-                out.push((idx, lbl, is_disabled, index));
+                out.push((idx, lbl, is_readonly, is_disabled, index));
             }
             out
         })
@@ -571,19 +584,27 @@ pub(super) fn render_param_table_block(ctx: &StudioCtx, block: &Value) -> AnyEle
         }
         let active_rows = rows_meta.get();
         let mut rows = Vec::with_capacity(active_rows.len());
-        for (idx, lbl, is_disabled, index) in active_rows {
+        for (idx, lbl, is_readonly, is_disabled, index) in active_rows {
             let item = &items[idx];
             if item["kind"] == "dynamic_fields" {
                 let code = c.code_state.get();
-                append_schema_rows(
+                append_schema_rows_with_mode(
                     &mut rows,
                     &c,
                     project_schema_fields(&code, item),
+                    is_readonly,
                     is_disabled,
                 );
                 continue;
             }
-            rows.push(template_parameter_row(&c, item, lbl, index, is_disabled));
+            rows.push(template_parameter_row_with_mode(
+                &c,
+                item,
+                lbl,
+                index,
+                is_readonly,
+                is_disabled,
+            ));
         }
         if matches!(columns, ParameterColumns::Indexed { .. }) {
             sort_rows_by_sdo_index(&mut rows);
@@ -607,6 +628,17 @@ pub(super) fn template_parameter_row(
     index: Option<String>,
     is_disabled: bool,
 ) -> ParameterRow {
+    template_parameter_row_with_mode(ctx, item, lbl, index, false, is_disabled)
+}
+
+fn template_parameter_row_with_mode(
+    ctx: &StudioCtx,
+    item: &Value,
+    lbl: String,
+    index: Option<String>,
+    is_readonly: bool,
+    is_disabled: bool,
+) -> ParameterRow {
     let control_kind = item["control"].as_str().unwrap_or("text");
     let range_txt = if let Some(range) = item["rangeText"].as_str().filter(|s| !s.is_empty()) {
         range.to_owned()
@@ -623,7 +655,7 @@ pub(super) fn template_parameter_row(
     bare["label"] = json!("");
     bare["bareControl"] = json!(true);
     bare["maxWidth"] = json!(0.0);
-    if is_disabled {
+    if is_readonly || is_disabled {
         bare["readonly"] = json!(true);
     }
     let mut editor = ctx.clone();
@@ -690,36 +722,62 @@ pub(super) fn append_schema_rows<'a>(
     fields: impl IntoIterator<Item = &'a Value>,
     readonly: bool,
 ) {
+    append_schema_rows_with_mode(rows, ctx, fields, false, readonly);
+}
+
+fn append_schema_rows_with_mode<'a>(
+    rows: &mut Vec<ParameterRow>,
+    ctx: &StudioCtx,
+    fields: impl IntoIterator<Item = &'a Value>,
+    force_readonly: bool,
+    force_disabled: bool,
+) {
     for f in fields {
         let lbl = f["label"].as_str().unwrap_or("").to_owned();
         let ty = f["type"].as_str().unwrap_or("number");
-        let f_disabled =
-            f["disabled"].as_bool() == Some(true) || f["readonly"].as_bool() == Some(true);
-        let eff_readonly = readonly || f_disabled;
-        let range_txt = f["rangeText"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                if matches!(ty, "number" | "integer") {
-                    format_range_bounds(
-                        f["min"].as_f64(),
-                        f["exclusiveMin"].as_bool().unwrap_or(false),
-                        f["max"].as_f64(),
-                    )
-                } else {
-                    "-".into()
-                }
-            });
+        let f_disabled = !force_readonly
+            && (f["disabled"].as_bool() == Some(true) || f["readonly"].as_bool() == Some(true));
+        let eff_readonly = force_readonly || force_disabled || f_disabled;
+        let row_disabled = force_disabled || f_disabled;
+        let range_txt = if force_readonly {
+            "-".into()
+        } else {
+            f["rangeText"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    if matches!(ty, "number" | "integer") {
+                        format_range_bounds(
+                            f["min"].as_f64(),
+                            f["exclusiveMin"].as_bool().unwrap_or(false),
+                            f["max"].as_f64(),
+                        )
+                    } else {
+                        "-".into()
+                    }
+                })
+        };
         let mut editor = ctx.clone();
         editor.indexed_field = f["sdoIndex"].is_string();
-        let ctrl = render_schema_descriptor_control(&editor, f, eff_readonly);
+        let ctrl = if force_readonly && ty == "select" {
+            let val = &f["value"];
+            let label = f["options"]
+                .as_array()
+                .and_then(|opts| opts.iter().find(|o| o["value"] == *val))
+                .and_then(|o| o["label"].as_str())
+                .or_else(|| val.as_str())
+                .unwrap_or("-");
+            text_input_box(label, "", true, |_| {}).into_element()
+        } else {
+            render_schema_descriptor_control(&editor, f, eff_readonly)
+        };
         rows.push(ParameterRow {
             index: f["sdoIndex"].as_str().map(str::to_owned),
             name: lbl,
             field: ctrl,
             range: range_txt,
-            disabled: eff_readonly,
+            disabled: row_disabled,
             span_range: matches!(ty, "multiselect" | "array"),
         });
     }
@@ -1319,7 +1377,6 @@ mod tests {
     fn TorqueAlignmentView(_props: TorqueAlignmentProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         let model_opts = [
             json!({"value": "kw", "label": "坤维"}),
-            json!({"value": "xh", "label": "星汇"}),
             json!({"value": "ld", "label": "蓝点"}),
             json!({"value": "smh", "label": "三木禾"}),
         ];

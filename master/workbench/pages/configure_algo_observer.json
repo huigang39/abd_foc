@@ -39,12 +39,6 @@
           "fieldsPath": "$code/sensorlessFields"
         }
       ]
-    },
-    {
-      "kind": "catalog_module",
-      "moduleId": "algo-observer",
-      "hideToggle": true,
-      "onlyGrouped": true
     }
   ]
 }

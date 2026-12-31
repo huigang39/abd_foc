@@ -1,5 +1,8 @@
 use super::*;
-use crate::ui::state::sdo::{SdoAction, grouped_label};
+use crate::ui::{
+    state::sdo::{SdoAction, grouped_label},
+    widgets::sdo_num_input_box,
+};
 
 pub(super) fn render_device_table(
     ctx: &StudioCtx,
@@ -161,9 +164,12 @@ pub(super) fn render_device_table(
                 }
             },
         ));
+    let c_tpl = ctx.clone();
     let cr = ctx.clone();
+    let cw = ctx.clone();
     let cs = ctx.clone();
     let ct = ctx.clone();
+    let selected_template: Signal<Option<String>> = signal(None);
     let header = page_header_bar()
         .child(
             view()
@@ -205,7 +211,9 @@ pub(super) fn render_device_table(
             }
             let sdo_pending = cr.sdo_pending;
             let conn_pending = cr.connection_pending;
+            let c_tpl = c_tpl.clone();
             let cr = cr.clone();
+            let cw = cw.clone();
             let cs = cs.clone();
             let ct = ct.clone();
             view()
@@ -214,6 +222,118 @@ pub(super) fn render_device_table(
                 .items_center()
                 .gap_1p5()
                 .flex_shrink_0()
+                .child(dynamic(move || {
+                    let c_tpl = c_tpl.clone();
+                    let cur_src = source.get();
+                    if cur_src != "firmware" {
+                        return view().into_element();
+                    }
+                    let lf = c_tpl.link_full.get();
+                    let has_writable = lf["sdoEntries"]
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().any(is_live_entry));
+                    if !has_writable {
+                        return view().into_element();
+                    }
+                    let code = c_tpl.code_state.get();
+                    let cur_mcu = code["configuration"]["target"]["mcu"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_ascii_uppercase();
+                    let mut opts: Vec<Value> = code["presets"]["workspaceProjects"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|row| {
+                            let row_mcu = row["note"]
+                                .as_str()
+                                .unwrap_or_default()
+                                .to_ascii_uppercase();
+                            cur_mcu.is_empty()
+                                || row_mcu.is_empty()
+                                || row_mcu.starts_with(&cur_mcu)
+                                || cur_mcu.starts_with(&row_mcu)
+                        })
+                        .filter_map(|row| {
+                            let path = row["path"].as_str().filter(|s| !s.is_empty())?;
+                            let label = row["label"]
+                                .as_str()
+                                .or_else(|| row["value"].as_str())
+                                .unwrap_or(path);
+                            let upper = label.to_ascii_uppercase();
+                            let group = row["group"].as_str().unwrap_or_default();
+                            let family = if upper.starts_with("NEO") || group == "FFTAI" {
+                                "NEO"
+                            } else if upper.starts_with("YITA") || group == "YITA" {
+                                "YITA"
+                            } else {
+                                group
+                            };
+                            Some(json!({"value": path, "label": label, "note": family}))
+                        })
+                        .collect();
+                    opts.sort_by(|a, b| {
+                        let lhs = a["label"].as_str().unwrap_or_default();
+                        let rhs = b["label"].as_str().unwrap_or_default();
+                        let key = |s: &str| {
+                            let mut parts: Vec<(u8, u64, String)> = Vec::new();
+                            let bytes = s.as_bytes();
+                            let mut i = 0;
+                            while i < bytes.len() {
+                                if bytes[i].is_ascii_digit() {
+                                    let start = i;
+                                    while i < bytes.len() && bytes[i].is_ascii_digit() {
+                                        i += 1;
+                                    }
+                                    let n = s[start..i].parse::<u64>().unwrap_or(0);
+                                    parts.push((1, n, String::new()));
+                                } else {
+                                    let start = i;
+                                    while i < bytes.len() && !bytes[i].is_ascii_digit() {
+                                        i += 1;
+                                    }
+                                    parts.push((0, 0, s[start..i].to_ascii_lowercase()));
+                                }
+                            }
+                            parts
+                        };
+                        key(lhs).cmp(&key(rhs))
+                    });
+                    if opts.is_empty() {
+                        return view().into_element();
+                    }
+                    let busy =
+                        sdo_pending.get().is_some() || conn_pending.get() || pending_source.get();
+                    let selected = selected_template
+                        .get()
+                        .map(Value::String)
+                        .unwrap_or(Value::Null);
+                    let opts_commit = opts.clone();
+                    view()
+                        .w(px(248.0))
+                        .flex_shrink_0()
+                        .child(crate::ui::widgets::dropdown_with_commit(
+                            &selected,
+                            &opts,
+                            "预设模板",
+                            248.0,
+                            busy,
+                            move |val| {
+                                let Some(path) = val.as_str().filter(|s| !s.is_empty()) else {
+                                    return;
+                                };
+                                let label = opts_commit
+                                    .iter()
+                                    .find(|o| o["value"].as_str() == Some(path))
+                                    .and_then(|o| o["label"].as_str())
+                                    .unwrap_or(path)
+                                    .to_owned();
+                                selected_template.set(Some(path.to_owned()));
+                                c_tpl.apply_sdo_template(path.to_owned(), label);
+                            },
+                        ))
+                        .into_element()
+                }))
                 .child(dynamic(move || {
                     let cr = cr.clone();
                     let busy =
@@ -227,6 +347,64 @@ pub(super) fn render_device_table(
                     )
                 }))
                 .child(dynamic(move || {
+                    let cw = cw.clone();
+                    let busy =
+                        sdo_pending.get().is_some() || conn_pending.get() || pending_source.get();
+                    let is_enabled = enabled.get();
+                    let drafts = cw.sdo_drafts.get();
+                    let has_drafts = !drafts.is_empty();
+                    let lf = cw.link_full.get();
+                    let rows_opt = lf["sdoEntries"].as_array();
+                    let has_writable = rows_opt.is_some_and(|rows| rows.iter().any(is_live_entry));
+                    let draft_needs_disabled = is_enabled
+                        && has_drafts
+                        && rows_opt.is_some_and(|rows| {
+                            rows.iter().any(|row| {
+                                row["requiresDisabled"] == true
+                                    && row["id"]
+                                        .as_str()
+                                        .is_some_and(|key| drafts.contains_key(key))
+                            })
+                        });
+                    let tip = if draft_needs_disabled {
+                        Some("包含需停机修改的参数, 请先失能后再写入 RAM".to_owned())
+                    } else if has_drafts {
+                        Some(format!(
+                            "将 {} 项修改写入设备 RAM (掉电不保存)",
+                            drafts.len()
+                        ))
+                    } else if has_writable {
+                        Some("修改下方参数后点击写入设备 RAM".to_owned())
+                    } else {
+                        None
+                    };
+                    view()
+                        .child(action_btn(
+                            "写入",
+                            Some("download"),
+                            if has_drafts && !draft_needs_disabled && !busy {
+                                BtnTone::Primary
+                            } else {
+                                BtnTone::Outline
+                            },
+                            !has_writable || busy || !has_drafts || draft_needs_disabled,
+                            move || SdoAction::Write.send(&cw, json!({})),
+                        ))
+                        .when_some(tip, |v, tip_txt| {
+                            v.tooltip(
+                                view()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(5.))
+                                    .bg(pal::POPOVER_BG)
+                                    .border_1()
+                                    .border_color(pal::control_border())
+                                    .child(text(tip_txt).text_xs().text_color(pal::TEXT_PRIMARY)),
+                            )
+                        })
+                        .into_element()
+                }))
+                .child(dynamic(move || {
                     let cs = cs.clone();
                     let cur_src = source.get();
                     let default_can_store = matches!(cur_src.as_str(), "firmware" | "coe");
@@ -237,22 +415,34 @@ pub(super) fn render_device_table(
                     let lf = cs.link_full.get();
                     let can_store = default_can_store
                         || (is_device && lf["deviceCapabilities"]["canStoreSdo"] == true);
-                    let pending = lf["sdoEntries"]
+                    let drafts = cs.sdo_drafts.get();
+                    let draft_count = drafts.len();
+                    let pending_flash = lf["sdoEntries"]
                         .as_array()
                         .is_some_and(|rows| rows.iter().any(|row| row["modified"] == true));
+                    let has_unsaved = pending_flash || draft_count > 0;
+                    let tip = if is_enabled {
+                        Some("请先失能后再保存至 Flash".to_owned())
+                    } else if can_store && draft_count > 0 {
+                        Some(format!("将 {draft_count} 项修改直接写入并保存至设备 Flash"))
+                    } else if can_store {
+                        Some("将参数持久化保存至设备 Flash".to_owned())
+                    } else {
+                        None
+                    };
                     view()
                         .child(action_btn(
-                            "写入",
-                            Some("download"),
-                            if pending && !is_enabled && can_store {
+                            "保存",
+                            Some("save"),
+                            if has_unsaved && !is_enabled && can_store && !busy {
                                 BtnTone::Primary
                             } else {
                                 BtnTone::Outline
                             },
                             !can_store || busy || is_enabled,
-                            move || SdoAction::Write.send(&cs, json!({})),
+                            move || SdoAction::Save.send(&cs, json!({})),
                         ))
-                        .when(is_enabled, |v| {
+                        .when_some(tip, |v, tip_txt| {
                             v.tooltip(
                                 view()
                                     .px_2()
@@ -261,11 +451,7 @@ pub(super) fn render_device_table(
                                     .bg(pal::POPOVER_BG)
                                     .border_1()
                                     .border_color(pal::control_border())
-                                    .child(
-                                        text("请先失能后再写入 Flash")
-                                            .text_xs()
-                                            .text_color(pal::TEXT_PRIMARY),
-                                    ),
+                                    .child(text(tip_txt).text_xs().text_color(pal::TEXT_PRIMARY)),
                             )
                         })
                         .into_element()
@@ -594,6 +780,7 @@ fn grouped_body(
                             .w_full()
                             .child(view().element_ref(&top_anchor).w_full().h(px(0.)))
                             .child(dynamic(move || {
+                                let _ = c_tbl.sdo_draft_reset_rev.get();
                                 let is_compact = compact.get();
                                 let rows = entries.get();
                                 let selected = active.get();
@@ -931,6 +1118,14 @@ pub(in crate::ui::renderer) fn parameter_row(
         format_range_bounds(min, excl, max)
     };
     let cur_val = &entry["value"];
+    let eff_val = if offline {
+        cur_val.clone()
+    } else {
+        c_tbl
+            .sdo_drafts
+            .with_untracked(|m| m.get(&key).cloned())
+            .unwrap_or_else(|| cur_val.clone())
+    };
     let locked = motor_enabled && entry["requiresDisabled"] == true;
     let editable = !offline && is_live_entry(entry) && !locked;
 
@@ -982,28 +1177,61 @@ pub(in crate::ui::renderer) fn parameter_row(
     } else if editable {
         if let Some(map) = opts_obj.filter(|m| !m.is_empty()) {
             let dd_opts = sdo_enum_options(map, notes_obj, min, max);
-            let c_wr = c_tbl.clone();
-            let k_wr = key.clone();
-            choice_or_dropdown_select(cur_val, &dd_opts, "-", 0.0, false, move |v| {
-                SdoAction::Stage.send(&c_wr, json!({"key": k_wr, "value": v}));
+            let c_read = c_tbl.clone();
+            let k_read = key.clone();
+            let base_val = cur_val.clone();
+            let entry_draft = entry.clone();
+            dynamic(move || {
+                let active_val = c_read
+                    .sdo_drafts
+                    .with(|m| m.get(&k_read).cloned())
+                    .unwrap_or_else(|| base_val.clone());
+                let c_wr = c_read.clone();
+                let entry_wr = entry_draft.clone();
+                choice_or_dropdown_select(&active_val, &dd_opts, "-", 0.0, false, move |v| {
+                    c_wr.set_sdo_draft(&entry_wr, Some(v));
+                })
             })
+            .into_element()
         } else {
             let c_wr = c_tbl.clone();
-            let k_wr = key.clone();
-            let num_v = cur_val
+            let c_dirty = c_tbl.clone();
+            let k_dirty = key.clone();
+            let entry_draft = entry.clone();
+            let is_int = entry["integer"] == true
+                || matches!(
+                    entry["type"].as_str(),
+                    Some("i8" | "u8" | "i16" | "u16" | "i32" | "u32")
+                );
+            let num_v = eff_val
                 .as_f64()
-                .or_else(|| cur_val.as_bool().map(|b| if b { 1.0 } else { 0.0 }));
-            num_input_box(num_v, &unit, min, excl, max, false, move |n| {
-                SdoAction::Stage.send(&c_wr, json!({"key": k_wr, "value": n}));
-            })
+                .or_else(|| eff_val.as_bool().map(|b| if b { 1.0 } else { 0.0 }));
+            sdo_num_input_box(
+                num_v,
+                &unit,
+                min,
+                excl,
+                max,
+                is_int,
+                false,
+                move || c_dirty.sdo_drafts.with(|m| m.contains_key(&k_dirty)),
+                move |n| {
+                    let next = if is_int {
+                        json!(n.round() as i64)
+                    } else {
+                        json!(n)
+                    };
+                    c_wr.set_sdo_draft(&entry_draft, Some(next));
+                },
+            )
         }
     } else if let Some(map) = opts_obj.filter(|m| !m.is_empty()) {
         let dd_opts = sdo_enum_options(map, notes_obj, min, max);
-        choice_or_dropdown_select(cur_val, &dd_opts, "-", 0.0, true, |_| {})
-    } else if let Some(num_v) = cur_val.as_f64() {
+        choice_or_dropdown_select(&eff_val, &dd_opts, "-", 0.0, true, |_| {})
+    } else if let Some(num_v) = eff_val.as_f64() {
         num_input_box(Some(num_v), &unit, min, excl, max, true, |_| {})
     } else {
-        let clean_disp = format_enum_or_value(cur_val, Some(&entry["options"]));
+        let clean_disp = format_enum_or_value(&eff_val, Some(&entry["options"]));
         view()
             .flex()
             .flex_row()
@@ -1202,5 +1430,137 @@ mod tests {
             .chain(core.commit().iter().flat_map(|b| &b.items))
             .count();
         let _ = updated_12;
+    }
+
+    #[test]
+    fn sdo_header_separates_ram_write_and_flash_save_and_stages_live_edits_when_enabled() {
+        use nsh_core::{
+            ApproxTextEngine, Core, EventKind, EventPayload, MountItem, ViewKind, element::Root,
+        };
+        use std::collections::BTreeMap;
+
+        thread_local! {
+            static DRAFTS: RefCell<BTreeMap<String, Value>> = const { RefCell::new(BTreeMap::new()) };
+        }
+        DRAFTS.with(|d| d.borrow_mut().clear());
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct SdoWriteSaveProps {}
+
+        #[component]
+        fn SdoWriteSaveFixture(_props: SdoWriteSaveProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let ctx = StudioCtx::new_headless(json!({}), false);
+            ctx.link_fast.set(Rc::new(json!({
+                "connected": true,
+                "enabled": true
+            })));
+            ctx.link_full.set(Rc::new(json!({
+                "connected": true,
+                "sdoSource": "firmware",
+                "sdoEntries": [
+                    {
+                        "id": "sdo.4402",
+                        "sdoId": 0x4402,
+                        "index": "0x4402",
+                        "label": "Kp",
+                        "group": "速度环",
+                        "type": "f32",
+                        "value": 2.0,
+                        "min": 0.0,
+                        "max": 1000.0,
+                        "unit": "A/(rad/s)",
+                        "writable": true,
+                        "requiresDisabled": false,
+                        "modified": false,
+                        "preview": false
+                    },
+                    {
+                        "id": "sdo.1101",
+                        "sdoId": 0x1101,
+                        "index": "0x1101",
+                        "label": "极对数",
+                        "group": "电机参数",
+                        "type": "f32",
+                        "integer": true,
+                        "value": 10.0,
+                        "min": 1.0,
+                        "max": 65535.0,
+                        "unit": "对",
+                        "writable": true,
+                        "requiresDisabled": true,
+                        "modified": false,
+                        "preview": false
+                    }
+                ]
+            })));
+            let drafts_sig = ctx.sdo_drafts;
+            effect(move || {
+                DRAFTS.with(|d| *d.borrow_mut() = drafts_sig.get());
+            });
+            super::super::render_sdo_table_block(&ctx, &json!({}))
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(1200.0), px(640.0)));
+        core.mount_root(&Root::new::<SdoWriteSaveFixture>(
+            SdoWriteSaveProps::default,
+        ));
+        let mut items = core.commit().unwrap().items;
+        if let Some(more) = core.commit() {
+            items.extend(more.items);
+        }
+
+        let texts: Vec<String> = items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Text { text, .. } => Some(text.text.to_string()),
+                _ => None,
+            })
+            .collect();
+        for expected in ["读取", "写入", "保存", "重置"] {
+            assert!(
+                texts.iter().any(|t| t == expected),
+                "missing SDO header button `{expected}` in {texts:?}"
+            );
+        }
+
+        let inputs: Vec<_> = items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create {
+                    id,
+                    kind: ViewKind::Input,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(inputs.len(), 2, "expected search input + 1 live SDO input");
+        let kp_input = inputs[1];
+
+        core.component_event(
+            kp_input,
+            EventKind::ChangeText,
+            &EventPayload::Text {
+                text: "4.5".to_owned(),
+                count: 1,
+            },
+        );
+        let edit_batch = core.commit();
+        assert_eq!(
+            DRAFTS.with(|d| d.borrow().get("sdo.4402").cloned()),
+            Some(json!(4.5))
+        );
+        assert!(
+            edit_batch
+                .as_ref()
+                .is_none_or(|b| !b.items.iter().any(|item| matches!(
+                    item,
+                    MountItem::Create {
+                        kind: ViewKind::Input,
+                        ..
+                    }
+                ))),
+            "staging SDO draft while typing must not recreate the active Input node"
+        );
     }
 }

@@ -2,7 +2,7 @@ use super::{enabled, issue};
 use crate::runtime_configuration::{
     array, builtin_interface, catalog, known, mcu, metadata, parameters, sensor_field_visible, text,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 mod drivers;
 mod resources;
@@ -87,48 +87,6 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             if !valid {
                 return Err(format!("内核 {id} 的 {key} 配置无效"));
             }
-        }
-    }
-    let paths = &parameters(project, "hw-peripherals")["tripPaths"];
-    super::shape::unique_rows(paths, 32, "保护路径")?;
-    for path in array(paths) {
-        exact(
-            path,
-            &[
-                "id",
-                "source",
-                "inputResource",
-                "pwmResource",
-                "route",
-                "activeLevel",
-                "filterCycles",
-                "priority",
-                "latch",
-                "compiled",
-                "enabled",
-            ],
-        )?;
-        if [
-            "id",
-            "source",
-            "inputResource",
-            "pwmResource",
-            "route",
-            "activeLevel",
-        ]
-        .iter()
-        .any(|key| !path[key].is_string())
-            || !matches!(text(&path["source"]), "comparator" | "external")
-            || !matches!(text(&path["route"]), "break" | "interrupt")
-            || !matches!(text(&path["activeLevel"]), "low" | "high")
-            || !LEVELS.contains(&text(&path["priority"]))
-            || !integer(&path["filterCycles"], 0.0, 9_007_199_254_740_991.0)
-            || !path["latch"].is_boolean()
-            || ["compiled", "enabled"]
-                .iter()
-                .any(|key| path.get(*key).is_some_and(|value| !value.is_boolean()))
-        {
-            return Err("保护路径字段类型或选项无效".into());
         }
     }
     Ok(())
@@ -330,100 +288,6 @@ fn core_issues(project: &Value) -> Vec<Value> {
     }
     issues
 }
-fn trip_issues(project: &Value) -> Vec<Value> {
-    let mut issues = Vec::new();
-    let paths = array(&parameters(project, "hw-peripherals")["tripPaths"]);
-    let resources = array(&parameters(project, "hw-peripherals")["resources"]);
-    let mut add = |id: &str, level: &str, message: &str| {
-        issues.push(issue(
-            &format!("hardware-trip-{id}"),
-            level,
-            "硬件保护路径",
-            message,
-            "hw-peripherals",
-            "tripPaths",
-        ))
-    };
-    if paths.is_empty()
-        && parameters(project, "hw-peripherals")["hardwareTripCapability"] != "absent"
-    {
-        add(
-            "empty",
-            "pending",
-            "硬件关断路径待确认; 栅极使能输出不代表独立故障关断",
-        );
-    }
-    for path in paths {
-        if path["compiled"] == false || path["enabled"] == false {
-            continue;
-        }
-        let id = text(&path["id"]);
-        let input = resources.iter().find(|r| r["id"] == path["inputResource"]);
-        let output = resources.iter().find(|r| r["id"] == path["pwmResource"]);
-        if let Some(input) = input {
-            if !matches!(text(&input["kind"]), "gpio" | "comparator")
-                || input["kind"] == "gpio" && input["settings"]["direction"] != "input"
-            {
-                add(
-                    &format!("{id}-input-type"),
-                    "error",
-                    "故障输入必须是 GPIO 输入或比较器输出",
-                );
-            }
-        } else {
-            add(
-                &format!("{id}-input"),
-                if text(&path["inputResource"]).is_empty() {
-                    "pending"
-                } else {
-                    "error"
-                },
-                "保护输入未绑定",
-            );
-        }
-        if !output.is_some_and(pwm) {
-            add(
-                &format!("{id}-pwm"),
-                if text(&path["pwmResource"]).is_empty() {
-                    "pending"
-                } else {
-                    "error"
-                },
-                "关断目标须绑定 PWM 发波定时器",
-            );
-        }
-        if path["source"] == "external" && path["activeLevel"] != "low" {
-            add(
-                &format!("{id}-polarity"),
-                "error",
-                "外部 nFAULT 故障输入必须低电平有效",
-            );
-        }
-        if path["latch"] != true {
-            add(
-                &format!("{id}-latch"),
-                "error",
-                "故障后必须锁存关断, 不能自动恢复输出",
-            );
-        }
-        if path["route"] == "interrupt" {
-            if path["filterCycles"] != 0 {
-                add(
-                    &format!("{id}-filter"),
-                    "error",
-                    "中断路径不支持 PWM 滤波周期",
-                );
-            }
-        } else {
-            add(
-                &format!("{id}-routing"),
-                "pending",
-                "硬件刹车输入路由, 极性和滤波尚待适配",
-            );
-        }
-    }
-    issues
-}
 pub(super) fn validate(project: &Value) -> Vec<Value> {
     let board = parameters(project, "hw-peripherals");
     if let Err(error) = check_shape(project) {
@@ -458,6 +322,5 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     }
     result.extend(resources::validate(project));
     result.extend(drivers::validate(project));
-    result.extend(trip_issues(project));
     result
 }

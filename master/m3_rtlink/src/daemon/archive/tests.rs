@@ -168,7 +168,7 @@ fn friction_failure_quotes_the_title_and_explains_the_device_code() {
     let (root, mut s) = setup();
     s.start_workflow("friction_id", None).unwrap();
     sample(&mut s, 1., true, 81., 20.);
-    s.txpdo_values.insert("error_code".into(), 0x0603 as f64);
+    s.txpdo_values.insert("error_code".into(), 0xff43 as f64);
     sample(&mut s, 2., false, 0., 0.);
     let failure = s
         .logs
@@ -177,7 +177,7 @@ fn friction_failure_quotes_the_title_and_explains_the_device_code() {
         .unwrap();
     assert_eq!(
         failure.message,
-        "\"摩擦与齿槽辨识\"失败, 故障码 0x0603, 电流或速度超过辨识限制."
+        "\"摩擦与齿槽辨识\"失败, 故障码 0xFF43, 电流或速度超过辨识限制."
     );
     assert!(exports(root.path(), &mut s).is_empty());
 }
@@ -255,7 +255,7 @@ fn observer_handoff_timeout_is_logged_and_does_not_save_a_curve() {
     let (root, mut s) = setup();
     s.start_workflow("encoder_joint", Some("all")).unwrap();
     sample(&mut s, 0., true, 0., 0.);
-    s.txpdo_values.insert("error_code".into(), 0x0308 as f64);
+    s.txpdo_values.insert("error_code".into(), 0x6201 as f64);
     s.txpdo_values.insert(
         rt_shared::drive_error::FAULT_WORD_SIGNAL_IDS[ELECTRICAL_OFFSET_SLOT / 32].into(),
         (1u32 << (ELECTRICAL_OFFSET_SLOT % 32)) as f64,
@@ -263,7 +263,7 @@ fn observer_handoff_timeout_is_logged_and_does_not_save_a_curve() {
     sample(&mut s, 9.2, false, 0., 0.);
     assert_eq!(s.workflow_states["encoder_joint"], WorkflowPhase::Idle);
     let message = &s.logs.back().unwrap().message;
-    assert!(message.contains("0x0308") && message.contains("无感控制锁定超时"));
+    assert!(message.contains("0x6201") && message.contains("无感控制锁定超时"));
     assert!(exports(root.path(), &mut s).is_empty());
 }
 
@@ -273,12 +273,12 @@ fn encoder_failure_stage_identifies_axis_independently_of_reason() {
         let (root, mut s) = setup();
         s.start_workflow("encoder_joint", Some("all")).unwrap();
         sample(&mut s, 0., true, 0., 0.);
-        s.txpdo_values.insert("error_code".into(), 0x040b as f64);
+        s.txpdo_values.insert("error_code".into(), 0xff04 as f64);
         sample(&mut s, 9.2, false, stage as f64, 0.);
         let message = &s.logs.back().unwrap().message;
         assert!(
             message.contains(axis)
-                && message.contains("0x040B")
+                && message.contains("0xFF04")
                 && message.contains("校准应答异常"),
             "{message}"
         );
@@ -429,18 +429,18 @@ fn friction_early_rejection_distinguishes_stale_and_fresh_codes() {
     let (root, mut s) = setup();
     s.txpdo_values.insert("valid_flags".into(), 239.);
     s.txpdo_values.insert("motor_temp_c".into(), 39.98);
-    s.txpdo_values.insert("error_code".into(), 0x060e as f64);
+    s.txpdo_values.insert("error_code".into(), 0xff4e as f64);
     s.start_workflow("friction_id", Some("30")).unwrap();
     sample(&mut s, 1., false, 95., 0.);
     assert_eq!(s.running_calibration(), Some("friction_id"));
     s.txpdo_values.insert("error_code".into(), 0.);
     sample(&mut s, 2., false, 0., 0.);
     s.txpdo_values.insert("motor_temp_c".into(), 40.222263);
-    s.txpdo_values.insert("error_code".into(), 0x060e as f64);
+    s.txpdo_values.insert("error_code".into(), 0xff4e as f64);
     sample(&mut s, 3., false, 95., 0.);
     assert!(s.running_calibration().is_none());
     assert_eq!(s.rxpdo_values["cal_command"], 0x83);
-    assert!(s.logs.iter().any(|row| row.message.contains("0x060E")
+    assert!(s.logs.iter().any(|row| row.message.contains("0xFF4E")
         && row.message.contains("40.22")
         && row.message.contains("冷却")));
     assert!(!s.logs.iter().any(|row| row.message.contains("超时")));

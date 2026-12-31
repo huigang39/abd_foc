@@ -105,17 +105,9 @@ fn sign_v4(
     )
 }
 
-#[allow(deprecated)]
-fn ensure_tls_provider() {
-    static INIT: std::sync::Once = std::sync::Once::new();
-    INIT.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
-}
-
 impl S3Store {
     pub fn new(cfg: S3Config) -> Result<Self, StoreError> {
-        ensure_tls_provider();
+        rt_shared::cloud_sync::ensure_tls_provider();
         let client = Client::builder()
             .build()
             .map_err(|e| StoreError::Internal(format!("初始化 S3 HTTP 客户端失败: {e}")))?;

@@ -139,18 +139,6 @@
       "feature": "bootloader"
     },
     {
-      "path": "s1_boot/transport/boot_service.c",
-      "moduleId": "bootloader",
-      "layer": "boot",
-      "feature": "bootloader"
-    },
-    {
-      "path": "s1_boot/transport/boot_service.h",
-      "moduleId": "bootloader",
-      "layer": "boot",
-      "feature": "bootloader"
-    },
-    {
       "path": "s2_hardware/actuator/actuator.c",
       "moduleId": "actuator",
       "layer": "hardware",
@@ -281,13 +269,6 @@
       "feature": "board-common"
     },
     {
-      "path": "s2_hardware/board/drivers/torque_sensor/xh.c",
-      "moduleId": "hw-drivers",
-      "layer": "hardware",
-      "feature": "board-common",
-      "vendor": "xh"
-    },
-    {
       "path": "s2_hardware/board/peripherals/board_binding.h",
       "moduleId": "hw-peripherals",
       "layer": "hardware",
@@ -306,17 +287,11 @@
       "feature": "board-common"
     },
     {
-      "path": "s2_hardware/board/peripherals/boards/bn.c",
-      "moduleId": "hw-peripherals",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "s2_hardware/board/peripherals/boards/neo.c",
+      "path": "s2_hardware/board/peripherals/boards/fftai.c",
       "moduleId": "hw-peripherals",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/peripherals/boards/yita.c",
@@ -406,13 +381,13 @@
       "path": "s2_hardware/board/platform/flash_io.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "board-common"
+      "feature": "host-test"
     },
     {
       "path": "s2_hardware/board/platform/flash_io.h",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "board-common"
+      "feature": "host-test"
     },
     {
       "path": "s2_hardware/board/platform/hpm5e/async_context.c",
@@ -657,51 +632,6 @@
       "feature": "board-common"
     },
     {
-      "path": "s2_hardware/board/platform/psc3/cm33.ld",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "s2_hardware/board/platform/psc3/cm33.sct",
-      "notices": [
-        "Derived from Infineon PSC3 secure scatter layout.\nCopyright (c) 2024 Cypress Semiconductor Corporation (an Infineon company).\nSPDX-License-Identifier: Apache-2.0"
-      ],
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "s2_hardware/board/platform/psc3/gpio.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "s2_hardware/board/platform/psc3/platform_port.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "s2_hardware/board/platform/psc3/runtime.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "s2_hardware/board/platform/psc3/uart.c",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
-      "path": "s2_hardware/board/platform/psc3/uart_binding.h",
-      "moduleId": "hw-platform",
-      "layer": "hardware",
-      "feature": "psc3-igan"
-    },
-    {
       "path": "s2_hardware/board/platform/shared_memory_port.h",
       "moduleId": "hw-platform",
       "layer": "hardware",
@@ -713,7 +643,7 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "distributedExecution": "participants"
     },
     {
@@ -741,41 +671,41 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/cm4.sct",
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/cm7.ld",
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/cm7.sct",
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/composition/exception_distributed.inc",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "fragment": true
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/composition/exception_single.inc",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "fragment": true
     },
     {
@@ -783,7 +713,7 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "fragment": true
     },
     {
@@ -791,7 +721,7 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "fragment": true
     },
     {
@@ -816,7 +746,7 @@
       "path": "s2_hardware/board/platform/stm32h7/core_interrupt.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "executionModules": [
         "algo-current"
       ]
@@ -825,7 +755,7 @@
       "path": "s2_hardware/board/platform/stm32h7/core_interrupt.h",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/ethercat/composition/ethercat_runtime_board_interface_local.inc",
@@ -910,7 +840,7 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "distributedExecution": "participants"
     },
     {
@@ -918,14 +848,14 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/memory.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "distributedExecution": "participants"
     },
     {
@@ -933,7 +863,7 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "distributedExecution": "application"
     },
     {
@@ -941,7 +871,7 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm4",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/platform_monitor.h",
@@ -953,24 +883,24 @@
       "path": "s2_hardware/board/platform/stm32h7/platform_port.h",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/platform_ram.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "distributedExecution": "participants"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/platform_ram.h",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/platform_reset.c",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "layer": "hardware",
       "moduleId": "hw-platform",
       "distributedExecution": "participants"
@@ -980,7 +910,7 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "distributedExecution": "participants"
     },
     {
@@ -988,7 +918,7 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/qspi.c",
@@ -1002,14 +932,14 @@
       "path": "s2_hardware/board/platform/stm32h7/runtime.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "distributedExecution": "participants"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/shared_memory.h",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/shared_memory_port.c",
@@ -1022,7 +952,7 @@
       "path": "s2_hardware/board/platform/stm32h7/spi.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
-      "feature": "stm32h745-neo",
+      "feature": "stm32h745-fftai",
       "vendor": "drv8353"
     },
     {
@@ -1030,14 +960,14 @@
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/platform/stm32h7/uart.c",
       "moduleId": "hw-platform",
       "layer": "hardware",
       "core": "cm7",
-      "feature": "stm32h745-neo"
+      "feature": "stm32h745-fftai"
     },
     {
       "path": "s2_hardware/board/protection/board_protection.c",
@@ -1344,27 +1274,6 @@
     },
     {
       "path": "s3_algorithms/compensator/torque_thermal_gradient/torque_thermal_gradient_config.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
-      "path": "s3_algorithms/compensator/vibration_damping/vibration_damping.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
-      "path": "s3_algorithms/compensator/vibration_damping/vibration_damping.h",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm"
-    },
-    {
-      "path": "s3_algorithms/compensator/vibration_damping/vibration_damping_config.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
       "executionModules": [
@@ -1703,29 +1612,20 @@
     {
       "path": "s3_algorithms/current_loop/sample_pwm.c",
       "moduleId": "algo-current",
-      "layer": "algorithm"
+      "layer": "algorithm",
+      "feature": "host-test"
     },
     {
       "path": "s3_algorithms/current_loop/sample_pwm.h",
       "moduleId": "algo-current",
-      "layer": "algorithm"
+      "layer": "algorithm",
+      "feature": "host-test"
     },
     {
       "path": "s3_algorithms/filter/low_pass.h",
       "moduleId": "algo-filter",
       "layer": "algorithm",
       "feature": "board-common"
-    },
-    {
-      "path": "s3_algorithms/filter/report_harmonics.c",
-      "moduleId": "algo-filter",
-      "layer": "algorithm",
-      "executionModule": "algo-control"
-    },
-    {
-      "path": "s3_algorithms/filter/report_harmonics.h",
-      "moduleId": "algo-filter",
-      "layer": "algorithm"
     },
     {
       "path": "s3_algorithms/filter/torque_filter.c",
@@ -2119,14 +2019,14 @@
       "moduleId": "app-communication",
       "executionModule": "app-scheduler",
       "layer": "application",
-      "feature": "board-common"
+      "feature": "host-test"
     },
     {
       "path": "s4_application/communication/host/host_test_probe.h",
       "moduleId": "app-communication",
       "executionModule": "app-scheduler",
       "layer": "application",
-      "feature": "board-common"
+      "feature": "host-test"
     },
     {
       "path": "s4_application/communication/monitor/variable_monitor.h",
@@ -2216,12 +2116,14 @@
     {
       "path": "s4_application/fault/fault_selftest.c",
       "moduleId": "app-fault",
-      "layer": "application"
+      "layer": "application",
+      "feature": "host-test"
     },
     {
       "path": "s4_application/fault/fault_selftest.h",
       "moduleId": "app-fault",
-      "layer": "application"
+      "layer": "application",
+      "feature": "host-test"
     },
     {
       "path": "s4_application/fault/fault_software.h",
@@ -2871,13 +2773,13 @@
       "path": "s4_application/sdo/storage/sdo_test_probe.c",
       "moduleId": "app-sdo",
       "layer": "application",
-      "feature": "board-common"
+      "feature": "host-test"
     },
     {
       "path": "s4_application/sdo/storage/sdo_test_probe.h",
       "moduleId": "app-sdo",
       "layer": "application",
-      "feature": "board-common"
+      "feature": "host-test"
     },
     {
       "path": "s4_application/state_machine/cia402.c",

@@ -317,8 +317,8 @@ static void test_hfi_sensorless_cogging_and_friction_end_to_end(void) {
                                    .settle_us = 450000u,
                                    .timeout_us = 120000000u},
     };
-    assert(fault_default_reason_code(CAL_REASON_FRICTION_PRECONDITION) == 0x0601u);
-    assert(fault_default_reason_code(CAL_REASON_FRICTION_HOT) == 0x060eu);
+    assert(fault_default_reason_code(CAL_REASON_FRICTION_PRECONDITION) == 0xff41u);
+    assert(fault_default_reason_code(CAL_REASON_FRICTION_HOT) == 0xff4eu);
     for (unsigned i = 1u; i <= CAL_REASON_COUNT; ++i)
         dcfg.calibration_fault_policy[i] = CAL_POLICY_ENABLED;
 
@@ -498,13 +498,14 @@ static void test_hfi_sensorless_cogging_and_friction_end_to_end(void) {
     calibration_step(&unaligned_fault_drive, 1000u);
     assert(unaligned_fault_drive.calibration_error == CAL_REASON_FRICTION_PRECONDITION);
     assert((unaligned_fault_drive.faults & FAULT_CALIBRATION) == FAULT_CALIBRATION);
-    assert(unaligned_fault_drive.previous_output.error_code == 0x0601u);
+    assert(unaligned_fault_drive.previous_output.error_code == 0xff41u);
 }
 
 int main(void) {
     test_lut_and_q15_roundtrip();
     test_identification_cancels_friction_and_suppresses_ripple();
     test_hfi_sensorless_cogging_and_friction_end_to_end();
-    puts("cogging LUT, forward-reverse identification, and HFI sensorless calibration passed");
+    puts("cogging LUT, forward-reverse identification, and HFI sensorless "
+         "calibration passed");
     return 0;
 }

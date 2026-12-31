@@ -409,8 +409,11 @@ static void test_pcm_audio_stream_playback(void) {
     memset(&hfi, 0, sizeof(hfi));
     float max_a = 0.0f, max_ff = 0.0f, sum_a = 0.0f;
     for (unsigned n = 0; n < 2000u; ++n) {
-        float ff_v = 0.0f;
-        const float out = sound_pcm_step(&hfi, 50e-6f, 10.0f, 0.0005f, 24.0f, &ff_v);
+        float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
+        sound_pcm_step_axes(
+            &hfi, 50e-6f, 10.0f, 0.0005f, 0.0005f, 24.0f, &out_d, &out_q, &ff_d, &ff_q);
+        const float out = out_d + out_q;
+        const float ff_v = ff_d + ff_q;
         if (fabsf(out) > max_a)
             max_a = fabsf(out);
         if (fabsf(ff_v) > max_ff)
@@ -426,8 +429,10 @@ static void test_pcm_audio_stream_playback(void) {
     sound_pcm_stream.flags = 0u;
     float last_out = 1.0f;
     for (unsigned n = 0; n < 220u; ++n) {
-        float ff_v = 0.0f;
-        last_out = sound_pcm_step(&hfi, 50e-6f, 10.0f, 0.0005f, 24.0f, &ff_v);
+        float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
+        sound_pcm_step_axes(
+            &hfi, 50e-6f, 10.0f, 0.0005f, 0.0005f, 24.0f, &out_d, &out_q, &ff_d, &ff_q);
+        last_out = out_d + out_q;
     }
     assert(fabsf(last_out) < 1e-5f);
     assert(hfi.pcm.fade_gain == 0.0f);

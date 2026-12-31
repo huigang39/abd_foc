@@ -31,15 +31,6 @@ impl Section {
         Self::Debug,
         Self::Scope,
     ];
-    pub const CONFIG: [Self; 7] = [
-        Self::Target,
-        Self::Motor,
-        Self::Power,
-        Self::Feedback,
-        Self::Control,
-        Self::Fault,
-        Self::Communication,
-    ];
     pub fn title(self) -> &'static str {
         match self {
             Self::Overview => crate::tr!("model.overview_title"),
@@ -83,7 +74,7 @@ macro_rules! choice {
         }
     };
 }
-choice!(BoardPreset { NeoH745=>"NEO / STM32H745", Custom=>crate::tr!("model.custom_board") });
+choice!(BoardPreset { NeoH745=>"FFTAI / STM32H745", Custom=>crate::tr!("model.custom_board") });
 choice!(AngleDomain { MotorMechanical=>crate::tr!("model.motor_mechanical_angle"), OutputMechanical=>crate::tr!("configuration.output_mechanical_angle"), Electrical=>crate::tr!("model.converted_electrical_angle") });
 choice!(EncoderProtocol { Rs485=>crate::tr!("model.rs485_dual_encoder"), Spi=>crate::tr!("model.spi_encoder"), Abi=>crate::tr!("model.abi_encoder") });
 choice!(Direction { Positive=>crate::tr!("model.forward_direction"), Negative=>crate::tr!("model.reverse_direction") });

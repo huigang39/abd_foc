@@ -191,7 +191,6 @@ impl MicShared {
         }
     }
 
-    #[allow(dead_code)]
     pub(super) fn push_raw_pcm(&self, samples: &[f32]) {
         if samples.is_empty() {
             return;
@@ -234,7 +233,6 @@ impl MicShared {
         }
     }
 
-    #[allow(dead_code)]
     pub(super) fn sync_acoustic_comp(&self, dsp: &mut LiveVoiceProcessor, seen_gen: &mut u64) {
         let gen_now = self.acoustic_gen.load(Ordering::Acquire);
         if gen_now == *seen_gen {
@@ -306,7 +304,6 @@ impl MicShared {
             .store(tone.voice_pitch_st, Ordering::Relaxed);
     }
 
-    #[allow(dead_code)]
     pub(super) fn tone(&self) -> ToneSettings {
         ToneSettings {
             bass_db: f64::from(f32::from_bits(self.bass_bits.load(Ordering::Relaxed))),
@@ -317,17 +314,14 @@ impl MicShared {
         }
     }
 
-    #[allow(dead_code)]
     pub(super) fn gain(&self) -> f32 {
         f32::from_bits(self.gain_bits.load(Ordering::Relaxed))
     }
 
-    #[allow(dead_code)]
     pub(super) fn noise_gate(&self) -> bool {
         self.noise_gate.load(Ordering::Relaxed)
     }
 
-    #[allow(dead_code)]
     pub(super) fn music_mode(&self) -> bool {
         self.music_mode.load(Ordering::Relaxed)
     }
@@ -358,7 +352,6 @@ impl MicShared {
         }
     }
 
-    #[allow(dead_code)]
     pub(super) fn push_processed(&self, bytes: &[u8], level_pct: f32) {
         self.level_bits
             .store(level_pct.clamp(0.0, 100.0).to_bits(), Ordering::Relaxed);

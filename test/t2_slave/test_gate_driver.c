@@ -139,6 +139,16 @@ static void test_drv8353_runtime_switch_and_overrides(void) {
     assert(!gate_driver_start(&invalid_level));
     assert(gate_driver_fault());
 
+    const GateDriverConfig invalid_source = {
+        .model = GATE_DRIVER_DRV8353,
+        .port = 5u,
+        .pin = 1u,
+        .enable_high = true,
+        .source_high_ma = 75u,
+    };
+    assert(!gate_driver_start(&invalid_source));
+    assert(gate_driver_fault());
+
     const GateDriverConfig cfg = {
         .model = GATE_DRIVER_DRV8353,
         .port = 5u,
@@ -154,6 +164,13 @@ static void test_drv8353_runtime_switch_and_overrides(void) {
         .spi_miso_port = 3u,
         .spi_miso_pin = 2u,
         .amp_gain = 20.0f,
+        .source_high_ma = 450u,
+        .sink_high_ma = 900u,
+        .source_low_ma = 300u,
+        .sink_low_ma = 600u,
+        .deadtime_ns = 200u,
+        .vds_mv = 800u,
+        .deglitch_us = 4u,
     };
     assert(gate_driver_start(&cfg));
     assert(!gate_driver_ready());
@@ -176,6 +193,9 @@ static void test_drv8353_runtime_switch_and_overrides(void) {
     }
     assert(gate_driver_ready());
     assert(!gate_driver_fault());
+    assert(regs[3] == 0x377u);
+    assert(regs[4] == 0x744u);
+    assert(regs[5] == 0x26bu);
     assert((regs[6] & 0xc0u) == (2u << 6u));
 
     assert(!gate_driver_set_enabled(true));

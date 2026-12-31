@@ -1,1 +1,2 @@
-void ethercat_platform_flash_wait(void) { }
+void ethercat_platform_flash_wait(void) {
+}

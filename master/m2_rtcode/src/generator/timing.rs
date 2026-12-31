@@ -1,4 +1,4 @@
-use crate::generator::{array, at, schedule};
+use crate::generator::{at, schedule};
 use serde_json::Value;
 
 pub fn adc_trigger_divider(project: &Value) -> u32 {
@@ -49,38 +49,4 @@ pub fn adc_offset_samples(project: &Value) -> Result<u32, String> {
         );
     }
     Ok(count as u32)
-}
-
-pub fn reference_deadline_us(project: &Value) -> Result<u32, String> {
-    let periods: Vec<f64> = schedule::scheduled_tasks(project)?
-        .iter()
-        .filter(|task| {
-            array(&task["entries"])
-                .iter()
-                .any(|entry| matches!(entry["id"].as_str(), Some("motion.step" | "zeroing.step")))
-        })
-        .map(|task| schedule::period_microseconds(task["frequencyHz"].as_f64().unwrap_or(0.0)))
-        .collect();
-    let current_period = schedule::period_microseconds(
-        at(project, "hw-peripherals", "pwmHz")
-            .as_f64()
-            .unwrap_or(0.0)
-            / at(project, "hw-peripherals", "currentLoopDivider")
-                .as_f64()
-                .unwrap_or(0.0),
-    );
-    if periods.is_empty()
-        || periods
-            .iter()
-            .any(|period| !period.is_finite() || *period < 1.0 || period.fract() != 0.0)
-        || !current_period.is_finite()
-        || current_period <= 0.0
-    {
-        return Err("电流给定有效期需要有效的控制与校准任务周期".into());
-    }
-    let deadline = 2.0 * periods.into_iter().fold(0.0, f64::max) + current_period.ceil();
-    if !deadline.is_finite() || deadline >= 2147483648.0 {
-        return Err("电流给定任务周期超过安全时基范围".into());
-    }
-    Ok(deadline as u32)
 }

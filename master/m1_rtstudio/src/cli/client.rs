@@ -1,4 +1,5 @@
 use super::*;
+use rt_shared::terminal::{tr, tr_format};
 use std::{path::Path, time::Instant};
 
 struct Session {
@@ -30,12 +31,24 @@ impl Session {
         let reply = self
             .client
             .call_raw(&payload, Duration::from_secs(timeout), None)
-            .map_err(|e| format!("读取工作台响应失败, {e}"))?;
-        let result: Value = serde_json::from_slice(&reply).map_err(|_| "工作台未返回有效结果")?;
+            .map_err(|e| {
+                tr_format!(
+                    "Failed to read workbench response: {}",
+                    "读取工作台响应失败, {}",
+                    e
+                )
+            })?;
+        let result: Value = serde_json::from_slice(&reply).map_err(|_| {
+            tr(
+                "Workbench returned an invalid response",
+                "工作台未返回有效结果",
+            )
+            .to_owned()
+        })?;
         if result["ok"] != true {
             return Err(result["error"]
                 .as_str()
-                .unwrap_or("工作台操作失败")
+                .unwrap_or(tr("Workbench operation failed", "工作台操作失败"))
                 .to_owned());
         }
         Ok(result)
@@ -58,7 +71,13 @@ fn start(path: Option<&str>) -> Result<Value, String> {
         }
     }
     let launched = crate::ui::terminal::launch_studio(None, "configure", &args)?;
-    wait_ready(launched["pid"].as_u64().ok_or("无法确认工作台进程")?)
+    wait_ready(launched["pid"].as_u64().ok_or_else(|| {
+        tr(
+            "Could not confirm workbench process PID",
+            "无法确认工作台进程",
+        )
+        .to_owned()
+    })?)
 }
 
 fn wait_ready(pid: u64) -> Result<Value, String> {
@@ -74,14 +93,18 @@ fn wait_ready(pid: u64) -> Result<Value, String> {
                 if !result["projectName"].is_string() {
                     return Err(result["notifications"][0]["detail"]
                         .as_str()
-                        .unwrap_or("工程加载失败")
+                        .unwrap_or(tr("Failed to load project", "工程加载失败"))
                         .to_owned());
                 }
                 return Ok(result);
             }
         }
     }
-    Err("工作台启动超时, 请查看窗口状态".into())
+    Err(tr(
+        "Timed out waiting for workbench startup; check window status",
+        "工作台启动超时, 请查看窗口状态",
+    )
+    .into())
 }
 
 pub(super) fn run(args: &[String]) -> Result<Value, String> {
@@ -98,7 +121,11 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
             let end = Instant::now() + Duration::from_secs(10);
             while Session::discover().is_some_and(|s| s.pid == session.pid) {
                 if Instant::now() >= end {
-                    return Err("工作台仍在运行, 请检查当前任务或未保存的修改".into());
+                    return Err(tr(
+                        "Workbench is still running; check active jobs or unsaved edits",
+                        "工作台仍在运行, 请检查当前任务或未保存的修改",
+                    )
+                    .into());
                 }
                 std::thread::sleep(Duration::from_millis(35));
             }
@@ -114,5 +141,9 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
     if cmd["cmd"] == "project" && cmd["op"] == "open" {
         return start(cmd["path"].as_str());
     }
-    Err("未找到运行中的工作台, 请先运行 rtstudio start".into())
+    Err(tr(
+        "No running workbench found; run `rtstudio start` first",
+        "未找到运行中的工作台, 请先运行 rtstudio start",
+    )
+    .into())
 }

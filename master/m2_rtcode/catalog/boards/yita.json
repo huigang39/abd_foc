@@ -1,7 +1,30 @@
 {
   "id": "ytd-hpm5e3y",
   "name": "YITA",
-  "projectDefaults": { "dutyMin": 0.05 },
+  "manufacturer": "YITA",
+  "projectDefaults": {
+    "compiler": "gcc",
+    "communication": {
+      "replace": [
+        "",
+        "unselected",
+        "shared_memory"
+      ],
+      "parameters": {
+        "bus": "canfd",
+        "protocol": "raw",
+        "protocolBusId": "comms-1",
+        "buses": [
+          {
+            "id": "comms-1",
+            "name": "CAN-FD",
+            "transport": "canfd",
+            "protocol": "raw"
+          }
+        ]
+      }
+    }
+  },
   "actuatorBindings": {
     "driverParameters": {},
     "defaultGateDriver": "discrete",
@@ -217,10 +240,7 @@
         "currentLoopDivider": 1,
         "adcBits": 16,
         "adcClockHz": 50000000,
-        "deadtimeNs": 500,
-        "hardwareTripCapability": "unconfirmed",
-        "tripPaths": [],
-        "resetOutputDisabled": true
+        "deadtimeNs": 500
       },
       "hw-drivers": {
         "encoderCapability": "absent",
@@ -234,7 +254,6 @@
         "motorEncoderAngleDomain": "unselected",
         "encoderBits": null,
         "motorEncoderCountsPerRev": null,
-        "motorEncoderDirection": "calibration",
         "motorEncoderTiming": "unselected",
         "motorEncoderRateHz": null,
         "motorEncoderTimeoutUs": null,
@@ -254,7 +273,6 @@
         "outputEncoderAngleDomain": "unselected",
         "outputEncoderBits": null,
         "outputEncoderCountsPerRev": null,
-        "outputEncoderDirection": "calibration",
         "outputEncoderTiming": "unselected",
         "outputEncoderRateHz": null,
         "outputEncoderTimeoutUs": null,
@@ -267,11 +285,8 @@
         "torqueSensorModel": "",
         "torqueSensorInterface": "unselected",
         "torqueSensorResource": "",
-        "torqueSensorCommands": [],
         "torqueSensorUnit": "unselected",
         "torqueSensorRangeNm": null,
-        "torqueSensorScale": null,
-        "torqueSensorTiming": "unselected",
         "torqueSensorBitrate": null,
         "gateDriverCapability": "present",
         "gateDriverModel": "discrete",
@@ -282,12 +297,7 @@
         "gateDriverSourceLowMa": "unselected",
         "gateDriverSinkLowMa": "unselected",
         "gateDriverInterface": "unselected",
-        "gateDriverResource": "",
-        "gateDriverCommands": [],
-        "gateDriverTimeoutUs": null,
-        "gateDriverBitrate": null,
-        "hallCapability": "unconfirmed",
-        "customDrivers": []
+        "gateDriverResource": ""
       }
     },
     "memoryLayout": {

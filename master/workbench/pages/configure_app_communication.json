@@ -113,11 +113,6 @@
                   "dataBitrate": "$value"
                 }
               }
-            },
-            {
-              "kind": "dynamic_fields",
-              "fieldsPath": "$code/pinFields",
-              "group": "canfd"
             }
           ]
         }
@@ -141,11 +136,6 @@
           "captionPath": "$code/sharedMemory/protocolTag"
         },
         {
-          "label": "核间分工",
-          "valuePath": "$code/sharedMemory/coreTopology",
-          "captionPath": "$code/sharedMemory/coreSummary"
-        },
-        {
           "label": "轮询 / 超时",
           "valuePath": "$code/sharedMemory/pollRateText",
           "captionPath": "$code/sharedMemory/timeoutSummary"
@@ -164,26 +154,25 @@
           "kind": "data_table",
           "projectOnly": true,
           "rowsPath": "$code/sharedMemory/configRows",
-          "minWidth": 720,
           "columns": [
             {
               "key": "name",
               "title": "配置项",
-              "width": 124,
-              "tone": "primary"
+              "width": 148,
+              "tone": "primary",
+              "nowrap": true
             },
             {
               "key": "value",
               "title": "当前生效值",
-              "width": 248,
-              "tone": "accent",
-              "monospace": true
+              "width": 236,
+              "display": "pill"
             },
             {
               "key": "detail",
               "title": "说明",
               "flex": true,
-              "tone": "muted"
+              "tone": "secondary"
             }
           ]
         }
@@ -203,34 +192,37 @@
           "projectOnly": true,
           "rowsPath": "$code/sharedMemory/memoryMapRows",
           "groupBy": "group",
-          "minWidth": 760,
+          "groupTabs": true,
+          "minWidth": 720,
           "columns": [
             {
               "key": "offset",
               "title": "偏移",
-              "width": 126,
-              "tone": "accent",
-              "monospace": true
+              "width": 132,
+              "display": "pill"
             },
             {
               "key": "address",
               "title": "物理地址",
-              "width": 104,
+              "width": 100,
               "tone": "muted",
-              "monospace": true
+              "tabular": true,
+              "nowrap": true
             },
             {
               "key": "name",
               "title": "字段",
-              "width": 156,
-              "tone": "primary"
+              "width": 164,
+              "tone": "primary",
+              "nowrap": true
             },
             {
               "key": "dataType",
               "title": "类型 / 长度",
-              "width": 118,
-              "tone": "accent",
-              "monospace": true
+              "width": 104,
+              "tone": "secondary",
+              "tabular": true,
+              "nowrap": true
             },
             {
               "key": "description",
@@ -255,27 +247,27 @@
           "kind": "data_table",
           "projectOnly": true,
           "rowsPath": "$code/sharedMemory/specialCommandRows",
-          "minWidth": 720,
           "columns": [
             {
               "key": "code",
               "title": "命令码",
-              "width": 68,
-              "tone": "accent",
-              "monospace": true
+              "width": 84,
+              "display": "pill"
             },
             {
               "key": "flags",
               "title": "内部标志",
-              "width": 84,
+              "width": 88,
               "tone": "muted",
-              "monospace": true
+              "tabular": true,
+              "nowrap": true
             },
             {
               "key": "name",
               "title": "操作",
-              "width": 164,
-              "tone": "primary"
+              "width": 168,
+              "tone": "primary",
+              "nowrap": true
             },
             {
               "key": "description",

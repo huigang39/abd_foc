@@ -15,6 +15,22 @@ struct Entry {
     modified: Option<SystemTime>,
     bytes: Vec<u8>,
     mcu: String,
+    manufacturer: String,
+}
+
+fn project_manufacturer(doc: &Value) -> String {
+    let explicit = doc["board"]["manufacturer"].as_str().unwrap_or("").trim();
+    if !explicit.is_empty() {
+        return explicit.to_owned();
+    }
+    let model = doc["board"]["boardModel"].as_str().unwrap_or("").trim();
+    if model.eq_ignore_ascii_case("FFTAI") {
+        return "FFTAI".to_owned();
+    }
+    if model.to_ascii_uppercase().starts_with("YTD-") || model.eq_ignore_ascii_case("YITA") {
+        return "YITA".to_owned();
+    }
+    String::new()
 }
 
 impl ProjectList {
@@ -23,7 +39,10 @@ impl ProjectList {
         let mut previous = std::mem::take(&mut *cache);
         let mut by_key = BTreeMap::<String, (String, PathBuf)>::new();
         for directory in directories {
-            let Ok(entries) = fs::read_dir(directory) else {
+            let base = directory
+                .canonicalize()
+                .unwrap_or_else(|_| directory.clone());
+            let Ok(entries) = fs::read_dir(&base) else {
                 continue;
             };
             let mut dir_files = BTreeMap::<String, (String, PathBuf)>::new();
@@ -35,19 +54,14 @@ impl ProjectList {
                 if p.is_dir() {
                     let file = p.join(format!("{name}.rtcode.json"));
                     if file.is_file() {
-                        dir_files.insert(
-                            name.to_ascii_lowercase(),
-                            (name.to_owned(), file.canonicalize().unwrap_or(file)),
-                        );
+                        dir_files.insert(name.to_ascii_lowercase(), (name.to_owned(), file));
                     }
                 } else if let Some(stem) = name.strip_suffix(".rtcode.json")
                     && p.is_file()
                 {
                     let key = stem.to_ascii_lowercase();
                     let stem = stem.to_owned();
-                    dir_files
-                        .entry(key)
-                        .or_insert_with(|| (stem, p.canonicalize().unwrap_or(p)));
+                    dir_files.entry(key).or_insert_with(|| (stem, p));
                 }
             }
             for (key, pair) in dir_files {
@@ -74,14 +88,15 @@ impl ProjectList {
                         .zip(safe_cutoff)
                         .is_some_and(|(m, cutoff)| m < cutoff)
             });
-            let (entry_out, mcu) = if stat_clean {
+            let (entry_out, mcu, manufacturer) = if stat_clean {
                 let entry = prev.unwrap();
                 let mcu = entry.mcu.clone();
-                (entry, mcu)
+                let manufacturer = entry.manufacturer.clone();
+                (entry, mcu, manufacturer)
             } else {
                 let Ok(bytes) = fs::read(&path) else { continue };
-                let mcu = match prev {
-                    Some(entry) if entry.bytes == bytes => entry.mcu,
+                let (mcu, manufacturer) = match prev {
+                    Some(entry) if entry.bytes == bytes => (entry.mcu, entry.manufacturer),
                     _ => {
                         let Ok(doc) = serde_json::from_slice::<Value>(&bytes) else {
                             continue;
@@ -89,7 +104,10 @@ impl ProjectList {
                         if !crate::project_schema::is_v1(&doc) {
                             continue;
                         }
-                        doc["board"]["mcu"].as_str().unwrap_or("").to_owned()
+                        (
+                            doc["board"]["mcu"].as_str().unwrap_or("").to_owned(),
+                            project_manufacturer(&doc),
+                        )
                     }
                 };
                 let entry = Entry {
@@ -97,10 +115,17 @@ impl ProjectList {
                     modified,
                     bytes,
                     mcu: mcu.clone(),
+                    manufacturer: manufacturer.clone(),
                 };
-                (entry, mcu)
+                (entry, mcu, manufacturer)
             };
-            rows.push(json!({"value": name, "path": path.to_string_lossy().trim_start_matches(r"\\?\"), "label": name, "note": mcu}));
+            rows.push(json!({
+                "value": name,
+                "path": path.to_string_lossy().trim_start_matches(r"\\?\"),
+                "label": name,
+                "note": mcu,
+                "manufacturer": manufacturer
+            }));
             if entry_out.bytes.len() <= budget {
                 budget -= entry_out.bytes.len();
                 cache.insert(path, entry_out);

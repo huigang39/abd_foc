@@ -35,7 +35,6 @@ fn section_matches_index(page: &str, index: u16) -> bool {
 
 pub(crate) struct SdoEntry {
     page: String,
-    display_page: Option<String>,
     title: String,
     pub field: Option<String>,
     profile: Option<String>,
@@ -51,8 +50,6 @@ pub(crate) fn catalog() -> &'static BTreeMap<u16, SdoEntry> {
         let mut previous = 0;
         for section in sections {
             let page = section["page"].as_str().unwrap();
-            let display_page = section["displayPage"].as_str();
-            assert!(display_page.is_none_or(|id| PAGES.contains(&id)));
             let title = section["title"].as_str().unwrap();
             for item in section["items"].as_array().unwrap() {
                 let index = u16::from_str_radix(item["index"].as_str().unwrap(), 16).unwrap();
@@ -67,7 +64,6 @@ pub(crate) fn catalog() -> &'static BTreeMap<u16, SdoEntry> {
                 previous = index;
                 let entry = SdoEntry {
                     page: page.into(),
-                    display_page: display_page.map(str::to_owned),
                     title: title.into(),
                     field: item["field"].as_str().map(str::to_owned),
                     profile: item["profile"].as_str().map(str::to_owned).or_else(|| {
@@ -94,7 +90,7 @@ pub(crate) fn order_preview(mut rows: Vec<Value>) -> Vec<Value> {
         let param = &table[&index];
         row["id"] = json!(format!("sdo.{index:04X}"));
         row["index"] = json!(format!("0x{index:04X}"));
-        row["moduleId"] = json!(param.display_page.as_ref().unwrap_or(&param.page));
+        row["moduleId"] = json!(&param.page);
         row["group"] = json!(param.title);
         if matches!(index, 0x6101 | 0x6102) {
             let options = if index == 0x6102 {
@@ -189,15 +185,6 @@ pub(crate) fn annotate_configuration(state: &mut Value) {
     let sensorless = &mut state["sensorlessFields"];
     annotate(sensorless, "algo-observer", &indices);
     let field_paths = state["sdoFieldIndices"].clone();
-    if let Some(pin_fields) = state["pinFields"].as_array_mut() {
-        for field in pin_fields {
-            if let Some(slot) = field["sdoSlot"].as_str()
-                && let Some(index) = field_paths.get(slot).and_then(Value::as_str)
-            {
-                field["sdoIndex"] = json!(index);
-            }
-        }
-    }
     if let Some(schedule_rows) = state["scheduleRows"].as_array_mut() {
         for row in schedule_rows {
             let Some(id) = row["id"].as_str() else {

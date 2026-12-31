@@ -1,8 +1,6 @@
 pub mod boards;
 mod configuration_map;
-pub mod contracts;
 pub mod core_deployment;
-pub mod drivers;
 pub mod ethercat;
 pub mod flash;
 pub mod foc;

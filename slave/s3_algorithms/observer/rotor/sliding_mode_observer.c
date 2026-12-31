@@ -111,6 +111,7 @@ FAST_FUNC bool sliding_mode_observer_step(const SlidingModeObserverConfig *confi
         state->velocity_weight = -observer_decay_delta(-bandwidth * dt);
         state->pll_kp = 2 * bandwidth * dt;
         state->pll_ki = bandwidth * bandwidth * dt;
+        state->inverse_dt = 1.0f / dt;
         state->coefficients_period_us = input->elapsed_us;
     }
     const float decay = state->model_decay;
@@ -169,7 +170,8 @@ FAST_FUNC bool sliding_mode_observer_step(const SlidingModeObserverConfig *confi
         state->velocity_rad_s += state->pll_ki * phase_error;
         state->angle_rad = observer_wrap_angle(predicted + state->pll_kp * phase_error);
     } else {
-        const float velocity = angle_wrap_signed(angle - state->previous_angle_rad) / dt;
+        const float velocity =
+            angle_wrap_signed(angle - state->previous_angle_rad) * state->inverse_dt;
         state->velocity_rad_s += (velocity - state->velocity_rad_s) * state->velocity_weight;
         state->angle_rad = angle;
     }

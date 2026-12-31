@@ -452,11 +452,11 @@ mod tests {
     #[component]
     fn NestedChipsView(_props: NestedChipsProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         let options = vec![
-            json!({"value": "calibration_0408", "label": "状态查询超时", "group": "校准", "subgroup": "编码器校准"}),
-            json!({"value": "calibration_0401", "label": "气隙过近", "group": "校准", "subgroup": "编码器校准", "childGroup": "弓望"}),
+            json!({"value": "calibration_ff01", "label": "状态查询超时", "group": "校准", "subgroup": "编码器校准"}),
+            json!({"value": "calibration_ff11", "label": "气隙过近", "group": "校准", "subgroup": "编码器校准", "childGroup": "弓望"}),
         ];
         multi_chip_selector(
-            &[json!("calibration_0408"), json!("calibration_0401")],
+            &[json!("calibration_ff01"), json!("calibration_ff11")],
             &options,
             |_| {},
         )

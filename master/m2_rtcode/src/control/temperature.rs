@@ -4,21 +4,6 @@ pub const MOTOR_FAULT: u32 = 1 << 1;
 pub const INVERTER_FAULT: u32 = 1 << 13;
 pub const KINDS: [&str; 2] = ["motor_overtemperature", "inverter_overtemperature"];
 
-pub fn protection_mask(capabilities: u32) -> u32 {
-    if !crate::control_modes::known_capabilities(capabilities) {
-        return 0;
-    }
-    (if capabilities & (1 << 9) != 0 {
-        MOTOR_FAULT
-    } else {
-        0
-    }) | (if capabilities & (1 << 10) != 0 {
-        INVERTER_FAULT
-    } else {
-        0
-    })
-}
-
 pub fn warning_mask(statusword: u16, protection: u32) -> u32 {
     ((if statusword & 0x4000 != 0 {
         MOTOR_FAULT

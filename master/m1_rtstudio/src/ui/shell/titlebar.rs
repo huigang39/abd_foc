@@ -1,7 +1,138 @@
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 const TITLEBAR_OUTER_INSET_X: f32 = 8.0;
+const SUBMENU_OFFSET_PX: f32 = 4.0;
+const MENU_POPOVER_PAD_PX: f32 = 4.0;
+const SUBMENU_CLOSE_DELAY_MS: u64 = 160;
+const SUBMENU_ITEM_LEAVE_CLOSE_MS: u64 = 140;
+const SUBMENU_SAFE_GRACE_MS: u64 = 240;
+const SUBMENU_TRIANGLE_VERTICAL_PAD_PX: f32 = 12.0;
+const SUBMENU_TRIANGLE_APEX_BACKOFF_PX: f32 = 8.0;
+const SUBMENU_TRIANGLE_MIN_ADVANCE_PX: f32 = 1.0;
+const SUBMENU_ESTIMATED_ROW_HEIGHT_PX: f32 = 30.0;
+const SUBMENU_ESTIMATED_PAD_PX: f32 = 12.0;
+const SUBMENU_MAX_HEIGHT_PX: f32 = 340.0;
+const SUBMENU_FALLBACK_TOP_OFFSET_PX: f32 = 24.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SubmenuEdge {
+    edge_x: f32,
+    top_y: f32,
+    bottom_y: f32,
+}
+
+#[derive(Default)]
+struct SubmenuHoverState {
+    menu_width: Cell<f32>,
+    pointer: Cell<Option<(f32, f32)>>,
+    anchor: Cell<Option<(f32, f32)>>,
+    submenu_edge: Cell<Option<SubmenuEdge>>,
+    hovered_category: RefCell<Option<String>>,
+    pending_target: RefCell<Option<Option<String>>>,
+}
+
+fn cross_2d(o: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
+}
+
+fn point_in_triangle(p: (f32, f32), a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
+    let d1 = cross_2d(p, a, b);
+    let d2 = cross_2d(p, b, c);
+    let d3 = cross_2d(p, c, a);
+    let has_neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
+    let has_pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
+    !(has_neg && has_pos)
+}
+
+fn submenu_safe_triangle_contains(
+    anchor: (f32, f32),
+    point: (f32, f32),
+    edge: SubmenuEdge,
+) -> bool {
+    let opening_right = edge.edge_x >= anchor.0;
+    let advancing = if opening_right {
+        point.0 > anchor.0 + SUBMENU_TRIANGLE_MIN_ADVANCE_PX
+    } else {
+        point.0 < anchor.0 - SUBMENU_TRIANGLE_MIN_ADVANCE_PX
+    };
+    if !advancing {
+        return false;
+    }
+    let apex = if opening_right {
+        (anchor.0 - SUBMENU_TRIANGLE_APEX_BACKOFF_PX, anchor.1)
+    } else {
+        (anchor.0 + SUBMENU_TRIANGLE_APEX_BACKOFF_PX, anchor.1)
+    };
+    let top = (edge.edge_x, edge.top_y - SUBMENU_TRIANGLE_VERTICAL_PAD_PX);
+    let bottom = (
+        edge.edge_x,
+        edge.bottom_y + SUBMENU_TRIANGLE_VERTICAL_PAD_PX,
+    );
+    point_in_triangle(point, apex, top, bottom)
+}
+
+impl SubmenuHoverState {
+    fn fallback_edge(&self, project_count: usize, popover_w: f32) -> SubmenuEdge {
+        let menu_w = self.menu_width.get().max(popover_w);
+        let anchor_y = self
+            .anchor
+            .get()
+            .or_else(|| self.pointer.get())
+            .map_or(0.0, |p| p.1);
+        let top_y = (anchor_y - SUBMENU_FALLBACK_TOP_OFFSET_PX).max(0.0);
+        let height = (project_count as f32 * SUBMENU_ESTIMATED_ROW_HEIGHT_PX
+            + SUBMENU_ESTIMATED_PAD_PX)
+            .min(SUBMENU_MAX_HEIGHT_PX);
+        SubmenuEdge {
+            edge_x: menu_w + SUBMENU_OFFSET_PX,
+            top_y,
+            bottom_y: top_y + height,
+        }
+    }
+
+    fn advancing_toward_edge(&self, col_x: f32) -> bool {
+        let (Some(anchor), Some(edge)) = (self.anchor.get(), self.submenu_edge.get()) else {
+            return false;
+        };
+        if edge.edge_x >= anchor.0 {
+            col_x > anchor.0 + SUBMENU_TRIANGLE_MIN_ADVANCE_PX
+        } else {
+            col_x < anchor.0 - SUBMENU_TRIANGLE_MIN_ADVANCE_PX
+        }
+    }
+
+    fn clear_pending(&self) {
+        *self.pending_target.borrow_mut() = None;
+    }
+}
+
+fn schedule_submenu_transition(
+    active_submenu: Signal<Option<String>>,
+    hover: &Rc<SubmenuHoverState>,
+    hover_seq: &Rc<Cell<u64>>,
+    target: Option<String>,
+    ms: u64,
+) {
+    *hover.pending_target.borrow_mut() = Some(target.clone());
+    let seq = hover_seq.get().wrapping_add(1);
+    hover_seq.set(seq);
+    let seq_chk = Rc::clone(hover_seq);
+    let hover_chk = Rc::clone(hover);
+    spawn(async move {
+        nsh_core::element::timer(std::time::Duration::from_millis(ms)).await;
+        if seq_chk.get() == seq {
+            hover_chk.clear_pending();
+            if target.is_none() {
+                hover_chk.submenu_edge.set(None);
+                hover_chk.anchor.set(None);
+            } else {
+                hover_chk.anchor.set(hover_chk.pointer.get());
+            }
+            active_submenu.set(target);
+        }
+    });
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct TopbarCompact {
@@ -386,10 +517,28 @@ fn natural_project_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     ab.len().cmp(&bb.len()).then_with(|| a.cmp(b))
 }
 
-fn project_category(stem: &str) -> Option<&'static str> {
+fn project_category(item: &Value) -> Option<&'static str> {
+    let mfr = item["manufacturer"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    if mfr == "FFTAI" {
+        return Some("FFTAI");
+    }
+    if mfr == "YITA" {
+        return Some("YITA");
+    }
+    let stem = item["value"].as_str().unwrap_or("");
     let upper = stem.trim().to_ascii_uppercase();
-    if upper == "NEO" || upper.starts_with("NEO_") || upper.starts_with("NEO-") {
-        Some("NEO")
+    if upper == "FFTAI"
+        || upper.starts_with("FFTAI_")
+        || upper.starts_with("FFTAI-")
+        || upper == "NEO"
+        || upper.starts_with("NEO_")
+        || upper.starts_with("NEO-")
+    {
+        Some("FFTAI")
     } else if upper == "YITA" || upper.starts_with("YITA_") || upper.starts_with("YITA-") {
         Some("YITA")
     } else {
@@ -400,7 +549,7 @@ fn project_category(stem: &str) -> Option<&'static str> {
 fn group_workspace_projects(
     ws_projects: &[Value],
 ) -> (Vec<(&'static str, Vec<Value>)>, Vec<Value>) {
-    let mut neo = Vec::new();
+    let mut fftai = Vec::new();
     let mut yita = Vec::new();
     let mut others = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -409,8 +558,8 @@ fn group_workspace_projects(
         if !stem.is_empty() && !seen.insert(stem.to_ascii_lowercase()) {
             continue;
         }
-        match project_category(stem) {
-            Some("NEO") => neo.push(item.clone()),
+        match project_category(item) {
+            Some("FFTAI") => fftai.push(item.clone()),
             Some("YITA") => yita.push(item.clone()),
             _ => others.push(item.clone()),
         }
@@ -423,15 +572,15 @@ fn group_workspace_projects(
             )
         });
     };
-    sort_bucket(&mut neo);
+    sort_bucket(&mut fftai);
     sort_bucket(&mut yita);
     sort_bucket(&mut others);
-    if neo.is_empty() && yita.is_empty() {
+    if fftai.is_empty() && yita.is_empty() {
         return (Vec::new(), others);
     }
     let mut groups = Vec::new();
-    if !neo.is_empty() {
-        groups.push(("NEO", neo));
+    if !fftai.is_empty() {
+        groups.push(("FFTAI", fftai));
     }
     if !yita.is_empty() {
         groups.push(("YITA", yita));
@@ -511,41 +660,47 @@ fn workspace_project_row(
     menu_row(&stem, &note, is_cur, true, move || {
         active_submenu.set(None);
         open_sig.set(None);
-        if c_sw.has_unsaved_changes() {
-            c_sw.push_toast("warning", "请先保存当前工程", "");
+        if is_cur {
             return;
         }
-        c_sw.call_rtcode(
-            "project.mutate",
-            json!({"op": "open_workspace_project", "stem": s_cp}),
-            None,
-        );
+        c_sw.confirm_or_run_unsaved_action(PendingUnsavedAction::OpenWorkspace(s_cp.clone()));
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn workspace_category_submenu_row(
     ctx: &StudioCtx,
     menu_ref: ElementRef,
+    popover_w: f32,
     category: &'static str,
     projects: Vec<Value>,
     cur_name: &str,
     open_sig: Signal<Option<String>>,
     active_submenu: Signal<Option<String>>,
+    hover: &Rc<SubmenuHoverState>,
     hover_seq: &Rc<Cell<u64>>,
 ) -> AnyElement {
     let row_ref = element_ref();
     let has_current = projects
         .iter()
         .any(|p| p["value"].as_str() == Some(cur_name));
-    let count_label = projects.len().to_string();
+    let project_count = projects.len();
+    let count_label = project_count.to_string();
     let cat_open = category.to_owned();
     let cat_enter = category.to_owned();
+    let cat_leave = category.to_owned();
     let cat_press = category.to_owned();
     let seq_enter = Rc::clone(hover_seq);
     let seq_leave = Rc::clone(hover_seq);
     let seq_press = Rc::clone(hover_seq);
     let seq_card_enter = Rc::clone(hover_seq);
     let seq_card_leave = Rc::clone(hover_seq);
+    let hover_enter = Rc::clone(hover);
+    let hover_leave = Rc::clone(hover);
+    let hover_press = Rc::clone(hover);
+    let hover_card_enter = Rc::clone(hover);
+    let hover_card_leave = Rc::clone(hover);
+    let hover_card_layout = Rc::clone(hover);
     let cur_owned = cur_name.to_owned();
     let ctx_sub = ctx.clone();
 
@@ -581,15 +736,50 @@ fn workspace_category_submenu_row(
                 pal::HOVER_SURFACE
             })
         })
-        .on_mouse_enter(move |_: &MouseEvent| {
+        .on_mouse_enter(move |e: &MouseEvent| {
+            *hover_enter.hovered_category.borrow_mut() = Some(cat_enter.clone());
+            let current = active_submenu.get_untracked();
+            if current.as_deref() == Some(cat_enter.as_str()) {
+                hover_enter.clear_pending();
+                seq_enter.set(seq_enter.get().wrapping_add(1));
+                return;
+            }
+            let col_x = e.position.x.0 + MENU_POPOVER_PAD_PX;
+            if current.is_some() && hover_enter.advancing_toward_edge(col_x) {
+                schedule_submenu_transition(
+                    active_submenu,
+                    &hover_enter,
+                    &seq_enter,
+                    Some(cat_enter.clone()),
+                    SUBMENU_SAFE_GRACE_MS,
+                );
+                return;
+            }
+            hover_enter.clear_pending();
             seq_enter.set(seq_enter.get().wrapping_add(1));
+            hover_enter.anchor.set(hover_enter.pointer.get());
+            hover_enter
+                .submenu_edge
+                .set(Some(hover_enter.fallback_edge(project_count, popover_w)));
             active_submenu.set(Some(cat_enter.clone()));
         })
         .on_mouse_leave(move |_: &MouseEvent| {
-            schedule_submenu_close(active_submenu, &seq_leave, 160);
+            let mut hovered = hover_leave.hovered_category.borrow_mut();
+            if hovered.as_deref() == Some(cat_leave.as_str()) {
+                *hovered = None;
+            }
+            drop(hovered);
+            if hover_leave.pending_target.borrow().is_none() {
+                schedule_submenu_close(active_submenu, &seq_leave, SUBMENU_CLOSE_DELAY_MS);
+            }
         })
         .on_press(move || {
+            hover_press.clear_pending();
             seq_press.set(seq_press.get().wrapping_add(1));
+            hover_press.anchor.set(hover_press.pointer.get());
+            hover_press
+                .submenu_edge
+                .set(Some(hover_press.fallback_edge(project_count, popover_w)));
             active_submenu.set(Some(cat_press.clone()));
         })
         .child(
@@ -662,31 +852,75 @@ fn workspace_category_submenu_row(
                 }
                 let seq_in = Rc::clone(&seq_card_enter);
                 let seq_out = Rc::clone(&seq_card_leave);
+                let hover_in = Rc::clone(&hover_card_enter);
+                let hover_out = Rc::clone(&hover_card_leave);
+                let hover_lay = Rc::clone(&hover_card_layout);
+                let sub_ref = element_ref();
                 overlay()
                     .anchor_beside(&row_ref, &menu_ref)
                     .placement(Placement::Right)
                     .align(Align::Start)
-                    .offset(px(4.0))
+                    .offset(px(SUBMENU_OFFSET_PX))
                     .role(AccessibilityRole::Menu)
                     .on_cancel(move || active_submenu.set(None))
                     .on_mouse_enter(move |_: &MouseEvent| {
+                        hover_in.clear_pending();
+                        *hover_in.hovered_category.borrow_mut() = None;
                         seq_in.set(seq_in.get().wrapping_add(1));
                     })
                     .on_mouse_leave(move |_: &MouseEvent| {
-                        schedule_submenu_close(active_submenu, &seq_out, 160);
+                        hover_out.clear_pending();
+                        schedule_submenu_close(active_submenu, &seq_out, SUBMENU_CLOSE_DELAY_MS);
                     })
                     .child(
                         view()
+                            .element_ref(&sub_ref)
+                            .on_layout(
+                                move |_: &nsh_core::geometry::Bounds<
+                                    nsh_core::geometry::Points,
+                                >| {
+                                    let hover_m = Rc::clone(&hover_lay);
+                                    let m_ref = menu_ref;
+                                    let s_ref = sub_ref;
+                                    spawn(async move {
+                                        let (Some(menu_m), Some(sub_m)) =
+                                            (m_ref.measure().await, s_ref.measure().await)
+                                        else {
+                                            return;
+                                        };
+                                        let rel_left = sub_m.page.x.0 - menu_m.page.x.0;
+                                        let rel_right = rel_left + sub_m.frame.size.width.0;
+                                        let edge_x = if rel_left >= menu_m.frame.size.width.0 * 0.5
+                                        {
+                                            rel_left
+                                        } else {
+                                            rel_right
+                                        };
+                                        let top_y = sub_m.page.y.0 - menu_m.page.y.0;
+                                        let bottom_y = top_y + sub_m.frame.size.height.0;
+                                        hover_m.submenu_edge.set(Some(SubmenuEdge {
+                                            edge_x,
+                                            top_y,
+                                            bottom_y,
+                                        }));
+                                    });
+                                },
+                            )
                             .app_class(crate::ui::theme::POPOVER_CLASS)
                             .flex()
                             .flex_col()
                             .w(px(sub_w))
-                            .p(px(4.0))
+                            .p(px(MENU_POPOVER_PAD_PX))
                             .rounded(px(10.0))
                             .bg(pal::POPOVER_BG)
                             .border_1()
                             .border_color(pal::control_border())
-                            .child(scroll().w_full().max_h(px(340.0)).child(list)),
+                            .child(
+                                scroll()
+                                    .w_full()
+                                    .max_h(px(SUBMENU_MAX_HEIGHT_PX))
+                                    .child(list),
+                            ),
                     )
             },
         ))
@@ -704,13 +938,73 @@ fn render_declarative_menu_popover(
     let (grouped_projects, ungrouped_projects) = group_workspace_projects(ws_projects);
     let popover_w = declarative_menu_popover_width(items, &ungrouped_projects);
     let menu_ref = element_ref();
+    let hover = Rc::new(SubmenuHoverState::default());
+    hover.menu_width.set(popover_w);
+    let hover_layout = Rc::clone(&hover);
+    let hover_move = Rc::clone(&hover);
+    let seq_move = Rc::clone(hover_seq);
     let mut col = view()
         .element_ref(&menu_ref)
+        .on_layout(
+            move |b: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                hover_layout.menu_width.set(b.size.width.0);
+            },
+        )
+        .on_mouse_move(move |e: &MouseEvent| {
+            let point = (e.position.x.0, e.position.y.0);
+            let prev = hover_move.pointer.replace(Some(point));
+            let active = active_submenu.get_untracked();
+            let pending = hover_move.pending_target.borrow().clone();
+            if let Some(target) = pending {
+                let Some(anchor) = hover_move.anchor.get() else {
+                    hover_move.clear_pending();
+                    seq_move.set(seq_move.get().wrapping_add(1));
+                    active_submenu.set(target);
+                    return;
+                };
+                let Some(edge) = hover_move.submenu_edge.get() else {
+                    hover_move.clear_pending();
+                    seq_move.set(seq_move.get().wrapping_add(1));
+                    active_submenu.set(target);
+                    return;
+                };
+                let moving_away = prev.is_some_and(|p| {
+                    if edge.edge_x >= anchor.0 {
+                        point.0 < p.0 - SUBMENU_TRIANGLE_MIN_ADVANCE_PX
+                    } else {
+                        point.0 > p.0 + SUBMENU_TRIANGLE_MIN_ADVANCE_PX
+                    }
+                });
+                if !moving_away && submenu_safe_triangle_contains(anchor, point, edge) {
+                    schedule_submenu_transition(
+                        active_submenu,
+                        &hover_move,
+                        &seq_move,
+                        target,
+                        SUBMENU_SAFE_GRACE_MS,
+                    );
+                } else {
+                    hover_move.clear_pending();
+                    seq_move.set(seq_move.get().wrapping_add(1));
+                    if target.is_none() {
+                        hover_move.submenu_edge.set(None);
+                        hover_move.anchor.set(None);
+                    } else {
+                        hover_move.anchor.set(Some(point));
+                    }
+                    active_submenu.set(target);
+                }
+            } else if active.is_some()
+                && hover_move.hovered_category.borrow().as_deref() == active.as_deref()
+            {
+                hover_move.anchor.set(Some(point));
+            }
+        })
         .app_class(crate::ui::theme::POPOVER_CLASS)
         .flex()
         .flex_col()
         .w(px(popover_w))
-        .p(px(4.0))
+        .p(px(MENU_POPOVER_PAD_PX))
         .gap(px(2.0))
         .rounded(px(10.0))
         .bg(pal::POPOVER_BG)
@@ -781,12 +1075,30 @@ fn render_declarative_menu_popover(
         };
         let c_act = ctx.clone();
         let seq_item = Rc::clone(hover_seq);
+        let hover_item = Rc::clone(&hover);
         col = col.child(
             view()
                 .w_full()
-                .on_mouse_enter(move |_: &MouseEvent| {
+                .on_mouse_enter(move |e: &MouseEvent| {
+                    *hover_item.hovered_category.borrow_mut() = None;
                     if active_submenu.get_untracked().is_some() {
-                        schedule_submenu_close(active_submenu, &seq_item, 140);
+                        let col_x = e.position.x.0 + MENU_POPOVER_PAD_PX;
+                        if hover_item.advancing_toward_edge(col_x) {
+                            schedule_submenu_transition(
+                                active_submenu,
+                                &hover_item,
+                                &seq_item,
+                                None,
+                                SUBMENU_SAFE_GRACE_MS,
+                            );
+                        } else {
+                            hover_item.clear_pending();
+                            schedule_submenu_close(
+                                active_submenu,
+                                &seq_item,
+                                SUBMENU_ITEM_LEAVE_CLOSE_MS,
+                            );
+                        }
                     }
                 })
                 .child(menu_row(
@@ -827,11 +1139,13 @@ fn render_declarative_menu_popover(
                 cat_list = cat_list.child(workspace_category_submenu_row(
                     ctx,
                     menu_ref,
+                    popover_w,
                     category,
                     projects,
                     &cur_name,
                     open_sig,
                     active_submenu,
+                    &hover,
                     hover_seq,
                 ));
             }
@@ -1539,7 +1853,7 @@ mod tests {
         let (groups, ungrouped) = group_workspace_projects(&projects);
         assert!(ungrouped.is_empty());
         assert_eq!(groups.len(), 2);
-        assert_eq!(groups[0].0, "NEO");
+        assert_eq!(groups[0].0, "FFTAI");
         assert_eq!(groups[0].1[0]["value"], "NEO_45E");
         assert_eq!(groups[0].1[1]["value"], "NEO_125E");
         assert_eq!(groups[1].0, "YITA");
@@ -1592,5 +1906,57 @@ mod tests {
             yita_50.page.x.0
         );
         assert!(yita_50.page.y.0 < yita_100.page.y.0 && yita_100.page.y.0 < yita_122.page.y.0);
+    }
+
+    #[test]
+    fn submenu_safe_triangle_protects_diagonal_path_and_switches_on_vertical() {
+        let right_edge = SubmenuEdge {
+            edge_x: 232.0,
+            top_y: 106.0,
+            bottom_y: 420.0,
+        };
+        let anchor = (70.0, 120.0);
+        assert!(submenu_safe_triangle_contains(
+            anchor,
+            (95.0, 148.0),
+            right_edge
+        ));
+        assert!(submenu_safe_triangle_contains(
+            anchor,
+            (180.0, 260.0),
+            right_edge
+        ));
+        assert!(!submenu_safe_triangle_contains(
+            anchor,
+            (70.0, 148.0),
+            right_edge
+        ));
+        assert!(!submenu_safe_triangle_contains(
+            anchor,
+            (60.0, 148.0),
+            right_edge
+        ));
+        assert!(!submenu_safe_triangle_contains(
+            anchor,
+            (80.0, 440.0),
+            right_edge
+        ));
+
+        let left_edge = SubmenuEdge {
+            edge_x: -4.0,
+            top_y: 106.0,
+            bottom_y: 420.0,
+        };
+        let left_anchor = (160.0, 120.0);
+        assert!(submenu_safe_triangle_contains(
+            left_anchor,
+            (120.0, 160.0),
+            left_edge
+        ));
+        assert!(!submenu_safe_triangle_contains(
+            left_anchor,
+            (160.0, 160.0),
+            left_edge
+        ));
     }
 }

@@ -1,3 +1,4 @@
-    VelocityObserverState checked;
-    if (!velocity_observer_init(&checked, &drive_config->velocity_observer))
-        return false;
+VelocityObserverState checked;
+if (!velocity_observer_init(&checked, &drive_config->velocity_observer)) {
+    return false;
+}

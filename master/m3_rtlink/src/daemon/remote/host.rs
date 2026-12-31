@@ -40,7 +40,6 @@ pub struct HostPolicy {
 }
 
 struct ConnectedPeer {
-    peer_seq: u64,
     endpoint_id: String,
     label: String,
     rtt_ms: Option<f64>,
@@ -53,6 +52,7 @@ struct HostShared {
     host_label: String,
     db_path_override: Option<PathBuf>,
     cloud_notify: Notify,
+    stop_notify: Notify,
     published_short_code: Mutex<Option<String>>,
     policy_tx: watch::Sender<HostPolicy>,
     policy_rx: watch::Receiver<HostPolicy>,
@@ -148,6 +148,7 @@ impl HostHandle {
             st.cloud_username = None;
             st.cloud_error = None;
             st.last_error = None;
+            st.peer_view = None;
         });
 
         let shared = Arc::new(HostShared {
@@ -155,6 +156,7 @@ impl HostHandle {
             host_label,
             db_path_override,
             cloud_notify: Notify::new(),
+            stop_notify: Notify::new(),
             published_short_code: Mutex::new(None),
             policy_tx,
             policy_rx,
@@ -229,6 +231,7 @@ impl HostHandle {
         let _ = self.shared.policy_tx.send(cur);
         if cur.permission == RemotePermission::Readonly {
             self.shared.motion_leased.store(false, Ordering::Release);
+            self.shared.status.clear_peer_view();
         }
         refresh_host_ticket(&self.endpoint, &self.shared);
         self.shared.cloud_notify.notify_one();
@@ -281,10 +284,20 @@ impl HostHandle {
 
     pub fn stop(self) {
         self.shared.stopping.store(true, Ordering::Release);
+        self.shared.stop_notify.notify_waiters();
         self.shared.cloud_notify.notify_waiters();
         unpublish_cloud_lobby_once(&self.shared);
         let ep = self.endpoint;
+        let has_peers = self
+            .shared
+            .peers
+            .lock()
+            .map(|g| !g.is_empty())
+            .unwrap_or(false);
         let _ = self.runtime.block_on(async move {
+            if has_peers {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
             let _ = tokio::time::timeout(Duration::from_millis(400), ep.close()).await;
         });
         self.shared.status.reset_idle();
@@ -571,7 +584,6 @@ async fn handle_peer_connection(conn: Connection, shared: Arc<HostShared>) {
             guard.insert(
                 peer_seq,
                 ConnectedPeer {
-                    peer_seq,
                     endpoint_id: remote_id_str.clone(),
                     label: peer_label.clone(),
                     rtt_ms: init_rtt,
@@ -643,6 +655,12 @@ async fn handle_peer_connection(conn: Connection, shared: Arc<HostShared>) {
             policy.permission.label()
         ),
     );
+    shared.status.push_event(
+        "info",
+        "远端控制方已连接",
+        format!("\"{peer_label}\" 已接入 ({})", policy.permission.label()),
+    );
+    shared.callbacks.notify_state_changed();
 
     let conn_telem = conn.clone();
     let shared_telem = Arc::clone(&shared);
@@ -667,6 +685,17 @@ async fn handle_peer_connection(conn: Connection, shared: Arc<HostShared>) {
     let mut policy_rx = shared.policy_rx.clone();
     loop {
         tokio::select! {
+            _ = shared.stop_notify.notified() => {
+                let _ = write_json_frame(
+                    &mut sess_send,
+                    &SessionServerMsg::Closing {
+                        reason: "主机已结束远程联调共享".into(),
+                    },
+                )
+                .await;
+                let _ = sess_send.finish();
+                break;
+            }
             changed = policy_rx.changed() => {
                 if changed.is_err() || shared.stopping.load(Ordering::Acquire) {
                     let _ = write_json_frame(
@@ -676,6 +705,7 @@ async fn handle_peer_connection(conn: Connection, shared: Arc<HostShared>) {
                         },
                     )
                     .await;
+                    let _ = sess_send.finish();
                     break;
                 }
                 let next_p = *policy_rx.borrow();
@@ -701,13 +731,11 @@ async fn handle_peer_connection(conn: Connection, shared: Arc<HostShared>) {
                         let mut changed = false;
                         if let Ok(mut guard) = shared.peers.lock()
                             && let Some(entry) = guard.get_mut(&peer_seq)
+                            && (entry.path_kind != path_kind || entry.rtt_ms != rtt_ms)
                         {
-                            let _ = entry.peer_seq;
-                            if entry.path_kind != path_kind || entry.rtt_ms != rtt_ms {
-                                entry.path_kind = path_kind.to_owned();
-                                entry.rtt_ms = rtt_ms;
-                                changed = true;
-                            }
+                            entry.path_kind = path_kind.to_owned();
+                            entry.rtt_ms = rtt_ms;
+                            changed = true;
                         }
                         if changed {
                             sync_peers_to_status(&shared);
@@ -729,11 +757,27 @@ async fn handle_peer_connection(conn: Connection, shared: Arc<HostShared>) {
                             break;
                         }
                     }
+                    Ok(Ok(SessionClientMsg::ViewSync { view })) => {
+                        let cur_p = *shared.policy_tx.borrow();
+                        if cur_p.permission == RemotePermission::Control && view.is_object() {
+                            shared.status.set_peer_view(peer_label.clone(), view);
+                            shared.callbacks.notify_state_changed();
+                        }
+                    }
                     Ok(Ok(SessionClientMsg::Bye)) => {
                         graceful_bye = true;
                         break;
                     }
-                    _ => break,
+                    _ => {
+                        if matches!(
+                            conn.close_reason(),
+                            Some(iroh::endpoint::ConnectionError::ApplicationClosed(ref c))
+                                if c.error_code == 0u32.into()
+                        ) {
+                            graceful_bye = true;
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -742,7 +786,12 @@ async fn handle_peer_connection(conn: Connection, shared: Arc<HostShared>) {
     telem_task.abort();
     sample_task.abort();
     rpc_task.abort();
-    conn.close(0u32.into(), b"session ended");
+    if shared.stopping.load(Ordering::Acquire) {
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        conn.close(0u32.into(), b"host stopped");
+    } else {
+        conn.close(0u32.into(), b"session ended");
+    }
     remove_peer(&shared, peer_seq, !graceful_bye, &peer_label);
 }
 
@@ -762,9 +811,11 @@ fn remove_peer(shared: &HostShared, peer_seq: u64, unexpected_drop: bool, peer_l
     let leased = shared.motion_leased.load(Ordering::Acquire);
     if remaining == 0 {
         shared.motion_leased.store(false, Ordering::Release);
+        shared.status.clear_peer_view();
     }
+    let mut disarmed = false;
     if policy.watchdog_enabled && (unexpected_drop || leased) && remaining == 0 {
-        shared.callbacks.watchdog_disarm(&format!(
+        disarmed = shared.callbacks.watchdog_disarm(&format!(
             "[远程联调] 远端 \"{peer_label}\" 连接中断, 安全看门狗已自动检查并执行失能保护"
         ));
     } else {
@@ -773,6 +824,20 @@ fn remove_peer(shared: &HostShared, peer_seq: u64, unexpected_drop: bool, peer_l
             &format!("[远程联调] 远端上位机 \"{peer_label}\" 已断开连接"),
         );
     }
+    let title = if unexpected_drop {
+        "远端连接中断"
+    } else {
+        "远端已断开连接"
+    };
+    let detail = if disarmed {
+        format!("\"{peer_label}\" 已离线, 断线失能保护已自动使电机失能")
+    } else if unexpected_drop {
+        format!("\"{peer_label}\" 与本机的连接已中断")
+    } else {
+        format!("\"{peer_label}\" 已退出远程控制")
+    };
+    shared.status.push_event("warning", title, detail);
+    shared.callbacks.notify_state_changed();
 }
 
 async fn run_peer_telemetry_sender(conn: Connection, shared: Arc<HostShared>) {

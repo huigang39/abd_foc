@@ -1598,7 +1598,6 @@ impl RtlinkDaemonState {
             Ok(())
         };
 
-        let _ = session.active_hz;
         self.hss_session = Some(session);
         ctrl_res
     }

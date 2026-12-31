@@ -58,16 +58,6 @@ fn check_cube_sdk_dir(candidate: &Path) -> Result<PathBuf, String> {
     check_one(candidate)
 }
 
-pub fn validate_platform_sdk_dir(
-    project: &Value,
-    candidate: &Path,
-) -> Result<(String, String, PathBuf), String> {
-    let platform =
-        crate::platforms::for_project(project).ok_or("请先在\"驱动板\"页面选择支持的 MCU")?;
-    let validated = validate_for_platform(&platform, candidate)?;
-    Ok((platform.id.clone(), platform.name.clone(), validated))
-}
-
 pub(crate) fn validate_for_platform(
     platform: &crate::platforms::Platform,
     candidate: &Path,

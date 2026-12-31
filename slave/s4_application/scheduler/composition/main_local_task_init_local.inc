@@ -1,1 +1,1 @@
-    ethercat_task_init();
+ethercat_task_init();

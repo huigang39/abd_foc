@@ -71,15 +71,10 @@ fn describe_fault_event(diagnostics: &Value, kind: u8, slot: u16) -> String {
             };
         }
     }
-    let word_idx = usize::from(slot / 32);
-    let bit = usize::from(slot % 32);
-    if word_idx < rt_shared::drive_error::FAULT_WORD_COUNT {
-        let code = (((word_idx + 1) << 8) | (bit + 1)) as u16;
-        if let Some((category, title)) = rt_shared::drive_error::core_fault_detail(code)
-            .or_else(|| rt_shared::drive_error::calibration_detail(code))
-        {
-            return format!("{category} · {title}");
-        }
+    if let Some((category, title)) =
+        rt_shared::drive_error::canonical_slot_detail(usize::from(slot))
+    {
+        return format!("{category} · {title}");
     }
     format!("未知故障位 #{slot}")
 }

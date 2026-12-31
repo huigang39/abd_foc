@@ -38,7 +38,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         );
         if matches!(
             r["kind"].as_str().unwrap(),
-            "gw_overvelocity" | "gw_airgap" | "calibration_0407"
+            "gw_overvelocity" | "gw_airgap" | "calibration_ff17"
         ) {
             assert!(card.is_none());
         }
@@ -129,27 +129,27 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         Some((Some(75.0), Some(true)))
     );
     assert_eq!(
-        fields("calibration_0603")
+        fields("calibration_ff43")
             .iter()
             .find(|f| f["key"] == "frictionCurrentLimitA")
             .map(|f| (f["value"].as_f64(), f["readonly"].as_bool())),
         Some((Some(10.889), Some(true)))
     );
     assert_eq!(
-        fields("calibration_060b")
+        fields("calibration_ff4b")
             .iter()
             .find(|f| f["key"] == "frictionVelocityLevels")
             .map(|f| (f["value"].as_i64(), f["readonly"].as_bool())),
         Some((Some(9), Some(true)))
     );
     assert_eq!(
-        fields("calibration_050f")
+        fields("calibration_ff64")
             .iter()
             .find(|f| f["key"] == "harmonicReducerTorqueRippleVelocityLimitRadS")
             .map(|f| (f["value"].as_f64(), f["readonly"].as_bool())),
         Some((Some(0.25), Some(true)))
     );
-    assert_eq!(fields("calibration_0508")[0]["value"], 1.2);
+    assert_eq!(fields("calibration_ff88")[0]["value"], 1.2);
     let change = |kind: &str, key: &str, n: f64| {
         let f = fields(kind).iter().find(|f| f["key"] == key).unwrap();
         json!({"op":f["op"],"faultId":f["faultId"],"key":key,"value":n})
@@ -160,16 +160,16 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         ("timing", "controlIrqIntervalLimitPercent", 140.),
         ("timing", "focMaxOverruns", 5.),
         ("adc", "adcRailPercent", 0.25),
-        ("calibration_0408", "encoderQueryMs", 750.),
-        ("calibration_0506", "zeroStd", 0.014),
-        ("calibration_0607", "frictionResidualA", 0.12),
+        ("calibration_ff01", "encoderQueryMs", 750.),
+        ("calibration_ff86", "zeroStd", 0.014),
+        ("calibration_ff47", "frictionResidualA", 0.12),
         (
-            "calibration_0511",
+            "calibration_ff66",
             "harmonicReducerTorqueRippleResidualNm",
             0.2,
         ),
         ("calibration_angle", "calibrationRepeatDeg", 18.),
-        ("calibration_060e", "frictionBandC", 8.),
+        ("calibration_ff4e", "frictionBandC", 8.),
     ] {
         service.apply_mutation(&change(kind, key, n)).unwrap();
     }
@@ -205,12 +205,12 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         ("timing", "controlIrqIntervalLimitPercent"),
         ("timing", "focMaxOverruns"),
         ("adc", "adcRailPercent"),
-        ("calibration_0408", "encoderQueryMs"),
-        ("calibration_0506", "zeroStd"),
-        ("calibration_0607", "frictionResidualA"),
-        ("calibration_0511", "harmonicReducerTorqueRippleResidualNm"),
+        ("calibration_ff01", "encoderQueryMs"),
+        ("calibration_ff86", "zeroStd"),
+        ("calibration_ff47", "frictionResidualA"),
+        ("calibration_ff66", "harmonicReducerTorqueRippleResidualNm"),
         ("calibration_angle", "calibrationRepeatDeg"),
-        ("calibration_060e", "frictionBandC"),
+        ("calibration_ff4e", "frictionBandC"),
     ] {
         let original = fields(kind).iter().find(|f| f["key"] == key).unwrap()["value"]
             .as_f64()
@@ -227,7 +227,7 @@ fn fault_thresholds_round_trip_and_reach_firmware_without_changing_response_code
         "restoring defaults changed the project"
     );
     let state = service
-        .apply_mutation(&change("calibration_0602", "frictionTimeS", 100.))
+        .apply_mutation(&change("calibration_ff42", "frictionTimeS", 100.))
         .unwrap();
     assert!(state["validation"]["totalErrors"].as_u64().unwrap() > 0);
     assert!(

@@ -190,10 +190,6 @@ impl BuildPaths {
         *Self::cache().write().unwrap_or_else(|e| e.into_inner()) = None;
         Ok(())
     }
-
-    pub fn has_overrides(&self) -> bool {
-        self.codebase.is_some() || !self.sdks.is_empty()
-    }
 }
 
 pub fn normalize_codebase_dir(candidate: &Path) -> Result<PathBuf, String> {
@@ -205,34 +201,6 @@ pub fn normalize_codebase_dir(candidate: &Path) -> Result<PathBuf, String> {
         return nested.canonicalize().map_err(|e| e.to_string());
     }
     Err("所选目录未找到 library.json (请选择 slave 目录或包含 slave 的根目录)".into())
-}
-
-pub fn set_configured_codebase(dir: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
-    let normalized = match dir {
-        Some(path) => Some(normalize_codebase_dir(&path)?),
-        None => None,
-    };
-    let mut cfg = BuildPaths::load();
-    cfg.components.remove("codebase");
-    cfg.codebase = normalized.clone();
-    cfg.save()?;
-    Ok(normalized)
-}
-
-pub fn set_configured_sdk(platform_id: &str, dir: Option<PathBuf>) -> Result<(), String> {
-    let mut cfg = BuildPaths::load();
-    cfg.components.remove(platform_id);
-    if let Some(path) = dir {
-        let canonical = path.canonicalize().map_err(|e| e.to_string())?;
-        cfg.sdks.insert(platform_id.to_owned(), canonical);
-    } else {
-        cfg.sdks.remove(platform_id);
-    }
-    cfg.save()
-}
-
-pub fn reset_configured_build_paths() -> Result<(), String> {
-    BuildPaths::default().save()
 }
 
 pub fn resolve_codebase(workspace: &Path) -> PathBuf {

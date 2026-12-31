@@ -415,21 +415,12 @@ PLATFORM_RAMFUNC static TorqueSensorSnapshot sample_status(uint32_t now, bool co
     return result;
 }
 
-PLATFORM_RAMFUNC TorqueSensorSnapshot torque_sensor_sample(uint32_t now) {
-    return sample_status(now, false);
-}
-
 PLATFORM_RAMFUNC TorqueSensorSnapshot torque_sensor_sample_and_take_errors(uint32_t now,
                                                                            uint32_t *errors) {
     const TorqueSensorSnapshot snapshot = sample_status(now, true);
     if (errors)
         *errors = snapshot.error | snapshot.events;
     return snapshot;
-}
-
-PLATFORM_RAMFUNC uint32_t torque_sensor_take_errors(uint32_t now) {
-    const TorqueSensorSnapshot snapshot = sample_status(now, true);
-    return snapshot.error | snapshot.events;
 }
 
 DriverStatistics torque_sensor_statistics(uint32_t now) {

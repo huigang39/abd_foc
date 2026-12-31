@@ -662,10 +662,7 @@ pub fn flash(p: &Value) -> Result<Value, String> {
         if pids.is_empty() {
             continue;
         }
-        if !matches!(
-            id.as_str(),
-            "parameters" | "motion-calibration" | "fault-records"
-        ) {
+        if !matches!(id.as_str(), "parameters" | "calibration" | "logs") {
             return Err("HPM 固件分配模式下仅支持参数, 校准与日志存储分区".into());
         }
         let (start, end) = resolve_span(placement, 1, id)?;
@@ -676,8 +673,8 @@ pub fn flash(p: &Value) -> Result<Value, String> {
         backup[id] = json!({"address": start, "maxBytes": region_bytes});
         let budget_key = match id.as_str() {
             "parameters" => "parametersKiB",
-            "motion-calibration" => "motionCalibrationKiB",
-            _ => "runtimeRecordsKiB",
+            "calibration" => "calibrationKiB",
+            _ => "logsKiB",
         };
         if crate::generator::at(p, "app-sdo", budget_key)
             .as_u64()

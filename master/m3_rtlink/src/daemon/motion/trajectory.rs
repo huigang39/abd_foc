@@ -220,35 +220,7 @@ fn quantity_tag(q: MotionQuantity) -> &'static str {
     }
 }
 
-fn parse_csv_line(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut current = String::new();
-    let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if in_quotes {
-            if ch == '"' {
-                if chars.peek() == Some(&'"') {
-                    current.push('"');
-                    chars.next();
-                } else {
-                    in_quotes = false;
-                }
-            } else {
-                current.push(ch);
-            }
-        } else if ch == '"' {
-            in_quotes = true;
-        } else if ch == ',' {
-            fields.push(current.trim().to_owned());
-            current.clear();
-        } else {
-            current.push(ch);
-        }
-    }
-    fields.push(current.trim().to_owned());
-    fields
-}
+use rt_shared::parse_csv_line;
 
 fn split_tokens(name: &str) -> Vec<String> {
     name.split(|c: char| !c.is_ascii_alphanumeric())

@@ -17,6 +17,7 @@ typedef struct {
 
 typedef struct {
     float low_pass;
+    float omega_rad_s;
     bool ready;
     TorqueNotchState tracking[TORQUE_FILTER_NOTCHES];
 } TorqueFilterState;

@@ -11,22 +11,28 @@ bool torque_control_validate(const TorqueControlConfig *config) {
         !torque_filter_validate(&config->filter) || !torque_dob_validate(&config->dob) ||
         !harmonic_reducer_torque_harmonic_validate(&config->harmonic_reducer_torque_harmonic) ||
         !friction_validate(&config->friction) || !cogging_validate(&config->cogging) ||
-        !vibration_damping_validate(&config->vibration_damping) ||
         !torque_thermal_gradient_validate(&config->thermal_gradient) ||
         !torque_residual_validate(
             &config->residual, config->zero.output_step_rad, config->zero.pair_gap_nm) ||
         (config->residual.mode && (!config->zero_output_encoder || !config->zero_enabled)) ||
-        !isfinite(config->output_velocity_cutoff_hz) || config->output_velocity_cutoff_hz < 0 ||
-        config->output_velocity_cutoff_hz > 200)
+        !isfinite(config->velocity_cutoff_hz) || config->velocity_cutoff_hz < 0 ||
+        config->velocity_cutoff_hz > 200 || !isfinite(config->output_velocity_cutoff_hz) ||
+        config->output_velocity_cutoff_hz < 0 || config->output_velocity_cutoff_hz > 200)
         return false;
-    return (!(config->sensor_enabled || config->friction.gain != 0) ||
-            (isfinite(config->velocity_cutoff_hz) && config->velocity_cutoff_hz > 0)) &&
+    return (!torque_controller_configured(&config->controller) ||
+            (config->sensor_enabled && config->velocity_cutoff_hz > 0)) &&
            (!config->sensor_enabled || (isfinite(config->sensor_gain) && config->sensor_gain != 0 &&
                                         isfinite(config->zero_nm) && config->sensor_period_us > 0 &&
                                         config->sensor_period_us < 0x80000000u)) &&
-           (!torque_controller_configured(&config->controller) || config->sensor_enabled) &&
            (!config->zero_enabled ||
             (config->sensor_enabled && torque_zero_validate(&config->zero)));
+}
+
+static bool tracking_notch_active(const TorqueFilterConfig *filter) {
+    for (unsigned i = 0; i < TORQUE_FILTER_NOTCHES; ++i)
+        if (filter->motor_orders[i] > 0.0f)
+            return true;
+    return false;
 }
 
 void torque_control_reset_output(TorqueControlState *state) {
@@ -36,8 +42,9 @@ void torque_control_reset_output(TorqueControlState *state) {
     state->friction = (FrictionState){0};
     state->cogging_output_a = 0.0f;
     state->compensation_nm = 0;
-    state->damping_nm = 0;
-    state->report_harmonics = (ReportHarmonics){0};
+    state->filtered_relative_velocity = 0.0f;
+    state->feedback_notch = (TorqueFilterState){0};
+    state->velocity_notch = (TorqueFilterState){0};
     state->motion_reference_valid = false;
     state->reference_velocity_rad_s = 0;
     state->last_effort_nm = 0;
@@ -47,17 +54,15 @@ void torque_control_reset_output(TorqueControlState *state) {
     state->transition_offset_nm = 0;
     state->transition_remaining_s = 0;
     torque_dob_reset(&state->dob);
-    vibration_damping_reset(&state->vibration_damping);
 }
 
 static void reset_measurement_filters(TorqueControlState *state) {
-    torque_filter_reset(&state->filter);
     torque_filter_reset(&state->report_filter);
     torque_controller_reset(&state->controller);
     torque_control_reset_output(state);
 }
 
-static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
+static void prepare_measurement(DriveState *drive, TorqueMotion motion) {
     TorqueControlState *state = &drive->torque;
     const TorqueControlConfig *config = &drive->config.torque;
     const DriveFrame *frame = &drive->sample.frame;
@@ -108,33 +113,44 @@ static float prepare_measurement(DriveState *drive, TorqueMotion motion) {
                                                                 state->sample_dt,
                                                                 &state->thermal_nm))
         state->feedback_error = TORQUE_FEEDBACK_THERMAL;
-    return phase;
 }
 
-static void process_measurement(DriveState *drive, TorqueMotion motion, float phase) {
+static void process_measurement(DriveState *drive) {
     TorqueControlState *state = &drive->torque;
     const TorqueControlConfig *config = &drive->config.torque;
     const DriveFrame *frame = &drive->sample.frame;
-    const bool sensorless = drive->command.sensorless;
     state->corrected_nm = frame->raw_load_torque_nm * config->sensor_gain - config->zero_nm -
                           state->harmonic_nm - state->thermal_nm;
     if (!isfinite(state->corrected_nm))
         state->feedback_error |= TORQUE_FEEDBACK_NUMBER;
+    TorqueFilterConfig notch_only = config->filter;
+    notch_only.cutoff_hz = 0.0f;
+    const float inv_ratio = drive->config.ratio > 0.0f ? (1.0f / drive->config.ratio) : 0.0f;
+    const float raw_relative_velocity =
+        state->kv_motor_velocity * inv_ratio - state->kv_output_velocity;
     state->filtered_nm = state->corrected_nm;
-    float reported_raw_nm = state->corrected_nm;
-    if (!sensorless && !state->feedback_error &&
-        config->harmonic_reducer_torque_harmonic.gain > 0 && motion.motor_ready) {
-        reported_raw_nm = report_harmonics_step(&state->report_harmonics,
-                                                phase,
-                                                state->motor_velocity,
-                                                state->sample_dt,
-                                                reported_raw_nm);
+    state->filtered_relative_velocity = raw_relative_velocity;
+    if (!state->feedback_error && tracking_notch_active(&notch_only)) {
+        if (!torque_filter_step(&notch_only,
+                                &state->feedback_notch,
+                                state->corrected_nm,
+                                state->motor_velocity,
+                                state->sample_dt,
+                                &state->filtered_nm) ||
+            !torque_filter_step(&notch_only,
+                                &state->velocity_notch,
+                                raw_relative_velocity,
+                                state->motor_velocity,
+                                state->sample_dt,
+                                &state->filtered_relative_velocity))
+            state->feedback_error = TORQUE_FEEDBACK_FILTER;
     } else {
-        state->report_harmonics = (ReportHarmonics){0};
+        state->feedback_notch = (TorqueFilterState){0};
+        state->velocity_notch = (TorqueFilterState){0};
     }
     if (!state->feedback_error && !algorithm_filter_step(&config->filter,
                                                          &state->report_filter,
-                                                         reported_raw_nm,
+                                                         state->corrected_nm,
                                                          state->motor_velocity,
                                                          state->sample_dt,
                                                          &state->uncompensated_nm))
@@ -143,14 +159,6 @@ static void process_measurement(DriveState *drive, TorqueMotion motion, float ph
         !torque_controller_feedback(
             &config->controller, &state->controller, state->filtered_nm, state->sample_dt))
         state->feedback_error = TORQUE_FEEDBACK_CONTROLLER;
-    if (!state->feedback_error &&
-        !vibration_damping_step(&config->vibration_damping,
-                                &state->vibration_damping,
-                                state->filtered_nm,
-                                motion.motor_ready ? motion.motor_at_output_rad_s : 0.0f,
-                                state->sample_dt,
-                                &state->damping_nm))
-        state->feedback_error = TORQUE_FEEDBACK_VIBRATION;
     state->valid = state->feedback_error == 0;
 }
 
@@ -204,7 +212,8 @@ void torque_control_sample(DriveState *drive, float dt) {
     const bool valid_frame = frame->load_torque_valid && isfinite(frame->raw_load_torque_nm);
     const bool new_sample =
         valid_frame && (!state->sample_ready || state->sequence != frame->load_torque_sequence);
-    const float phase = new_sample ? prepare_measurement(drive, motion) : 0;
+    if (new_sample)
+        prepare_measurement(drive, motion);
     if (torque_zero_control_step(drive, motion, dt))
         reset_measurement_filters(state);
     if (!valid_frame) {
@@ -219,10 +228,8 @@ void torque_control_sample(DriveState *drive, float dt) {
         return;
     }
     if (new_sample)
-        process_measurement(drive, motion, phase);
-    if ((config->controller.kv > 0 || config->dob.gain > 0 ||
-         (config->vibration_damping.gain > 0 && config->vibration_damping.velocity_gain > 0)) &&
-        !motion.motor_ready)
+        process_measurement(drive);
+    if ((config->controller.kv > 0 || config->dob.gain > 0) && !motion.motor_ready)
         state->feedback_error |= TORQUE_FEEDBACK_MOTOR;
     if (config->controller.kv > 0 && !motion.output_ready)
         state->feedback_error |= TORQUE_FEEDBACK_OUTPUT;
@@ -318,30 +325,21 @@ bool torque_control_effort(DriveState *drive, float effort, float dt, float *cur
     if (config->controller.enabled) {
         if (!state->valid || !drive_config->torque_calibration.count)
             return false;
+        const float relative_velocity =
+            (tracking_notch_active(&config->filter) && state->velocity_notch.ready)
+                ? state->filtered_relative_velocity
+                : (state->kv_motor_velocity * inv_ratio - state->kv_output_velocity);
         if (!torque_controller_step(&config->controller,
                                     &state->controller,
                                     effort,
-                                    state->motor_velocity * inv_ratio - state->output_velocity,
+                                    relative_velocity,
                                     state->compensation_nm,
                                     minimum,
                                     maximum,
                                     dt,
                                     &effort))
             return false;
-        if (config->vibration_damping.gain > 0.0f) {
-            const float damped_nm = effort + state->damping_nm;
-            if (!isfinite(damped_nm))
-                return false;
-            effort = fmaxf(eff_min, fminf(eff_max, damped_nm));
-            if (effort != damped_nm)
-                state->controller.limited = true;
-        }
     } else {
-        if (state->valid && config->vibration_damping.gain > 0.0f) {
-            effort += state->damping_nm;
-            if (!isfinite(effort))
-                return false;
-        }
         const float unclamped = effort;
         effort = fmaxf(eff_min, fminf(eff_max, unclamped));
         state->controller.limited = effort != unclamped;

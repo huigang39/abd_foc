@@ -28,7 +28,7 @@ static inline bool observer_qualified(bool qualified,
            (acquisition_us > 0u && *stable_us >= acquisition_us && *invalid_us < 2000u);
 }
 
-static inline __attribute__((always_inline)) float observer_atan2(float y, float x) {
+ALWAYS_INLINE float observer_atan2(float y, float x) {
     if (!isfinite(x) || !isfinite(y) || (x == 0 && y == 0))
         return atan2f(y, x);
     const float ax = fabsf(x), ay = fabsf(y);
@@ -55,7 +55,7 @@ static inline __attribute__((always_inline)) float observer_atan2(float y, float
     return copysignf(angle, y);
 }
 
-static inline __attribute__((always_inline)) float observer_asin(float x) {
+ALWAYS_INLINE float observer_asin(float x) {
     const float ax = fabsf(x);
     if (ax >= 1.0f)
         return copysignf(MATH_HALF_PI, x);
@@ -68,7 +68,7 @@ static inline __attribute__((always_inline)) float observer_asin(float x) {
     return copysignf(res, x);
 }
 
-static inline __attribute__((always_inline)) float observer_decay_delta(float step) {
+ALWAYS_INLINE float observer_decay_delta(float step) {
     if (step > 0 || step < -1)
         return expm1f(step);
     const float x = -step;
@@ -78,7 +78,7 @@ static inline __attribute__((always_inline)) float observer_decay_delta(float st
     return -2 * odd / (even + odd);
 }
 
-static inline __attribute__((always_inline)) float observer_wrap_angle(float angle) {
+ALWAYS_INLINE float observer_wrap_angle(float angle) {
     if (angle >= 0 && angle < MATH_TAU)
         return angle;
     if (angle >= -MATH_TAU && angle < 0)

@@ -661,11 +661,52 @@ fn resolve_visible_pane_ids(children: &[u32], zoomed_sub: Option<u32>) -> (Vec<u
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum ScopeXViewMode {
+    Follow,
+    #[default]
+    All,
+    Free(Option<(f64, f64)>),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct ScopeYFreeView {
+    pub y_left: Option<(f64, f64)>,
+    pub y_right: Option<(f64, f64)>,
+}
+
+pub(super) fn compose_view_mode(x_mode: ScopeXViewMode, y_free: ScopeYFreeView) -> ScopeViewMode {
+    match x_mode {
+        ScopeXViewMode::Follow => ScopeViewMode::Follow,
+        ScopeXViewMode::All => ScopeViewMode::All,
+        ScopeXViewMode::Free(x) => ScopeViewMode::Free(ScopeFreeView {
+            x,
+            y_left: y_free.y_left,
+            y_right: y_free.y_right,
+        }),
+    }
+}
+
+pub(super) fn split_view_mode(mode: ScopeViewMode) -> (ScopeXViewMode, ScopeYFreeView) {
+    match mode {
+        ScopeViewMode::Follow => (ScopeXViewMode::Follow, ScopeYFreeView::default()),
+        ScopeViewMode::All => (ScopeXViewMode::All, ScopeYFreeView::default()),
+        ScopeViewMode::Free(free) => (
+            ScopeXViewMode::Free(free.x),
+            ScopeYFreeView {
+                y_left: free.y_left,
+                y_right: free.y_right,
+            },
+        ),
+    }
+}
+
 #[derive(Clone, Copy)]
 struct ScopeSync {
     is_history: bool,
     win_s_sig: Signal<f64>,
-    view_mode_sig: Signal<ScopeViewMode>,
+    x_mode_sig: Signal<ScopeXViewMode>,
+    y_reset_sig: Signal<u64>,
     scale_mode_sig: Signal<String>,
     trig_mode_sig: Signal<String>,
     trig_ch_sig: Signal<String>,
@@ -745,11 +786,15 @@ impl ScopeSync {
         });
         let [init_ca, init_cb] = history.map_or([None, None], |h| h.initial_cursors);
         let init_show_cursors = init_ca.is_some() || init_cb.is_some();
+        let (init_x_mode, _) = split_view_mode(restored_time.mode);
+        let scale_mode_sig = signal(saved.scale_mode.unwrap_or_else(|| "dual".to_owned()));
+        let y_reset_sig = signal(0u64);
         let sync = Self {
             is_history,
             win_s_sig: signal(saved.window.unwrap_or(default_win)),
-            view_mode_sig: signal(restored_time.mode),
-            scale_mode_sig: signal(saved.scale_mode.unwrap_or_else(|| "dual".to_owned())),
+            x_mode_sig: signal(init_x_mode),
+            y_reset_sig,
+            scale_mode_sig,
             trig_mode_sig: signal(mode),
             trig_ch_sig: signal(channel),
             trig_edge_sig: signal(edge),
@@ -772,6 +817,21 @@ impl ScopeSync {
             frozen_samples,
         };
 
+        {
+            let display_units = ctx.display_units;
+            let prev_units = std::cell::Cell::new(display_units.get_untracked());
+            let prev_scale = RefCell::new(scale_mode_sig.get_untracked());
+            effect(move || {
+                let cur_units = display_units.get();
+                let cur_scale = scale_mode_sig.get();
+                let units_changed = prev_units.replace(cur_units) != cur_units;
+                let scale_changed = prev_scale.replace(cur_scale.clone()) != cur_scale;
+                if units_changed || scale_changed {
+                    y_reset_sig.update(|n| *n = n.wrapping_add(1));
+                }
+            });
+        }
+
         if !is_history {
             let meta_gen = ctx.scope_metadata;
             let initial = scope_buf_rc.borrow();
@@ -785,7 +845,8 @@ impl ScopeSync {
                     sync.local_min_t_sig.set(None);
                     sync.frozen_t_sig.set(None);
                     sync.paused_sig.set(false);
-                    sync.view_mode_sig.set(ScopeViewMode::All);
+                    sync.x_mode_sig.set(ScopeXViewMode::All);
+                    sync.y_reset_sig.update(|n| *n = n.wrapping_add(1));
                     sync.show_cursors_sig.set(false);
                     sync.cursor_a_sig.set(None);
                     sync.cursor_b_sig.set(None);
@@ -830,6 +891,49 @@ pub(super) fn render_oscilloscope_block(
             >,
         >,
     > = Default::default();
+    let pane_y_views: Rc<RefCell<std::collections::BTreeMap<String, ScopeYFreeView>>> = {
+        let mut init_map = std::collections::BTreeMap::new();
+        if matches!(sync.x_mode_sig.get_untracked(), ScopeXViewMode::Free(_)) {
+            let generation = {
+                let b = source_buf.borrow();
+                (b.epoch, b.clear_seq)
+            };
+            let sub_prefix = format!("{root}::sub");
+            for (k, sel) in ctx.scope_selections.borrow().iter() {
+                if (k == &root || k.starts_with(&sub_prefix))
+                    && sel.time_view.generation == generation
+                {
+                    let (_, y_free) = split_view_mode(sel.time_view.mode);
+                    if y_free != ScopeYFreeView::default() {
+                        init_map.insert(k.clone(), y_free);
+                    }
+                }
+            }
+        }
+        Rc::new(RefCell::new(init_map))
+    };
+    {
+        let y_store = Rc::clone(&pane_y_views);
+        let sels_rc = Rc::clone(&ctx.scope_selections);
+        let clear_root = root.clone();
+        let x_mode = sync.x_mode_sig;
+        let y_reset = sync.y_reset_sig;
+        let last_reset = std::cell::Cell::new(y_reset.get_untracked());
+        effect(move || {
+            let xm = x_mode.get();
+            let rev = y_reset.get();
+            let reset_fired = last_reset.replace(rev) != rev;
+            if reset_fired || !matches!(xm, ScopeXViewMode::Free(_)) {
+                y_store.borrow_mut().clear();
+                let sub_prefix = format!("{clear_root}::sub");
+                for (k, sel) in sels_rc.borrow_mut().iter_mut() {
+                    if k == &clear_root || k.starts_with(&sub_prefix) {
+                        sel.time_view.mode = compose_view_mode(xm, ScopeYFreeView::default());
+                    }
+                }
+            }
+        });
+    }
     let group_channels = ScopeGroupChannels {
         root: root.clone(),
         group,
@@ -1066,6 +1170,7 @@ pub(super) fn render_oscilloscope_block(
                                 let close_root = root.clone();
                                 let auto_flag_close = Rc::clone(&auto_dock_zoom);
                                 let styles_for_close = Rc::clone(&pane_styles);
+                                let y_views_for_close = Rc::clone(&pane_y_views);
                                 let id = key.clone();
                                 let on_close_sub = move || {
                                     if zoomed_sub.get_untracked() == Some(child) {
@@ -1096,6 +1201,7 @@ pub(super) fn render_oscilloscope_block(
                                             entry.title = promoted_sel.title;
                                             entry.channels = promoted_sel.channels;
                                             entry.hidden = promoted_sel.hidden;
+                                            entry.time_view = promoted_sel.time_view;
                                         }
                                         {
                                             let mut specs = close.scope_spectra.borrow_mut();
@@ -1116,12 +1222,24 @@ pub(super) fn render_oscilloscope_block(
                                                 }
                                             }
                                         }
+                                        {
+                                            let mut y_views = y_views_for_close.borrow_mut();
+                                            match y_views.remove(&sub_key) {
+                                                Some(yv) => {
+                                                    y_views.insert(close_root.clone(), yv);
+                                                }
+                                                None => {
+                                                    y_views.remove(&close_root);
+                                                }
+                                            }
+                                        }
                                         root_epoch.update(|n| *n = n.wrapping_add(1));
                                     } else {
                                         panes.retain(|v| *v != child);
                                         close.scope_selections.borrow_mut().remove(&id);
                                         close.scope_spectra.borrow_mut().remove(&id);
                                         styles_for_close.borrow_mut().remove(&id);
+                                        y_views_for_close.borrow_mut().remove(&id);
                                     }
                                     close.scope_channels_rev.update(|n| *n = n.wrapping_add(1));
                                     group.set(panes);
@@ -1161,6 +1279,7 @@ pub(super) fn render_oscilloscope_block(
                             let toolbar_controls = if !is_pane_zoomed && !is_sub {
                                 let setup = ctx.clone();
                                 let base = root.clone();
+                                let y_views_for_add = Rc::clone(&pane_y_views);
                                 let max_sub_scopes = 6usize;
                                 let at_limit = children.len() >= max_sub_scopes;
                                 let mut controls = view()
@@ -1181,14 +1300,15 @@ pub(super) fn render_oscilloscope_block(
                                                 return;
                                             }
                                             let id = (1..).find(|i| !panes.contains(i)).unwrap();
+                                            let sub_key = format!("{base}::sub{id}");
+                                            y_views_for_add.borrow_mut().remove(&sub_key);
                                             let mut selections =
                                                 setup.scope_selections.borrow_mut();
-                                            let next = selections
-                                                .entry(format!("{base}::sub{id}"))
-                                                .or_default();
+                                            let next = selections.entry(sub_key).or_default();
                                             next.title = None;
                                             next.channels.clear();
                                             next.hidden.clear();
+                                            next.time_view = ScopeTimeView::default();
                                             drop(selections);
                                             panes.push(id);
                                             group.set(panes);
@@ -1213,6 +1333,7 @@ pub(super) fn render_oscilloscope_block(
                                 is_sub,
                                 is_pane_zoomed,
                                 &pane_styles,
+                                &pane_y_views,
                                 &group_channels,
                                 toolbar_controls,
                                 pane_overlay,
@@ -1281,6 +1402,7 @@ fn render_scope_pane(
             >,
         >,
     >,
+    pane_y_views: &Rc<RefCell<std::collections::BTreeMap<String, ScopeYFreeView>>>,
     group_channels: &ScopeGroupChannels,
     toolbar_controls: AnyElement,
     pane_overlay: Option<(String, AnyElement)>,
@@ -1348,7 +1470,8 @@ fn render_scope_pane(
     let ScopeSync {
         is_history: _,
         win_s_sig,
-        view_mode_sig,
+        x_mode_sig,
+        y_reset_sig,
         scale_mode_sig,
         trig_mode_sig,
         trig_ch_sig,
@@ -1367,6 +1490,41 @@ fn render_scope_pane(
         resume_after_measurement,
         frozen_samples,
     } = sync;
+    let init_y_free = if matches!(x_mode_sig.get_untracked(), ScopeXViewMode::Free(_)) {
+        pane_y_views
+            .borrow()
+            .get(panel_id)
+            .copied()
+            .unwrap_or_default()
+    } else {
+        ScopeYFreeView::default()
+    };
+    let y_free_sig = signal(init_y_free);
+    {
+        let y_store = Rc::clone(pane_y_views);
+        let y_key = panel_id.to_owned();
+        effect(move || {
+            let cur = y_free_sig.get();
+            if cur == ScopeYFreeView::default() {
+                y_store.borrow_mut().remove(&y_key);
+            } else {
+                y_store.borrow_mut().insert(y_key.clone(), cur);
+            }
+        });
+    }
+    {
+        let last_reset = std::cell::Cell::new(y_reset_sig.get_untracked());
+        effect(move || {
+            let xm = x_mode_sig.get();
+            let rev = y_reset_sig.get();
+            if (last_reset.replace(rev) != rev || !matches!(xm, ScopeXViewMode::Free(_)))
+                && y_free_sig.get_untracked() != ScopeYFreeView::default()
+            {
+                y_free_sig.set(ScopeYFreeView::default());
+            }
+        });
+    }
+    let view_mode_memo = computed(move || compose_view_mode(x_mode_sig.get(), y_free_sig.get()));
     let spectrum_view = ctx.scope_spectra.borrow_mut().panel(panel_id);
     let restored_spec = spectrum_view.get();
     let fft_band = signal(restored_spec.band);
@@ -1388,7 +1546,7 @@ fn render_scope_pane(
             let title = custom_title.get();
             let added = visible_channels.get();
             let hid = hidden_channels.get();
-            let mode = view_mode_sig.get();
+            let mode = view_mode_memo.get();
             let frozen_t = frozen_t_sig.get();
             let mut persist_changed = false;
             let mut channels_changed = false;
@@ -1521,21 +1679,11 @@ fn render_scope_pane(
     let show_value_labels = ctx.scope_value_labels;
     let position_view = ctx.position_view;
     let display_units = ctx.display_units;
-    {
-        let prev_units = std::cell::Cell::new(display_units.get_untracked());
-        effect(move || {
-            let cur = display_units.get();
-            if prev_units.replace(cur) != cur
-                && let ScopeViewMode::Free(mut free) = view_mode_sig.get_untracked()
-            {
-                free.y_left = None;
-                free.y_right = None;
-                view_mode_sig.set(ScopeViewMode::Free(free));
-            }
-        });
-    }
     let fast_conn = ctx.link_fast;
-    let scope_connected = computed(move || fast_conn.get()["connected"] == true);
+    let scope_connected = computed(move || {
+        let f = fast_conn.get();
+        f["connected"] == true || f["zhifangConnected"] == true
+    });
     let buf_time = Rc::clone(&scope_buf_rc);
     let ov_cache = RefCell::new(OverviewCache::default());
     #[allow(clippy::type_complexity)]
@@ -1558,7 +1706,7 @@ fn render_scope_pane(
         let styles_map = channel_styles.get();
         let is_dark_mode = dark();
         let win_s = win_s_sig.get();
-        let vm = view_mode_sig.get();
+        let vm = view_mode_memo.get();
         let scale_m = scale_mode_sig.get();
         let tm = trig_mode_sig.get();
         let tc = trig_ch_sig.get();
@@ -1735,7 +1883,7 @@ fn render_scope_pane(
                 && t > armed
             {
                 frozen_t_sig.set(plot.axes["fullXMax"].as_f64());
-                view_mode_sig.set(ScopeViewMode::Follow);
+                x_mode_sig.set(ScopeXViewMode::Follow);
                 paused_sig.set(true);
             }
         });
@@ -1784,7 +1932,9 @@ fn render_scope_pane(
     });
 
     let buf_fft = Rc::clone(&scope_buf_rc);
-    let fft_cache = RefCell::new(None::<(Instant, u64, crate::ui::canvas_plot::SharedScopePlot)>);
+    const LIVE_FFT_REFRESH_INTERVAL: Duration = Duration::from_millis(120);
+    let fft_cache =
+        RefCell::new(None::<(Instant, u64, u64, crate::ui::canvas_plot::SharedScopePlot)>);
     let fft_plot = computed(move || {
         if !show_fft_sig.get() {
             fft_cache.borrow_mut().take();
@@ -1803,13 +1953,12 @@ fn render_scope_pane(
         let pos_view = position_view.get();
         let units = display_units.get();
         let snapshot = frozen_samples.get();
-        let key = {
+        let (config_key, full_key) = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             vis.hash(&mut h);
             is_dark_mode.hash(&mut h);
             scale_m.hash(&mut h);
-            window.hash(&mut h);
             pts.hash(&mut h);
             pos_view.hash(&mut h);
             units.hash(&mut h);
@@ -1820,13 +1969,21 @@ fn render_scope_pane(
                 st.pattern.hash(&mut h);
                 st.y_axis.hash(&mut h);
             }
-            h.finish()
+            let cfg = h.finish();
+            window.hash(&mut h);
+            (cfg, h.finish())
         };
-        if let Some((at, prev_key, ref prev_doc)) = *fft_cache.borrow()
-            && prev_key == key
-            && (is_history || paused || at.elapsed() < Duration::from_millis(120))
-        {
-            return Some(prev_doc.clone());
+        if let Some((at, prev_cfg, prev_full, ref prev_doc)) = *fft_cache.borrow() {
+            if (is_history || paused) && prev_full == full_key {
+                return Some(prev_doc.clone());
+            }
+            if !is_history
+                && !paused
+                && prev_cfg == config_key
+                && at.elapsed() < LIVE_FFT_REFRESH_INTERVAL
+            {
+                return Some(prev_doc.clone());
+            }
         }
         let b = buf_fft.borrow();
         let fft_doc = crate::ui::canvas_plot::SharedScopePlot(Rc::new(build_fft_plot(
@@ -1840,7 +1997,7 @@ fn render_scope_pane(
             pos_view,
             units,
         )));
-        *fft_cache.borrow_mut() = Some((Instant::now(), key, fft_doc.clone()));
+        *fft_cache.borrow_mut() = Some((Instant::now(), config_key, full_key, fft_doc.clone()));
         Some(fft_doc)
     });
     let controls = ChannelControls {
@@ -1886,7 +2043,8 @@ fn render_scope_pane(
         is_history,
         controls,
         win_s_sig,
-        view_mode_sig,
+        x_mode_sig,
+        y_reset_sig,
         trig_edge_sig,
         trig_lvl_sig,
         show_fft_sig,
@@ -2006,14 +2164,23 @@ fn render_scope_pane(
                             let (plot, _, _) = time_plot_memo.get_untracked();
                             let has_pts = plot.curves.iter().any(|c| !c.points.is_empty());
                             let layout = plot.layout(time_chart_size.get_untracked(), None);
-                            let free =
-                                snapshot_free_view(view_mode_sig.get_untracked(), &layout, has_pts);
+                            let cur_mode = compose_view_mode(
+                                x_mode_sig.get_untracked(),
+                                y_free_sig.get_untracked(),
+                            );
+                            let free = snapshot_free_view(cur_mode, &layout, has_pts);
                             *pa_start.borrow_mut() = Some((layout, free));
                         },
                         move |origin, delta| {
                             if let Some((ref layout, base_free)) = *pa_move.borrow() {
                                 let next = pan_free_view(layout, base_free, origin, delta);
-                                view_mode_sig.set(ScopeViewMode::Free(next));
+                                batch(|| {
+                                    x_mode_sig.set(ScopeXViewMode::Free(next.x));
+                                    y_free_sig.set(ScopeYFreeView {
+                                        y_left: next.y_left,
+                                        y_right: next.y_right,
+                                    });
+                                });
                             }
                         },
                         {
@@ -2032,17 +2199,41 @@ fn render_scope_pane(
                                 }
                                 if is_dbl {
                                     *lpt.borrow_mut() = None;
+                                    let (plot_doc, _, _) = time_plot_memo.get_untracked();
+                                    let layout =
+                                        plot_doc.layout(time_chart_size.get_untracked(), None);
+                                    let (pad_l, plot_w, _, _) = layout.x_bounds;
+                                    let max_y = f64::from(layout.top + layout.height);
+                                    let cur_y = y_free_sig.get_untracked();
+                                    if px_x < pad_l && px_y <= max_y && cur_y.y_left.is_some() {
+                                        y_free_sig.set(ScopeYFreeView {
+                                            y_left: None,
+                                            ..cur_y
+                                        });
+                                        return;
+                                    }
+                                    if layout.right.is_some()
+                                        && px_x > pad_l + plot_w
+                                        && px_y <= max_y
+                                        && cur_y.y_right.is_some()
+                                    {
+                                        y_free_sig.set(ScopeYFreeView {
+                                            y_right: None,
+                                            ..cur_y
+                                        });
+                                        return;
+                                    }
                                     let next_mode = if is_history {
-                                        ScopeViewMode::All
+                                        ScopeXViewMode::All
                                     } else {
-                                        match view_mode_sig.get_untracked() {
-                                            ScopeViewMode::Follow | ScopeViewMode::Free(_) => {
-                                                ScopeViewMode::All
+                                        match x_mode_sig.get_untracked() {
+                                            ScopeXViewMode::Follow | ScopeXViewMode::Free(_) => {
+                                                ScopeXViewMode::All
                                             }
-                                            ScopeViewMode::All => ScopeViewMode::Follow,
+                                            ScopeXViewMode::All => ScopeXViewMode::Follow,
                                         }
                                     };
-                                    view_mode_sig.set(next_mode);
+                                    x_mode_sig.set(next_mode);
                                     return;
                                 }
                                 *lpt.borrow_mut() = Some((now, px_x, px_y));
@@ -2101,8 +2292,12 @@ fn render_scope_pane(
                         let layout = plot.layout(time_chart_size.get_untracked(), None);
                         let cursor = (f64::from(e.position.x.0), f64::from(e.position.y.0));
                         let x_only_mod = e.modifiers.ctrl || e.modifiers.alt || e.modifiers.cmd;
+                        let cur_mode = compose_view_mode(
+                            x_mode_sig.get_untracked(),
+                            y_free_sig.get_untracked(),
+                        );
                         let (next, span) = wheel_scope_view(
-                            view_mode_sig.get_untracked(),
+                            cur_mode,
                             paused_sig.get_untracked() || is_history,
                             &layout,
                             has_pts,
@@ -2111,8 +2306,12 @@ fn render_scope_pane(
                             x_only_mod,
                             factor,
                         );
-                        win_s_sig.set(span);
-                        view_mode_sig.set(next);
+                        let (next_x, next_y) = split_view_mode(next);
+                        batch(|| {
+                            win_s_sig.set(span);
+                            x_mode_sig.set(next_x);
+                            y_free_sig.set(next_y);
+                        });
                     })
                     .child(
                         canvas(move || Painter::from(time_base_memo.get().0))
@@ -3190,5 +3389,227 @@ mod pane_tests {
         flush(&mut core);
         assert_eq!(core.measure(time_id).unwrap().frame.size.height.0, 250.0);
         assert_eq!(core.measure(spec_id).unwrap().frame.size.height.0, 250.0);
+    }
+
+    #[test]
+    fn sub_scopes_sync_x_axis_without_syncing_y_axis() {
+        use crate::ui::state::ScopeSelection;
+        use nsh_core::{WheelDelta, WheelEvent};
+
+        thread_local! {
+            static CTX_SLOT: RefCell<Option<StudioCtx>> = const { RefCell::new(None) };
+        }
+
+        #[component]
+        fn SubScopeSyncDemo(_props: PaneDemoProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let ctx = StudioCtx::new_headless(json!({}), true);
+            {
+                let mut buf = ctx.scope_buf.borrow_mut();
+                buf.ingest_delta(&json!({
+                    "seq": 5,
+                    "channels": ["bus_voltage_v", "iq_a"],
+                    "channelDefs": [
+                        {"id": "bus_voltage_v", "label": "母线电压", "unit": "V"},
+                        {"id": "iq_a", "label": "q轴电流", "unit": "A"}
+                    ],
+                    "rows": [
+                        [0.0, 48.0, -2.0],
+                        [1.0, 49.0, -1.0],
+                        [2.0, 50.0, 0.0],
+                        [3.0, 49.5, 1.0],
+                        [4.0, 48.5, 2.0]
+                    ]
+                }));
+            }
+            ctx.scope_groups
+                .borrow_mut()
+                .insert("op::scope".into(), (vec![1], true));
+            {
+                let mut sels = ctx.scope_selections.borrow_mut();
+                sels.insert(
+                    "op::scope".into(),
+                    ScopeSelection {
+                        channels: vec!["bus_voltage_v".into()],
+                        ..Default::default()
+                    },
+                );
+                sels.insert(
+                    "op::scope::sub1".into(),
+                    ScopeSelection {
+                        channels: vec!["iq_a".into()],
+                        ..Default::default()
+                    },
+                );
+            }
+            CTX_SLOT.with_borrow_mut(|slot| *slot = Some(ctx.clone()));
+            render_oscilloscope_block(&ctx, "op::scope", None)
+        }
+
+        let flush = |core: &mut Core<ApproxTextEngine>| {
+            let mut events = Vec::new();
+            for _ in 0..8 {
+                core.take_events(&mut events);
+                if events.is_empty() {
+                    break;
+                }
+                for ev in events.drain(..) {
+                    if let nsh_core::element::JsEvent::Event(id, kind, payload) = ev {
+                        core.component_event(id, kind, &payload);
+                    }
+                }
+                let _ = core.commit();
+            }
+        };
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(900.0), px(640.0)));
+        core.mount_root(&Root::new::<SubScopeSyncDemo>(PaneDemoProps::default));
+        let batch = core.commit().unwrap();
+        flush(&mut core);
+
+        let mut plots: Vec<_> = batch
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                MountItem::Create { id, .. }
+                    if core.listens(*id, EventKind::MouseMove)
+                        && core.listens(*id, EventKind::Wheel) =>
+                {
+                    Some(*id)
+                }
+                _ => None,
+            })
+            .collect();
+        plots.sort_by_key(|id| core.measure(*id).unwrap().page.y.0 as i32);
+        assert_eq!(plots.len(), 2);
+
+        let drag_plot =
+            |core: &mut Core<ApproxTextEngine>, id, (x0, y0): (f32, f32), (x1, y1): (f32, f32)| {
+                let p0 = Point::new(px(x0), px(y0));
+                let p1 = Point::new(px(x1), px(y1));
+                core.component_event(
+                    id,
+                    EventKind::PressDown,
+                    &EventPayload::Press(PressEvent {
+                        position: p0,
+                        ..Default::default()
+                    }),
+                );
+                core.component_event(
+                    id,
+                    EventKind::MouseMove,
+                    &EventPayload::Mouse(MouseEvent::new(
+                        p1,
+                        p1,
+                        Default::default(),
+                        Some(MouseButton::Left),
+                    )),
+                );
+                core.component_event(
+                    id,
+                    EventKind::MouseUp,
+                    &EventPayload::Mouse(MouseEvent::default()),
+                );
+                let _ = core.commit();
+                flush(core);
+            };
+
+        let read_modes = || {
+            CTX_SLOT.with_borrow(|slot| {
+                let ctx = slot.as_ref().unwrap();
+                let sels = ctx.scope_selections.borrow();
+                (
+                    sels["op::scope"].time_view.mode,
+                    sels["op::scope::sub1"].time_view.mode,
+                )
+            })
+        };
+
+        drag_plot(&mut core, plots[0], (300.0, 120.0), (360.0, 150.0));
+        let (ScopeViewMode::Free(f0), ScopeViewMode::Free(f1)) = read_modes() else {
+            panic!("expected both sub-scopes in Free X mode");
+        };
+        assert!(f0.x.is_some());
+        assert_eq!(f0.x, f1.x, "sub-scopes must share X range");
+        let y0_after_first = f0.y_left.expect("sub-scope 1 Y panned");
+        assert!(
+            y0_after_first.0 > 40.0,
+            "sub-scope 1 Y stays in voltage range: {y0_after_first:?}"
+        );
+        assert_eq!(
+            f1.y_left, None,
+            "sub-scope 2 Y must not sync to sub-scope 1"
+        );
+        assert_eq!(f1.y_right, None);
+
+        drag_plot(&mut core, plots[1], (300.0, 120.0), (250.0, 95.0));
+        let (ScopeViewMode::Free(f0_b), ScopeViewMode::Free(f1_b)) = read_modes() else {
+            panic!("expected both sub-scopes in Free X mode");
+        };
+        assert_ne!(f0_b.x, f0.x, "X panned by sub-scope 2");
+        assert_eq!(f0_b.x, f1_b.x, "sub-scope 1 X synced with sub-scope 2");
+        assert_eq!(
+            f0_b.y_left,
+            Some(y0_after_first),
+            "sub-scope 1 Y must remain unaffected by sub-scope 2 drag"
+        );
+        let y1_after_second = f1_b.y_left.expect("sub-scope 2 Y panned independently");
+        assert!(
+            y1_after_second.1 < 20.0,
+            "sub-scope 2 Y stays in current range: {y1_after_second:?}"
+        );
+
+        let center_pt = Point::new(px(320.0), px(120.0));
+        core.component_event(
+            plots[0],
+            EventKind::Wheel,
+            &EventPayload::Wheel(WheelEvent::new(
+                center_pt,
+                center_pt,
+                WheelDelta::Points(Point::new(px(0.0), px(-40.0))),
+                Default::default(),
+            )),
+        );
+        let _ = core.commit();
+        flush(&mut core);
+        let (ScopeViewMode::Free(f0_c), ScopeViewMode::Free(f1_c)) = read_modes() else {
+            panic!("expected both sub-scopes in Free X mode after wheel");
+        };
+        assert_ne!(f0_c.x, f0_b.x, "wheel zoomed X");
+        assert_eq!(f0_c.x, f1_c.x, "wheel synced X across sub-scopes");
+        assert_ne!(f0_c.y_left, Some(y0_after_first), "sub-scope 1 Y zoomed");
+        assert_eq!(
+            f1_c.y_left,
+            Some(y1_after_second),
+            "sub-scope 2 Y untouched by wheel on sub-scope 1"
+        );
+
+        let dbl_click_plot = |core: &mut Core<ApproxTextEngine>, id, (x, y): (f32, f32)| {
+            let payload = EventPayload::Press(PressEvent {
+                position: Point::new(px(x), px(y)),
+                clicks: 2,
+                ..Default::default()
+            });
+            core.component_event(id, EventKind::PressDown, &payload);
+            core.component_event(
+                id,
+                EventKind::MouseUp,
+                &EventPayload::Mouse(MouseEvent::default()),
+            );
+            core.component_event(id, EventKind::Press, &payload);
+            let _ = core.commit();
+            flush(core);
+        };
+
+        dbl_click_plot(&mut core, plots[1], (10.0, 120.0));
+        let (ScopeViewMode::Free(f0_d), ScopeViewMode::Free(f1_d)) = read_modes() else {
+            panic!("expected Free X mode preserved after Y gutter reset");
+        };
+        assert_eq!(f0_d.x, f0_c.x);
+        assert_eq!(f1_d.x, f0_c.x);
+        assert_eq!(f0_d.y_left, f0_c.y_left);
+        assert_eq!(f1_d.y_left, None);
+
+        dbl_click_plot(&mut core, plots[0], (320.0, 120.0));
+        assert_eq!(read_modes(), (ScopeViewMode::All, ScopeViewMode::All));
     }
 }

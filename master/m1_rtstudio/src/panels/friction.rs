@@ -12,6 +12,21 @@ use rt_shared::friction::curve;
 const FRICTION_RESULT: &str = "op::friction_result";
 const RIPPLE_RESULT: &str = "op::harmonic_reducer_torque_ripple_result";
 const ZERO_RESULT: &str = "op::zero_result";
+const SELECTION_OVERLAY: &str = "all";
+const TEMP_TARGET_COLD_C: u64 = 30;
+const TEMP_TARGET_WARM_C: u64 = 50;
+const TEMP_TARGET_HOT_C: u64 = 70;
+const MIN_OVERLAY_TEMPERATURES: usize = 2;
+const COLOR_TEMP_COLD_RGB: [u8; 3] = [45, 138, 245];
+const COLOR_TEMP_WARM_RGB: [u8; 3] = [244, 125, 48];
+const COLOR_TEMP_HOT_RGB: [u8; 3] = [220, 62, 72];
+const COLOR_TEMP_DEFAULT_RGB: [u8; 3] = [16, 163, 127];
+const FRICTION_AXIS_PADDING: f64 = 1.04;
+const FIT_CURVE_LINE_WIDTH: f32 = 2.5;
+const SINGLE_SAMPLE_POINT_SIZE: f32 = 6.5;
+const OVERLAY_SAMPLE_POINT_SIZE: f32 = 5.5;
+const TRANSIENT_CURRENT_LINE_WIDTH: f32 = 1.8;
+const TRANSIENT_VELOCITY_LINE_WIDTH: f32 = 1.3;
 
 pub(super) fn panel(id: &str) -> Option<Value> {
     let (title, kind) = match id {
@@ -150,6 +165,44 @@ pub(super) fn bind(ctx: &StudioCtx) {
     });
 }
 
+#[derive(Clone, PartialEq)]
+enum Selection {
+    Single(Value, Option<u64>),
+    Overlay(Vec<Value>),
+}
+
+fn resolve_selection(report: &Value, selected: &str) -> Selection {
+    let models = report["temperatures"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if selected == SELECTION_OVERLAY && models.len() >= MIN_OVERLAY_TEMPERATURES {
+        return Selection::Overlay(models);
+    }
+    let pick = selected.parse::<u64>().ok();
+    let data = models
+        .into_iter()
+        .find(|p| p["targetC"].as_u64() == pick)
+        .unwrap_or_else(|| report.clone());
+    let target = data["targetC"].as_u64();
+    Selection::Single(data, target)
+}
+
+fn temp_rgb(target: u64) -> [u8; 3] {
+    match target {
+        TEMP_TARGET_COLD_C => COLOR_TEMP_COLD_RGB,
+        TEMP_TARGET_WARM_C => COLOR_TEMP_WARM_RGB,
+        TEMP_TARGET_HOT_C => COLOR_TEMP_HOT_RGB,
+        _ => COLOR_TEMP_DEFAULT_RGB,
+    }
+}
+
+fn temp_color(target: u64) -> AdaptiveColor {
+    let [r, g, b] = temp_rgb(target);
+    let hex = (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
+    AdaptiveColor::rgb(hex, hex)
+}
+
 fn fit(result: &Value) -> Option<ScopePlot> {
     let curve::FrictionCurve {
         samples,
@@ -171,11 +224,91 @@ fn fit(result: &Value) -> Option<ScopePlot> {
         overview: Vec::new(),
     };
     Some(ScopePlot {
-        axes: json!({"compact":true,"xMin":-bound*1.04,"xMax":bound*1.04,"xUnit":"rad/s"}),
+        axes: json!({
+            "compact": true,
+            "xMin": -bound * FRICTION_AXIS_PADDING,
+            "xMax": bound * FRICTION_AXIS_PADDING,
+            "xUnit": "rad/s"
+        }),
         curves: vec![
-            series("拟合", [244, 125, 48], model, 2.5, 0.),
-            series("实测", [45, 138, 245], samples, 0., 6.5),
+            series("拟合", COLOR_TEMP_WARM_RGB, model, FIT_CURVE_LINE_WIDTH, 0.),
+            series(
+                "实测",
+                COLOR_TEMP_COLD_RGB,
+                samples,
+                0.,
+                SINGLE_SAMPLE_POINT_SIZE,
+            ),
         ],
+    })
+}
+
+fn fit_overlay(models: &[Value]) -> Option<ScopePlot> {
+    let mut bound = 0.0_f64;
+    let mut fitted = Vec::new();
+    let mut measured = Vec::new();
+    let series = |label: String, rgb, points, line_width, point_size, source_col| ScopeCurve {
+        label,
+        source_col,
+        unit: "A".into(),
+        rgb,
+        points,
+        right_axis: false,
+        pattern: CurvePattern::Solid,
+        line_width,
+        point_size,
+        normalization: None,
+        latest: None,
+        overview: Vec::new(),
+    };
+    for (idx, item) in models.iter().enumerate() {
+        let Some(curve::FrictionCurve {
+            samples,
+            model,
+            bound: item_bound,
+        }) = curve::fit(item)
+        else {
+            continue;
+        };
+        let target = item["targetC"].as_u64().unwrap_or(0);
+        let rgb = temp_rgb(target);
+        bound = bound.max(item_bound);
+        let tag = if target > 0 {
+            format!("{target}°C")
+        } else {
+            format!("温点 {}", idx + 1)
+        };
+        fitted.push(series(
+            format!("{tag} 拟合"),
+            rgb,
+            model,
+            FIT_CURVE_LINE_WIDTH,
+            0.,
+            idx * 2,
+        ));
+        if !samples.is_empty() {
+            measured.push(series(
+                format!("{tag} 实测"),
+                rgb,
+                samples,
+                0.,
+                OVERLAY_SAMPLE_POINT_SIZE,
+                idx * 2 + 1,
+            ));
+        }
+    }
+    if fitted.is_empty() || bound <= 0.0 {
+        return None;
+    }
+    fitted.extend(measured);
+    Some(ScopePlot {
+        axes: json!({
+            "compact": true,
+            "xMin": -bound * FRICTION_AXIS_PADDING,
+            "xMax": bound * FRICTION_AXIS_PADDING,
+            "xUnit": "rad/s"
+        }),
+        curves: fitted,
     })
 }
 
@@ -226,6 +359,39 @@ fn history(
     result
 }
 
+fn history_many(
+    ctx: &StudioCtx,
+    workflow: &'static str,
+    session: Value,
+    targets: Vec<u64>,
+) -> Signal<Option<Rc<Vec<(u64, Value)>>>> {
+    let result = signal(None);
+    let orch = ctx.orch.clone();
+    spawn(async move {
+        let rows = blocking(move || {
+            targets
+                .into_iter()
+                .map(|target| {
+                    let params = json!({
+                        "workflow": workflow,
+                        "deviceSessionId": session,
+                        "targetC": target,
+                    });
+                    let data = match orch.call("rtlink", "records.characteristic", params) {
+                        Ok(value) => value,
+                        Err(error) => json!({"error": error}),
+                    };
+                    (target, data)
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        result.set(Some(Rc::new(rows)));
+    });
+    result
+}
+
 fn trace_plot(rows: &Value) -> Option<ScopePlot> {
     let rows = rows.as_array()?;
     let x0 = rows.first()?[0].as_f64()?;
@@ -259,6 +425,77 @@ fn trace_plot(rows: &Value) -> Option<ScopePlot> {
             series(2, "q 轴电流", "A", [45, 138, 245], false)?,
             series(1, "输出轴速度", "rad/s", [244, 125, 48], true)?,
         ],
+    })
+}
+
+fn trace_overlay_plot(sources: &[(u64, Value)], index: usize) -> Option<ScopePlot> {
+    let mut x_min = f64::INFINITY;
+    let mut x_max = f64::NEG_INFINITY;
+    let mut currents = Vec::new();
+    let mut velocities = Vec::new();
+    for (idx, (target, source)) in sources.iter().enumerate() {
+        let Some(rows) = source["traces"][index].as_array() else {
+            continue;
+        };
+        let (Some(x0), Some(x1)) = (
+            rows.first().and_then(|r| r[0].as_f64()),
+            rows.last().and_then(|r| r[0].as_f64()),
+        ) else {
+            continue;
+        };
+        if x1 <= x0 {
+            continue;
+        }
+        let iq = rows
+            .iter()
+            .map(|r| Some([r[0].as_f64()?, r[2].as_f64()?]))
+            .collect::<Option<Vec<_>>>();
+        let vel = rows
+            .iter()
+            .map(|r| Some([r[0].as_f64()?, r[1].as_f64()?]))
+            .collect::<Option<Vec<_>>>();
+        let (Some(iq), Some(vel)) = (iq, vel) else {
+            continue;
+        };
+        let rgb = temp_rgb(*target);
+        x_min = x_min.min(x0);
+        x_max = x_max.max(x1);
+        currents.push(ScopeCurve {
+            label: format!("{target}°C Iq"),
+            source_col: idx * 2,
+            unit: "A".into(),
+            rgb,
+            points: iq,
+            right_axis: false,
+            pattern: CurvePattern::Solid,
+            line_width: TRANSIENT_CURRENT_LINE_WIDTH,
+            point_size: 0.,
+            normalization: None,
+            latest: None,
+            overview: Vec::new(),
+        });
+        velocities.push(ScopeCurve {
+            label: format!("{target}°C 速度"),
+            source_col: idx * 2 + 1,
+            unit: "rad/s".into(),
+            rgb,
+            points: vel,
+            right_axis: true,
+            pattern: CurvePattern::Dashed,
+            line_width: TRANSIENT_VELOCITY_LINE_WIDTH,
+            point_size: 0.,
+            normalization: None,
+            latest: None,
+            overview: Vec::new(),
+        });
+    }
+    if currents.is_empty() || !x_min.is_finite() || !x_max.is_finite() || x_max <= x_min {
+        return None;
+    }
+    currents.extend(velocities);
+    Some(ScopePlot {
+        axes: json!({"compact":true,"xMin":x_min,"xMax":x_max,"xUnit":"ms"}),
+        curves: currents,
     })
 }
 
@@ -296,6 +533,40 @@ fn transient_view(
     .into_element()
 }
 
+fn transient_overlay_view(
+    ctx: &StudioCtx,
+    session: Value,
+    trial: Signal<String>,
+    targets: Vec<u64>,
+) -> AnyElement {
+    let data = history_many(ctx, "friction_id", session, targets);
+
+    dynamic(move || {
+        let source = data.get();
+        let index = trial.get().parse::<usize>().unwrap_or_default();
+        let Some(plot) = source
+            .as_ref()
+            .and_then(|rows| trace_overlay_plot(rows, index))
+        else {
+            return match &source {
+                None => empty_state("loader-circle", "正在读取启动录波..."),
+                Some(rows) => match rows.iter().find_map(|(_, v)| v["error"].as_str()) {
+                    Some(err) => empty_state_warning("triangle-alert", err),
+                    None => empty_state("scope", "没有匹配的六次启动录波"),
+                },
+            };
+        };
+        view()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(pal::card_bg())
+            .child(characteristic_view(plot, "friction-transient-overlay"))
+            .into_element()
+    })
+    .into_element()
+}
+
 pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
     let ctx = ctx.clone();
     let full = ctx.link_full;
@@ -323,16 +594,10 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
             .filter_map(|m| m["targetC"].as_u64())
             .collect::<Vec<_>>()
     });
-    let selected_data = computed(move || {
+    let selection = computed(move || {
         let (_, session, report) = source.get();
-        let selection = temperature.get().parse::<u64>().ok();
-        let data = report["temperatures"]
-            .as_array()
-            .and_then(|models| models.iter().find(|p| p["targetC"].as_u64() == selection))
-            .cloned()
-            .unwrap_or(report);
-        let target = data["targetC"].as_u64();
-        (session, data, target)
+        let sel = resolve_selection(&report, &temperature.get());
+        (session, sel)
     });
     dynamic(move || {
         if !connected.get() {
@@ -375,12 +640,15 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                         if avail.is_empty() {
                             return view().into_element();
                         }
-                        let options = [("30", "30 °C"), ("50", "50 °C"), ("70", "70 °C")]
-                            .into_iter()
-                            .filter(|(id, _)| {
-                                id.parse::<u64>().ok().is_some_and(|t| avail.contains(&t))
-                            })
-                            .collect::<Vec<_>>();
+                        let mut options = Vec::new();
+                        if avail.len() >= MIN_OVERLAY_TEMPERATURES {
+                            options.push((SELECTION_OVERLAY, "叠加"));
+                        }
+                        for (id, label) in [("30", "30 °C"), ("50", "50 °C"), ("70", "70 °C")] {
+                            if id.parse::<u64>().ok().is_some_and(|t| avail.contains(&t)) {
+                                options.push((id, label));
+                            }
+                        }
                         if options.is_empty() {
                             return view().into_element();
                         }
@@ -390,41 +658,52 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                             .items_center()
                             .gap_2()
                             .child(choice_bar_reactive(
-                                move || {
-                                    selected_data
-                                        .get()
-                                        .2
-                                        .map(|t| t.to_string())
-                                        .unwrap_or_default()
+                                move || match selection.get().1 {
+                                    Selection::Overlay(_) => SELECTION_OVERLAY.to_owned(),
+                                    Selection::Single(_, target) => {
+                                        target.map(|t| t.to_string()).unwrap_or_default()
+                                    }
                                 },
                                 &options,
                                 true,
                                 false,
                                 move |v| temperature.set(v),
                             ))
-                            .child(view().min_w(px(96.0)).flex_shrink_0().child(dynamic(
-                                move || {
-                                    let (_, data, _) = selected_data.get();
+                            .child(dynamic(move || match selection.get().1 {
+                                Selection::Overlay(_) => view().into_element(),
+                                Selection::Single(data, _) => {
                                     let label = match data["meanC"].as_f64() {
                                         Some(mean) => format!("均温 {mean:.2} °C"),
                                         None => "均温 —".to_owned(),
                                     };
-                                    text(label)
-                                        .app_class("tabular-nums")
-                                        .font_family(pal::FONT_MONO)
-                                        .text_xs()
-                                        .text_color(pal::TEXT_SECONDARY)
+                                    view()
+                                        .min_w(px(96.0))
+                                        .flex_shrink_0()
+                                        .child(
+                                            text(label)
+                                                .app_class("tabular-nums")
+                                                .font_family(pal::FONT_MONO)
+                                                .text_xs()
+                                                .text_color(pal::TEXT_SECONDARY),
+                                        )
                                         .into_element()
-                                },
-                            )))
+                                }
+                            }))
                             .into_element()
                     }))
                     .child(view().flex_1().min_w(px(0.)).child(dynamic(move || {
-                        if mode.get() == "dynamic" {
-                            curve_caption(&Value::Null, true, trial)
-                        } else {
-                            let (_, data, _) = selected_data.get();
-                            curve_caption(&data, false, trial)
+                        let is_dynamic = mode.get() == "dynamic";
+                        match selection.get().1 {
+                            Selection::Overlay(models) => {
+                                overlay_caption(&models, is_dynamic, trial)
+                            }
+                            Selection::Single(data, _) => {
+                                if is_dynamic {
+                                    curve_caption(&Value::Null, true, trial)
+                                } else {
+                                    curve_caption(&data, false, trial)
+                                }
+                            }
                         }
                     }))),
             )
@@ -436,17 +715,122 @@ pub(super) fn render(ctx: &StudioCtx) -> AnyElement {
                     .w_full()
                     .min_h(px(0.))
                     .child(dynamic(move || {
-                        let (session, data, target) = selected_data.get();
-                        if mode.get() == "dynamic" {
-                            transient_view(&ctx_chart, session, trial, target)
-                        } else {
-                            steady_view(&data)
+                        let (session, sel) = selection.get();
+                        match (mode.get() == "dynamic", sel) {
+                            (true, Selection::Single(_, target)) => {
+                                transient_view(&ctx_chart, session, trial, target)
+                            }
+                            (true, Selection::Overlay(models)) => {
+                                let targets = models
+                                    .iter()
+                                    .filter_map(|m| m["targetC"].as_u64())
+                                    .collect();
+                                transient_overlay_view(&ctx_chart, session, trial, targets)
+                            }
+                            (false, Selection::Single(data, _)) => steady_view(&data),
+                            (false, Selection::Overlay(models)) => steady_overlay_view(&models),
                         }
                     })),
             )
             .into_element()
     })
     .into_element()
+}
+
+fn overlay_caption(models: &[Value], dynamic: bool, trial: Signal<String>) -> AnyElement {
+    let swatch = |target: u64, label: String| {
+        view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1p5()
+            .child(
+                view()
+                    .w(px(14.))
+                    .h(px(3.))
+                    .rounded_full()
+                    .bg(temp_color(target)),
+            )
+            .child(
+                text(label)
+                    .app_class("tabular-nums")
+                    .text_xs()
+                    .text_color(pal::TEXT_SECONDARY),
+            )
+    };
+    if dynamic {
+        let mut row = view()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .child(choice_bar_reactive(
+                move || trial.get(),
+                &[
+                    ("0", "正 1"),
+                    ("1", "反 1"),
+                    ("2", "正 2"),
+                    ("3", "反 2"),
+                    ("4", "正 3"),
+                    ("5", "反 3"),
+                ],
+                true,
+                false,
+                move |v| trial.set(v),
+            ));
+        for item in models {
+            if let Some(target) = item["targetC"].as_u64() {
+                let label = match item["meanC"].as_f64() {
+                    Some(mean) => format!("{target} °C ({mean:.1} °C)"),
+                    None => format!("{target} °C"),
+                };
+                row = row.child(swatch(target, label));
+            }
+        }
+        return chart_header(
+            "静摩擦启动与回弹 · 时间 (ms)",
+            row.child(
+                text("实线 左轴 Iq (A) · 虚线 右轴速度 (rad/s)")
+                    .text_xs()
+                    .text_color(pal::TEXT_MUTED),
+            )
+            .into_element(),
+        );
+    }
+    let mut row = view().flex().flex_row().items_center().gap_3();
+    let mut any_samples = false;
+    for item in models {
+        let Some(target) = item["targetC"].as_u64() else {
+            continue;
+        };
+        let count = item["samples"].as_array().map_or(0, Vec::len);
+        if count > 0 {
+            any_samples = true;
+        }
+        let sample_note = if count > 0 {
+            format!("{count} 点")
+        } else {
+            "无采样点".to_owned()
+        };
+        let label = match item["meanC"].as_f64() {
+            Some(mean) => format!("{target} °C ({mean:.1} °C · {sample_note})"),
+            None => format!("{target} °C ({sample_note})"),
+        };
+        row = row.child(swatch(target, label));
+    }
+    chart_header(
+        "输出轴速度 (rad/s) · q 轴电流 (A)",
+        row.child(
+            text(if any_samples {
+                "实线 拟合 · 圆点 实测"
+            } else {
+                "实线 稳态模型"
+            })
+            .text_xs()
+            .text_color(pal::TEXT_MUTED),
+        )
+        .into_element(),
+    )
 }
 
 fn curve_caption(data: &Value, dynamic: bool, trial: Signal<String>) -> AnyElement {
@@ -567,6 +951,18 @@ fn steady_view(data: &Value) -> AnyElement {
         .flex_col()
         .size_full()
         .child(characteristic_view(plot, "friction-characteristic"))
+        .into_element()
+}
+
+fn steady_overlay_view(models: &[Value]) -> AnyElement {
+    let Some(plot) = fit_overlay(models) else {
+        return empty_state("scope", "暂无摩擦辨识结果");
+    };
+    view()
+        .flex()
+        .flex_col()
+        .size_full()
+        .child(characteristic_view(plot, "friction-characteristic-overlay"))
         .into_element()
 }
 
@@ -1184,5 +1580,87 @@ mod tests {
         let (caption, plot) = torque_characteristic(&direct_zero, true).unwrap();
         assert_eq!(caption, "零位结果 -0.12500 N·m");
         assert_eq!(plot.curves.len(), 1);
+    }
+
+    #[test]
+    fn multi_temperature_overlay_combines_models_samples_and_transients() {
+        let cold = json!({
+            "targetC": 30, "meanC": 36.64,
+            "coulomb": 0.25, "viscous": 0.17, "positive": 0.38, "negative": 0.40,
+            "width": 2.9, "bias": 0.0,
+            "samples": [[-5.0, -1.08], [-1.0, -0.59], [1.0, 0.60], [5.0, 1.09]]
+        });
+        let warm = json!({
+            "targetC": 50, "meanC": 49.27,
+            "coulomb": 0.20, "viscous": 0.11, "positive": 0.32, "negative": 0.33,
+            "width": 1.8, "bias": 0.0, "modelBound": 5.0, "samples": []
+        });
+        let hot = json!({
+            "targetC": 70, "meanC": 69.80,
+            "coulomb": 0.16, "viscous": 0.08, "positive": 0.26, "negative": 0.27,
+            "width": 1.2, "bias": 0.0,
+            "samples": [[-6.0, -0.64], [6.0, 0.65]]
+        });
+        let report = json!({
+            "targetC": 50,
+            "temperatures": [cold.clone(), warm.clone(), hot.clone()]
+        });
+
+        assert!(matches!(
+            resolve_selection(&report, "all"),
+            Selection::Overlay(ref items) if items.len() == 3
+        ));
+        assert!(matches!(
+            resolve_selection(&report, "30"),
+            Selection::Single(_, Some(30))
+        ));
+        assert!(matches!(
+            resolve_selection(&report, ""),
+            Selection::Single(_, Some(50))
+        ));
+        let single_report = json!({"targetC": 30, "temperatures": [cold.clone()]});
+        assert!(matches!(
+            resolve_selection(&single_report, "all"),
+            Selection::Single(_, Some(30))
+        ));
+
+        let plot = fit_overlay(&[cold, warm, hot]).unwrap();
+        assert_eq!(plot.curves.len(), 5);
+        assert_eq!(plot.curves[0].label, "30°C 拟合");
+        assert_eq!(plot.curves[1].label, "50°C 拟合");
+        assert_eq!(plot.curves[2].label, "70°C 拟合");
+        assert_eq!(plot.curves[3].label, "30°C 实测");
+        assert_eq!(plot.curves[4].label, "70°C 实测");
+        assert_ne!(plot.curves[0].rgb, plot.curves[1].rgb);
+        assert_ne!(plot.curves[1].rgb, plot.curves[2].rgb);
+        assert_eq!(plot.curves[0].rgb, plot.curves[3].rgb);
+        assert_eq!(plot.curves[2].rgb, plot.curves[4].rgb);
+        assert!(plot.axes["xMax"].as_f64().unwrap() > 6.0);
+        assert!(fit_overlay(&[]).is_none());
+
+        let sources = vec![
+            (
+                30,
+                json!({"traces": [[[-120., 0.0, 0.42], [40., 0.15, 0.25]]]}),
+            ),
+            (50, Value::Null),
+            (
+                70,
+                json!({"traces": [[[-100., 0.0, 0.28], [60., 0.22, 0.18]]]}),
+            ),
+        ];
+        let transient = trace_overlay_plot(&sources, 0).unwrap();
+        assert_eq!(transient.axes["xMin"], json!(-120.0));
+        assert_eq!(transient.axes["xMax"], json!(60.0));
+        assert_eq!(transient.curves.len(), 4);
+        assert_eq!(transient.curves[0].label, "30°C Iq");
+        assert_eq!(transient.curves[1].label, "70°C Iq");
+        assert_eq!(transient.curves[2].label, "30°C 速度");
+        assert_eq!(transient.curves[3].label, "70°C 速度");
+        assert!(!transient.curves[0].right_axis);
+        assert!(transient.curves[2].right_axis);
+        assert_eq!(transient.curves[0].pattern, CurvePattern::Solid);
+        assert_eq!(transient.curves[2].pattern, CurvePattern::Dashed);
+        assert!(trace_overlay_plot(&[(50, Value::Null)], 0).is_none());
     }
 }

@@ -45,9 +45,13 @@ bool algorithm_dob_step(const TorqueDobConfig *config,
                            output);
 }
 
-bool algorithm_friction_step(
-    const FrictionConfig *config, FrictionState *state, float velocity,
-    float reference, bool reference_valid, float dt, float *output) {
+bool algorithm_friction_step(const FrictionConfig *config,
+                             FrictionState *state,
+                             float velocity,
+                             float reference,
+                             bool reference_valid,
+                             float dt,
+                             float *output) {
     return friction_step(config, state, velocity, reference, reference_valid, dt, output);
 }
 

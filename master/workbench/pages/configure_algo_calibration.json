@@ -73,6 +73,16 @@
           "prefixes": [
             "harmonicReducerTorqueRipple"
           ]
+        },
+        {
+          "title": "力矩传感器零位校准",
+          "when": {
+            "path": "$code/calibrationFeatures",
+            "contains": "torque_zero"
+          },
+          "prefixes": [
+            "torqueZero"
+          ]
         }
       ]
     }

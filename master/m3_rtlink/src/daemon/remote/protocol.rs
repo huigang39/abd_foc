@@ -42,6 +42,7 @@ pub struct ServerWelcome {
 #[serde(rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum SessionClientMsg {
     Ping { client_mono_ms: u64 },
+    ViewSync { view: Value },
     Bye,
 }
 

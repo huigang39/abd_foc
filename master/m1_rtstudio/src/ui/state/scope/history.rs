@@ -123,25 +123,6 @@ fn session_meta(db: &Connection, session_id: i64) -> (String, String) {
     .unwrap_or_default()
 }
 
-fn apply_legacy_external_channel_labels(
-    model: &str,
-    all_channels: &[String],
-    labels: &mut BTreeMap<String, String>,
-) {
-    if !all_channels.iter().any(|c| c == "iq_a") || labels.contains_key("iq_a") {
-        return;
-    }
-    match model {
-        "TCHL" => {
-            labels.insert("iq_a".into(), "Tx 相电流有效值".into());
-        }
-        "Huayan" | "YITA" | "YT" => {
-            labels.insert("iq_a".into(), "Tx 电机电流".into());
-        }
-        _ => {}
-    }
-}
-
 fn format_sn_label(sn: &str) -> String {
     if sn.is_empty() || sn == rt_shared::device_sn::UNASSIGNED {
         "未填 SN".to_owned()
@@ -374,9 +355,8 @@ pub(crate) fn load_session_history_scope(
         total_rows as usize,
     )?;
 
-    let (started, model) = session_meta(&db, session_id);
-    let mut channel_labels = BTreeMap::new();
-    apply_legacy_external_channel_labels(&model, &all_channels, &mut channel_labels);
+    let (started, _) = session_meta(&db, session_id);
+    let channel_labels = BTreeMap::new();
     let sn_label = format_sn_label(sn);
     let title = match format_time_hms(&started) {
         Some(hms) => format!("历史 · {sn_label} · {hms}"),
@@ -487,8 +467,6 @@ pub(crate) fn load_calibration_history_scope(
             }
         }
     }
-    let (_, model) = session_meta(&db, session_id);
-    apply_legacy_external_channel_labels(&model, &all_channels, &mut channel_labels);
     if preferred_channels.is_empty() {
         for key in [
             "electrical_angle_rad",
@@ -1245,15 +1223,5 @@ mod tests {
         );
         assert_eq!(defs_new[0]["label"], "Tx 相电流有效值");
         assert_eq!(defs_new[0]["unit"], "A");
-
-        let mut legacy_labels = BTreeMap::new();
-        apply_legacy_external_channel_labels("TCHL", &["iq_a".to_owned()], &mut legacy_labels);
-        let defs_legacy = build_history_channel_defs(
-            &["iq_a".to_owned()],
-            &live_foc,
-            &Value::Null,
-            &legacy_labels,
-        );
-        assert_eq!(defs_legacy[0]["label"], "Tx 相电流有效值");
     }
 }

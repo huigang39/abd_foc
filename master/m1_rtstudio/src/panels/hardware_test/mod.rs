@@ -2738,7 +2738,10 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                     .switch_target_unit(rtlink::ts1000::ZhifangControlMode::parse(u));
             }
             if let Some(t) = spec["input"].as_str() {
-                state.zhifang_bench.target_input.set(t.to_owned());
+                state.zhifang_bench.set_target_draft_str(t);
+            }
+            if let Some(v) = spec["value"].as_f64() {
+                state.zhifang_bench.set_target_value(v);
             }
         }
         "zhifang_clear_logs" => state.zhifang_bench.clear_logs(),
@@ -2831,11 +2834,6 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                     "peakCooldownMs" => {
                         if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
                             c.peak_cooldown_ms = v;
-                        }
-                    }
-                    "rippleSamplePoints" => {
-                        if let Some(v) = val.as_u64().or_else(|| val.as_f64().map(|x| x as u64)) {
-                            c.ripple_sample_points = (v as usize).clamp(4, 500);
                         }
                     }
                     "transientWindowMs" => {
@@ -2974,11 +2972,6 @@ pub(crate) fn handle_action(ctx: &StudioCtx, spec: &Value) -> Result<Value, Stri
                 "maxTorqueStaticAbsNm" => {
                     if let Some(v) = val.as_f64() {
                         d.max_torque_static_abs_nm = v;
-                    }
-                }
-                "minScopeFrames" => {
-                    if let Some(v) = val.as_u64() {
-                        d.min_scope_frames = v;
                     }
                 }
                 "sdoTestKey" => {

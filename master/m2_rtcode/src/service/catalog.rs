@@ -1,20 +1,5 @@
 use super::*;
-
-fn format_divider_rate(hz: f64) -> String {
-    if !hz.is_finite() || hz <= 0.0 {
-        return String::new();
-    }
-    if hz >= 1000.0 {
-        let khz = hz / 1000.0;
-        let text = format!("{khz:.2}");
-        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-        format!("{trimmed} kHz")
-    } else {
-        let text = format!("{hz:.2}");
-        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-        format!("{trimmed} Hz")
-    }
-}
+use rt_shared::{divider_candidates, format_divider_rate};
 
 fn divider_select_options(
     upstream_hz: f64,
@@ -22,29 +7,13 @@ fn divider_select_options(
     min_out_hz: f64,
     max_div: u64,
 ) -> Vec<Value> {
-    let mut values: Vec<u64> = [1u64, 2, 4, 5, 8, 10, 20]
-        .into_iter()
-        .filter(|&d| {
-            d <= max_div
-                && (!upstream_hz.is_finite()
-                    || upstream_hz <= 0.0
-                    || upstream_hz / d as f64 >= min_out_hz)
-        })
-        .collect();
-    if let Some(cur) = current.as_u64().or_else(|| {
+    let cur = current.as_u64().or_else(|| {
         current
             .as_f64()
             .filter(|v| v.is_finite() && *v >= 1.0 && v.fract() == 0.0)
             .map(|v| v as u64)
-    }) && !values.contains(&cur)
-    {
-        values.push(cur);
-        values.sort_unstable();
-    }
-    if values.is_empty() {
-        values.push(1);
-    }
-    values
+    });
+    divider_candidates(upstream_hz, cur, min_out_hz, max_div)
         .into_iter()
         .map(|d| {
             let note = if upstream_hz.is_finite() && upstream_hz > 0.0 {
@@ -176,8 +145,6 @@ impl ProjectService {
                         visible_params.push(field);
                         continue;
                     }
-                    let force_show =
-                        mod_id == "app-communication" && matches!(key, "bus" | "protocol");
                     let vis_ok = if param["operationModes"].is_array()
                         || matches!(mod_id, "app-state" | "algo-current" | "algo-observer")
                     {
@@ -189,11 +156,19 @@ impl ProjectService {
                     } else {
                         configuration::field_visible(param, vis_ctx)
                     };
-                    if !force_show && !vis_ok {
+                    if !vis_ok {
                         continue;
                     }
                     let p_ty = param["type"].as_str().unwrap_or("number");
-                    if matches!(p_ty, "command-list" | "custom-driver-list" | "core-config") {
+                    if matches!(
+                        p_ty,
+                        "command-list"
+                            | "core-config"
+                            | "resource-list"
+                            | "algorithm-children"
+                            | "comms-buses"
+                            | "comms-binding"
+                    ) {
                         continue;
                     }
                     if mod_id == "hw-drivers" && is_mirrored_dual_encoder_output_key(key) {
@@ -376,61 +351,8 @@ impl ProjectService {
                 }
             }
             if mod_id == "algo-control" {
-                let pos_fb = inst_params["positionFeedback"].as_str().unwrap_or("");
-                if matches!(pos_fb, "motor_reduction" | "output_encoder") {
-                    let sf = crate::velocity_feedback::settings(&self.configuration, pos_fb);
-                    let sf_method = sf["method"]
-                        .as_str()
-                        .filter(|m| matches!(*m, "pll" | "difference"))
-                        .map(|m| json!(m))
-                        .unwrap_or(Value::Null);
-                    visible_params.push(json!({
-                        "key": "velocityFeedbackMethod",
-                        "pointer": format!("/instances/algo-control/parameters/velocityFeedback/{pos_fb}/method"),
-                        "label": "速度计算方式",
-                        "description": "从编码器位置解算速度反馈的滤波器或观测器方式",
-                        "type": "select",
-                        "unit": "",
-                        "min": Value::Null,
-                        "exclusiveMin": false,
-                        "max": Value::Null,
-                        "value": sf_method,
-                        "options": [
-                            { "value": "pll", "label": "锁相环", "note": "" },
-                            { "value": "difference", "label": "角度差分 + 滤波", "note": "" }
-                        ]
-                    }));
-                    if sf["method"].as_str() == Some("pll") {
-                        visible_params.push(json!({
-                            "key": "velocityFeedbackBandwidthHz",
-                            "pointer": format!("/instances/algo-control/parameters/velocityFeedback/{pos_fb}/bandwidthHz"),
-                            "label": "锁相环带宽",
-                            "description": "速度解算锁相环带宽频率",
-                            "type": "number",
-                            "unit": "Hz",
-                            "min": 0.0,
-                            "exclusiveMin": true,
-                            "max": Value::Null,
-                            "value": sf["bandwidthHz"],
-                            "options": []
-                        }));
-                    } else if sf["method"].as_str() == Some("difference") {
-                        visible_params.push(json!({
-                            "key": "velocityFeedbackFilterHz",
-                            "pointer": format!("/instances/algo-control/parameters/velocityFeedback/{pos_fb}/filterHz"),
-                            "label": "速度滤波截止频率",
-                            "description": "角度差分速度低通滤波截止频率",
-                            "type": "number",
-                            "unit": "Hz",
-                            "min": 0.0,
-                            "exclusiveMin": true,
-                            "max": Value::Null,
-                            "value": sf["filterHz"],
-                            "options": []
-                        }));
-                    }
-                }
                 let has_torque_loop = crate::control_loops::selected(&self.configuration, "torque");
+                let torque_closed_loop = inst_params["torqueClosedLoop"].as_bool() == Some(true);
                 let hw_drv = &self.configuration["instances"]["hw-drivers"];
                 let has_output_encoder = hw_drv["enabled"] == true
                     && hw_drv["runtimeEnabled"] != false
@@ -445,19 +367,49 @@ impl ProjectService {
                     ctrl_base_hz
                 };
                 let velocity_hz = torque_hz / div_val("velocityDivider");
+                let sample_hz = 1e6 / f64::from(crate::torque_sensor::SAMPLE_PERIOD_US);
+                let max_dob_hz = 0.099 * sample_hz.min(torque_hz);
                 for param in &mut visible_params {
-                    if param["key"] == "positionFullClosedLoop"
-                        && !has_output_encoder
-                        && param["value"] != true
-                    {
+                    if param["key"].as_str() == Some("torqueDobCutoffHz") {
+                        param["max"] = json!(max_dob_hz);
+                    }
+                    let (disabled, rename_outer, upstream) = {
+                        let key = param["key"].as_str().unwrap_or("");
+                        let disable_pos_fcl = key == "positionFullClosedLoop"
+                            && !has_output_encoder
+                            && param["value"] != true;
+                        let disable_torque_cl = (!torque_closed_loop
+                            && matches!(
+                                key,
+                                "torqueKt"
+                                    | "torqueKs"
+                                    | "torqueKv"
+                                    | "torqueSlewNmS"
+                                    | "torqueReferenceCutoffHz"
+                                    | "torqueMeasurementCutoffHz"
+                                    | "torqueRateCutoffHz"
+                                    | "torqueVelocityCutoffHz"
+                                    | "torqueOutputVelocityCutoffHz"
+                                    | "torqueDobGain"
+                                    | "torqueDobCutoffHz"
+                                    | "torqueDobSlewNmS"
+                                    | "torqueDobLimitNm"
+                            ))
+                            || (!has_output_encoder
+                                && (key == "torqueOutputVelocityCutoffHz"
+                                    || (key == "torqueKv"
+                                        && param["value"].as_f64().unwrap_or(0.0) == 0.0)));
+                        let (rename_outer, upstream) = match key {
+                            "torqueDivider" => (false, Some(ctrl_base_hz)),
+                            "pdDivider" | "velocityDivider" => (!has_torque_loop, Some(torque_hz)),
+                            "positionDivider" => (false, Some(velocity_hz)),
+                            _ => (false, None),
+                        };
+                        (disable_pos_fcl || disable_torque_cl, rename_outer, upstream)
+                    };
+                    if disabled {
                         param["disabled"] = json!(true);
                     }
-                    let (rename_outer, upstream) = match param["key"].as_str().unwrap_or("") {
-                        "torqueDivider" => (false, Some(ctrl_base_hz)),
-                        "pdDivider" | "velocityDivider" => (!has_torque_loop, Some(torque_hz)),
-                        "positionDivider" => (false, Some(velocity_hz)),
-                        _ => (false, None),
-                    };
                     if rename_outer {
                         param["label"] = json!("控制任务分频系数");
                     }
@@ -537,9 +489,6 @@ impl ProjectService {
                     let mut c_fields = Vec::new();
                     if let Some(f_arr) = c_def["fields"].as_array() {
                         for f in f_arr {
-                            if f["hidden"] == true {
-                                continue;
-                            }
                             let f_key = f["key"].as_str().unwrap_or("");
                             if f_key.is_empty() {
                                 continue;

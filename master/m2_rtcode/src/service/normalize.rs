@@ -198,7 +198,6 @@ impl ProjectService {
                             "gw-uart"
                                 | "jg-uart"
                                 | "kw-uart"
-                                | "xh-uart"
                                 | "ld-uart"
                                 | "smh-uart"
                                 | "drv8353-spi"
@@ -239,6 +238,7 @@ impl ProjectService {
                 ("deadtimeNs", "deadtimeNs"),
                 ("busVoltageV", "busVoltageV"),
                 ("adcBits", "adcBits"),
+                ("adcClockHz", "adcClockHz"),
                 ("adcReferenceV", "adcReferenceV"),
                 ("currentAmplifierGain", "currentGain"),
             ] {
@@ -292,9 +292,6 @@ impl ProjectService {
             self.configuration["instances"]["algo-observer"]["parameters"]["children"]
                 .as_array_mut()
         {
-            if !has_torque {
-                arr.retain(|c| c["type"].as_str() != Some("torque_dob"));
-            }
             crate::project_schema::normalize_module_children("algo-observer", arr);
             let any_compiled = arr.iter().any(|c| c["compiled"].as_bool() != Some(false));
             self.configuration["instances"]["algo-observer"]["enabled"] = json!(any_compiled);
@@ -333,11 +330,7 @@ impl ProjectService {
                 arr.retain(|c| {
                     !matches!(
                         c["type"].as_str(),
-                        Some(
-                            "harmonic_reducer_torque_harmonic"
-                                | "vibration_damping"
-                                | "torque_thermal_gradient"
-                        )
+                        Some("harmonic_reducer_torque_harmonic" | "torque_thermal_gradient")
                     )
                 });
             }
@@ -385,7 +378,8 @@ impl ProjectService {
             && self.configuration["instances"]["algo-observer"]["parameters"]["sensorlessStartup"]
                 .as_str()
                 == Some("hfi");
-        for proc_key in ["procedures", "enabledProcedures"] {
+        let proc_key = "procedures";
+        {
             if let Some(procs) = self.configuration["instances"]["algo-calibration"]["parameters"]
                 [proc_key]
                 .as_array_mut()

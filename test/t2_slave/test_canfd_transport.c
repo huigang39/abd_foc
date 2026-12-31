@@ -146,7 +146,7 @@ static void sdo_bridge(CanFdTransport *state, SdoService *sdo) {
 }
 
 static void storage_diagnostics(CanFdTransport *state, SdoService *sdo) {
-    SdoStore *stores[] = {&sdo->store, &sdo->calibration_store, &sdo->fault_store};
+    SdoStore *stores[] = {&sdo->store, &sdo->calibration_store, &sdo->log_store};
     for (unsigned i = 0; i < 3; ++i) {
         SdoStore *store = stores[i];
         store->available = true;

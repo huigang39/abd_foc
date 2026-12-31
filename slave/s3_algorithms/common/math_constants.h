@@ -1,6 +1,9 @@
 #ifndef MATH_CONSTANTS_H
 #define MATH_CONSTANTS_H
 
+#include <math.h>
+#include <stdbool.h>
+
 #define MATH_QUARTER_PI 0.78539816339744830962f
 #define MATH_HALF_PI 1.57079632679489661923f
 #define MATH_PI 3.14159265358979323846f
@@ -13,5 +16,13 @@
 
 #define MATH_PI_F64 3.14159265358979323846
 #define MATH_TAU_F64 6.28318530717958647692
+
+static inline float clamp_f32(float value, float minimum, float maximum) {
+    return fminf(maximum, fmaxf(minimum, value));
+}
+
+static inline bool positive_f32(float value) {
+    return isfinite(value) && value > 0.0f;
+}
 
 #endif

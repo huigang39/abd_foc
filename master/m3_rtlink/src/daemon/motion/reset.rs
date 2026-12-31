@@ -214,6 +214,9 @@ impl RtlinkDaemonState {
     }
 
     pub(in crate::daemon) fn neutral_target(&self, mode: i64) -> Result<f64, String> {
+        if mode == -124 {
+            return Ok(100.0);
+        }
         if !self.active_motion_catalog().position_target(mode) {
             return Ok(0.);
         }
@@ -316,7 +319,9 @@ impl RtlinkDaemonState {
         self.flush_external_control_now();
         self.revision += 1;
         self.motion_reset_revision = self.revision;
-        if position {
+        if mode == -124 {
+            self.push_log("info", LogSource::Control, "下桥占空比已设为 100%");
+        } else if position {
             let unit = self.active_motion_catalog().target(mode).0;
             self.push_log(
                 "info",
@@ -788,5 +793,44 @@ mod tests {
         let (cw, target, _) = s.plan_pp_command(15, 0x0027, 1, neutral + 0.2, t0);
         assert_eq!(cw, 0x003f);
         assert_eq!(target, neutral + 0.2);
+    }
+
+    #[test]
+    fn asc_defaults_on_load_with_full_lower_bridge_duty_and_preserves_manual_switch() {
+        let mut s = RtlinkDaemonState::initialize(None, None);
+        let mut profile = DeviceProfile::default();
+        profile
+            .panels
+            .push(json!({"widgets":[{"bind":"rxpdo.mode","options":[
+                {"value":9,"quantity":"velocity","unit":"rad/s"},
+                {"value":10,"quantity":"effort","unit":"A"},
+                {"value":-124,"quantity":"duty","unit":"%","defaultSpan":100.0}
+            ]}]}));
+        s.apply_profile(profile, None);
+        assert_eq!(s.motion_mode(), -124);
+        assert_eq!(s.rxpdo_values["target"], 100.0);
+
+        s.connected = true;
+        execute_state_action(&mut s, "device.enable", &Value::Null).unwrap();
+        assert_eq!(s.rxpdo_values["controlword"], 15);
+        assert_eq!(s.rxpdo_values["mode"], -124);
+        assert_eq!(s.rxpdo_values["target"], 100.0);
+
+        execute_state_action(&mut s, "device.disable", &Value::Null).unwrap();
+        assert_eq!(s.rxpdo_values["controlword"], 6);
+        assert_eq!(s.rxpdo_values["mode"], -124);
+        assert_eq!(s.rxpdo_values["target"], 100.0);
+
+        s.reset_target(&json!({"expectedMode": -124, "mode": 9}))
+            .unwrap();
+        assert_eq!(s.motion_mode(), 9);
+        assert_eq!(s.rxpdo_values["target"], 0.0);
+        execute_state_action(&mut s, "device.enable", &Value::Null).unwrap();
+        assert_eq!(s.motion_mode(), 9);
+
+        s.reset_target(&json!({"expectedMode": 9, "mode": -124}))
+            .unwrap();
+        assert_eq!(s.motion_mode(), -124);
+        assert_eq!(s.rxpdo_values["target"], 100.0);
     }
 }

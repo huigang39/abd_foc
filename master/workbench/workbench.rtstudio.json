@@ -3,188 +3,6 @@
   "schemaVersion": 1,
   "name": "abd-foc",
   "title": "ABD-FOC",
-  "pages": [
-    {
-      "id": "overview",
-      "workspace": "configure",
-      "title": "概览",
-      "file": "pages/configure_overview.json"
-    },
-    {
-      "id": "actuator",
-      "workspace": "configure",
-      "title": "执行器",
-      "file": "pages/configure_actuator.json"
-    },
-    {
-      "id": "board",
-      "workspace": "configure",
-      "title": "驱动板",
-      "file": "pages/configure_board.json"
-    },
-    {
-      "id": "algo-current",
-      "workspace": "configure",
-      "title": "电流环",
-      "file": "pages/configure_algo_current.json"
-    },
-    {
-      "id": "algo-modulation",
-      "workspace": "configure",
-      "title": "调制器",
-      "file": "pages/configure_algo_modulation.json"
-    },
-    {
-      "id": "algo-observer",
-      "workspace": "configure",
-      "title": "观测器",
-      "file": "pages/configure_algo_observer.json"
-    },
-    {
-      "id": "algo-compensator",
-      "workspace": "configure",
-      "title": "补偿器",
-      "file": "pages/configure_algo_compensator.json"
-    },
-    {
-      "id": "algo-filter",
-      "workspace": "configure",
-      "title": "滤波器",
-      "file": "pages/configure_algo_filter.json"
-    },
-    {
-      "id": "app-scheduler",
-      "workspace": "configure",
-      "title": "调度器",
-      "file": "pages/configure_app_scheduler.json"
-    },
-    {
-      "id": "app-state",
-      "workspace": "configure",
-      "title": "状态机",
-      "file": "pages/configure_app_state.json"
-    },
-    {
-      "id": "algo-control",
-      "workspace": "configure",
-      "title": "控制环",
-      "file": "pages/configure_algo_control.json"
-    },
-    {
-      "id": "app-communication",
-      "workspace": "configure",
-      "title": "通信",
-      "file": "pages/configure_app_communication.json"
-    },
-    {
-      "id": "algo-calibration",
-      "workspace": "configure",
-      "title": "校准",
-      "file": "pages/configure_algo_calibration.json"
-    },
-    {
-      "id": "app-fault",
-      "workspace": "configure",
-      "title": "故障",
-      "file": "pages/configure_app_fault.json"
-    },
-    {
-      "id": "build",
-      "workspace": "configure",
-      "title": "构建",
-      "file": "pages/configure_build.json"
-    },
-    {
-      "id": "op::control",
-      "workspace": "operate",
-      "title": "控制",
-      "file": "pages/operate_control.json"
-    },
-    {
-      "id": "op::pdo",
-      "workspace": "operate",
-      "title": "PDO",
-      "file": "pages/operate_pdo.json"
-    },
-    {
-      "id": "op::scope",
-      "workspace": "operate",
-      "title": "示波器",
-      "file": "pages/operate_scope.json"
-    },
-    {
-      "id": "op::sdo",
-      "workspace": "operate",
-      "title": "SDO",
-      "file": "pages/operate_sdo.json"
-    },
-    {
-      "id": "op::gravity",
-      "workspace": "operate",
-      "title": "重力补偿",
-      "file": "pages/operate_gravity.json"
-    },
-    {
-      "id": "op::sysid",
-      "workspace": "operate",
-      "title": "系统辨识",
-      "file": "pages/operate_sysid.json"
-    },
-    {
-      "id": "op::sound",
-      "workspace": "operate",
-      "title": "电机发声",
-      "file": "pages/operate_sound.json"
-    },
-    {
-      "id": "op::variables",
-      "workspace": "operate",
-      "title": "变量监视",
-      "file": "pages/operate_variables.json"
-    },
-    {
-      "id": "op::backup",
-      "workspace": "operate",
-      "title": "备份",
-      "file": "pages/operate_backup.json"
-    },
-    {
-      "id": "op::logs",
-      "workspace": "operate",
-      "title": "日志",
-      "file": "pages/operate_logs.json"
-    },
-    {
-      "id": "op::stats",
-      "workspace": "operate",
-      "title": "统计",
-      "file": "pages/operate_stats.json"
-    },
-    {
-      "id": "op::bench",
-      "workspace": "operate",
-      "title": "志方台架",
-      "file": "pages/operate_bench.json"
-    },
-    {
-      "id": "test",
-      "workspace": "test",
-      "title": "测试",
-      "file": "pages/test.json"
-    },
-    {
-      "id": "database",
-      "workspace": "database",
-      "title": "数据库",
-      "file": "pages/database.json"
-    },
-    {
-      "id": "assistant",
-      "workspace": "assistant",
-      "title": "AI 助手",
-      "file": "pages/assistant.json"
-    }
-  ],
   "window": {
     "title": "ABD-FOC",
     "width": 1380,
@@ -200,9 +18,7 @@
   },
   "uiState": {
     "controlTab": "motion",
-    "motionInputMode": "manual",
-    "pdoTab": "txpdo",
-    "targetDraft": 0.0
+    "pdoTab": "txpdo"
   },
   "guide": [
     {
@@ -246,10 +62,10 @@
       "page": "board"
     },
     {
-      "target": "toc:时钟",
-      "title": "查看时钟与计时器",
-      "action": "点击右侧\"时钟\"",
-      "hint": "主频下方是微秒计时器. 这里先了解位置, 无需修改.",
+      "target": "toc:硬件规格",
+      "title": "查看硬件规格",
+      "action": "点击右侧\"硬件规格\"",
+      "hint": "展示 CPU 架构, 时钟主频, 母线标称电压与 ADC 等固定硬件规格, 仅供核对无需修改.",
       "icon": "clock",
       "page": "board"
     },

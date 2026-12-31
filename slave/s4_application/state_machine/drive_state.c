@@ -56,6 +56,8 @@ void drive_state_disable(DriveState *drive_state, DriveOutput *out) {
     out->torque_limited = false;
     out->mode_status = 0;
     out->duty[0] = out->duty[1] = out->duty[2] = 0.5f;
+    out->id_a = 0.0f;
+    out->iq_a = 0.0f;
     out->input_power_w = 0.0f;
     drive_state->held_iq_a = 0;
     drive_state->control_timing = (ControlTiming){0};
@@ -93,7 +95,6 @@ void drive_state_update(DriveState *drive_state, DriveOutput *out) {
             out->error_code = fault_default_reason_code(reason);
         }
     }
-    out->motor_direction = drive_state->encoder_direction;
     out->output_direction = drive_state->output_encoder_direction;
     out->output_direction_ready = drive_state->output_direction_ready;
     out->torque_limited = drive_state->torque.controller.limited;

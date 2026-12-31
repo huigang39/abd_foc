@@ -113,7 +113,7 @@ pub fn explanation(r: &Reason) -> &'static str {
         0xff64 => "扫描期间测得的转速超出辨识允许范围",
         0xff66 => "拟合残差或补偿幅值超限, 幅值上限按正反向较小可用力矩计算",
         0xff41 => "启动未就绪, 速度或电流过高, 或有效速度档位与齿槽参数不足",
-        0xff42 => "齿槽扫描, 摩擦辨识, 停稳或降流归零超时, 或采样间隔过长",
+        0xff42 => "齿槽辨识, 摩擦辨识, 停稳或降流归零超时, 或采样间隔过长",
         0xff43 => "超过校准页辨识电流或速度限制, 或预热期间堵转",
         0xff44 => "采样时未取得有效的编码器或无感角度数据与相电流反馈",
         0xff45 => "稳定段样本或 512 点角度覆盖率不足, 或样本波动超过辨识容差",
@@ -146,11 +146,9 @@ pub fn procedure_enabled(project: &Value, procedure: &str) -> bool {
     calibration["enabled"] == true
         && calibration["runtimeEnabled"] == true
         && (procedure != "motor_encoder_nonlinear" || params["motorEncoderVendor"] == "gongwang")
-        && ["procedures", "enabledProcedures"].iter().all(|&key| {
-            crate::configuration::items(&calibration["parameters"][key])
-                .iter()
-                .any(|p| p == procedure)
-        })
+        && crate::configuration::items(&calibration["parameters"]["procedures"])
+            .iter()
+            .any(|p| p == procedure)
 }
 
 pub fn applicable(project: &Value, kind: &str) -> bool {

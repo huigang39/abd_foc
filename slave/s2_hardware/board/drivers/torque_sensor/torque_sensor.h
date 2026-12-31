@@ -10,12 +10,16 @@
 #include "uart.h"
 #include "../driver_statistics.h"
 
+static inline bool torque_sensor_modbus_crc_valid(const uint8_t *frame, size_t size) {
+    return size >= 2u &&
+           checksum_crc16_modbus(frame, size - 2u) == byte_order_read_u16_le(frame + size - 2u);
+}
+
 typedef enum {
     TORQUE_SENSOR_NONE = 0,
     TORQUE_SENSOR_LD = 1,
     TORQUE_SENSOR_SMH,
-    TORQUE_SENSOR_KW,
-    TORQUE_SENSOR_XH
+    TORQUE_SENSOR_KW
 } TorqueSensorModel;
 
 typedef enum {
@@ -58,7 +62,7 @@ typedef struct {
 } TorqueSensorDriver;
 
 extern const TorqueSensorDriver torque_sensor_driver_ld, torque_sensor_driver_smh;
-extern const TorqueSensorDriver torque_sensor_driver_kw, torque_sensor_driver_xh;
+extern const TorqueSensorDriver torque_sensor_driver_kw;
 extern const TorqueSensorDriver *const torque_sensor_drivers[];
 extern const size_t torque_sensor_driver_count;
 
@@ -120,10 +124,7 @@ typedef struct {
 } TorqueSensorSnapshot;
 
 TorqueSensorSnapshot torque_sensor_snapshot(const TorqueSensorState *state, uint32_t now_us);
-TorqueSensorSnapshot torque_sensor_sample(uint32_t now_us);
 TorqueSensorSnapshot torque_sensor_sample_and_take_errors(uint32_t now_us, uint32_t *errors);
-
-uint32_t torque_sensor_take_errors(uint32_t now_us);
 DriverStatistics torque_sensor_statistics(uint32_t now_us);
 
 #endif

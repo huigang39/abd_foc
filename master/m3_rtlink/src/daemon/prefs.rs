@@ -312,11 +312,14 @@ pub(super) fn default_prefs_path() -> Option<PathBuf> {
 }
 
 fn active_effect_names(mask: u16) -> Vec<String> {
-    SoundEffect::ALL
-        .iter()
-        .filter(|fx| (mask & fx.bit()) != 0)
-        .map(|fx| fx.as_str().to_owned())
-        .collect()
+    rt_shared::sound::tone::ToneSettings {
+        effects_mask: mask,
+        ..Default::default()
+    }
+    .active_effect_names()
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
 }
 
 fn normalize_jlink_mode(raw: &str) -> &'static str {

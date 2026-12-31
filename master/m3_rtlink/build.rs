@@ -1,7 +1,12 @@
 use std::{env, path::Path};
 
 fn live_targets() {
-    let catalog = Path::new("../shared/catalog/platforms");
+    let local_catalog = Path::new("catalog/platforms");
+    let catalog = if local_catalog.is_dir() {
+        local_catalog
+    } else {
+        Path::new("../shared/catalog/platforms")
+    };
     println!("cargo:rerun-if-changed={}", catalog.display());
     let mut rules = std::collections::BTreeMap::new();
     for file in std::fs::read_dir(catalog).unwrap() {

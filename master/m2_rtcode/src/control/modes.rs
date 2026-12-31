@@ -54,20 +54,6 @@ impl ControlMode {
         }
     }
 
-    pub fn chinese_name(self) -> &'static str {
-        match self {
-            Self::Pp => "轮廓位置",
-            Self::Pv => "轮廓速度",
-            Self::Pt => "轮廓力矩",
-            Self::Csp => "周期同步位置",
-            Self::Velocity => "周期同步速度",
-            Self::Current => "周期同步力矩",
-            Self::Pd => "力位混合",
-            Self::Asc => "主动短路制动",
-            Self::Hm => "回零",
-        }
-    }
-
     pub fn code(self) -> i8 {
         match self {
             Self::Current => 10,
@@ -116,16 +102,6 @@ impl ControlMode {
         !matches!(self, Self::Hm | Self::Asc)
     }
 
-    pub fn target_slot(self) -> usize {
-        if self.velocity_target() {
-            1
-        } else if self.effort_target() {
-            2
-        } else {
-            0
-        }
-    }
-
     pub fn target_unit(self, modes: ControlModes) -> &'static str {
         if self.velocity_target() {
             "rpm"
@@ -152,21 +128,7 @@ impl ControlMode {
 pub struct ControlModes(u32);
 
 impl ControlModes {
-    pub const CURRENT_BIT: u32 = 1 << 12;
-    pub const VELOCITY_BIT: u32 = 1 << 7;
-    pub const PD_BIT: u32 = 1 << 13;
     pub const TORQUE_UNITS_BIT: u32 = 1 << 11;
-
-    pub fn from_word(word: u32) -> Self {
-        if matches!(
-            word & 0xff00_0000,
-            0x4400_0000 | 0x4500_0000 | 0x4600_0000 | 0x4700_0000
-        ) {
-            Self(word & 0x003f_ffff)
-        } else {
-            Self::default()
-        }
-    }
 
     pub fn supports(self, mode: ControlMode) -> bool {
         let bit = match mode {

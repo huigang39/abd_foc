@@ -862,11 +862,8 @@ fn field_reference(structure: &Value, reference: &str) -> Option<Value> {
     }
     Some(field)
 }
-fn external_input(project: &Value, module: &str, field: &str) -> bool {
+fn external_input(_project: &Value, module: &str, field: &str) -> bool {
     metadata()["externalInputs"][module].get(field).is_some()
-        || matches!(module, "algo-control" | "app-fault")
-            && parameters(project, "algo-control")["commandSource"] == "local"
-            && matches!(field, "requested_iq" | "command_valid")
 }
 fn module_contracts(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();

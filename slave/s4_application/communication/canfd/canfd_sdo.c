@@ -57,7 +57,7 @@ static void publish_request(CanFdTransport *state,
 }
 
 static void storage_diagnostics(const SdoService *sdo, uint8_t *data) {
-    const SdoStore *stores[] = {&sdo->store, &sdo->calibration_store, &sdo->fault_store};
+    const SdoStore *stores[] = {&sdo->store, &sdo->calibration_store, &sdo->log_store};
     byte_order_write_u32_le(data, 0x31555346u);
     byte_order_write_u32_le(data + 4, sdo->boot);
     for (unsigned i = 0; i < 3; ++i) {

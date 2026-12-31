@@ -231,46 +231,103 @@ pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyEle
             let picked = targets.get();
             let eligible = |row: &Value| {
                 let id = row["id"].as_str().unwrap_or_default();
-                row["available"] == true && row["id"] != "app" && !locked && jobs.status(id).is_none()
-                    && !picked.get(id).is_some_and(|key| row["versions"].as_array()
-                        .is_some_and(|list| list.iter().any(|v| v["value"] == key.as_str())))
+                row["available"] == true
+                    && row["id"] != "app"
+                    && !locked
+                    && jobs.status(id).is_none()
+                    && !picked.get(id).is_some_and(|key| {
+                        row["versions"]
+                            .as_array()
+                            .is_some_and(|list| list.iter().any(|v| v["value"] == key.as_str()))
+                    })
             };
             let chosen = selection.get();
-            let selectable = entries.iter().filter(|r| eligible(r) && r["local"] != true)
-                .filter_map(|r| r["id"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+            let selectable = entries
+                .iter()
+                .filter(|r| eligible(r) && r["local"] != true)
+                .filter_map(|r| r["id"].as_str().map(str::to_owned))
+                .collect::<Vec<_>>();
             let checked = !selectable.is_empty() && selectable.iter().all(|k| chosen.contains(k));
-            let batch = entries.iter().filter(|r| eligible(r) && chosen.contains(r["id"].as_str().unwrap_or_default()))
-                .map(|r| json!({"component":r["id"]})).collect::<Vec<_>>();
+            let batch = entries
+                .iter()
+                .filter(|r| eligible(r) && chosen.contains(r["id"].as_str().unwrap_or_default()))
+                .map(|r| json!({"component":r["id"]}))
+                .collect::<Vec<_>>();
             let apply = c.clone();
-            let install = if jobs.running.is_empty() { "安装所选" } else { "加入队列" };
-            let status = if jobs.running.is_empty() { String::new() } else {
-                format!("安装中 {}  ·  排队 {}", jobs.running.len(), jobs.queued.len())
+            let install = if jobs.running.is_empty() {
+                "安装所选"
+            } else {
+                "加入队列"
+            };
+            let status = if jobs.running.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "安装中 {}  ·  排队 {}",
+                    jobs.running.len(),
+                    jobs.queued.len()
+                )
             };
             let batch_btn_w =
                 estimate_action_btn_width(&["安装所选 (99)", "加入队列 (99)"], true, false);
-            let mut list = view().flex().flex_col().w_full().gap_2()
-                .child(view().flex().flex_row().items_center().gap_2().px_3()
-                    .child(component_check(checked, !selectable.is_empty(), move || {
-                        selection.update(|set| {
-                            for k in &selectable {
-                                if checked { set.remove(k); } else { set.insert(k.clone()); }
-                            }
-                        });
-                    }))
-                    .child(text("全选").flex_shrink_0().text_sm().text_color(pal::TEXT_SECONDARY))
-                    .child(text(status).flex_1().min_w(px(0.0)).whitespace_nowrap().truncate().text_xs().text_color(pal::TEXT_MUTED))
-                    .child(action_btn_fixed(batch_btn_w, format!("{install} ({})", batch.len()), Some("download"), BtnTone::Primary, batch.is_empty(),
+            let mut list = view().flex().flex_col().w_full().gap_2().child(
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .child(component_check(
+                        checked,
+                        !selectable.is_empty(),
+                        move || {
+                            selection.update(|set| {
+                                for k in &selectable {
+                                    if checked {
+                                        set.remove(k);
+                                    } else {
+                                        set.insert(k.clone());
+                                    }
+                                }
+                            });
+                        },
+                    ))
+                    .child(
+                        text("全选")
+                            .flex_shrink_0()
+                            .text_sm()
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(
+                        text(status)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .whitespace_nowrap()
+                            .truncate()
+                            .text_xs()
+                            .text_color(pal::TEXT_MUTED),
+                    )
+                    .child(action_btn_fixed(
+                        batch_btn_w,
+                        format!("{install} ({})", batch.len()),
+                        Some("download"),
+                        BtnTone::Primary,
+                        batch.is_empty(),
                         move || {
                             selection.set(Default::default());
                             apply.install_components(batch.clone());
-                        })));
+                        },
+                    )),
+            );
             let installed_updater = crate::ui::extension::current()
                 .updates
                 .and_then(|u| (u.installed_base)())
                 .is_some();
             for item in entries {
                 let available = item["available"] == true;
-                if item["id"] == "app" && (!available || installed_updater) { continue; }
+                if item["id"] == "app" && (!available || installed_updater) {
+                    continue;
+                }
                 let name = item["label"].as_str().unwrap_or_default().to_owned();
                 let installed = item["installed"].as_str().unwrap_or_default();
                 let version = item["version"].as_str().unwrap_or_default();
@@ -279,82 +336,170 @@ pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyEle
                 let id = item["id"].as_str().unwrap_or_default().to_owned();
                 let pending = jobs.status(&id);
                 let disabled = locked || pending.is_some();
-                let mut actions = view().flex().flex_row().flex_wrap().items_center().justify_end()
-                    .flex_1().min_w(px(0.)).gap_1p5();
+                let mut actions = view()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_end()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap_1p5();
                 let options = component_versions(item);
-                let selected = picked.get(&id).map(String::as_str)
-                    .filter(|key| options.iter().any(|v| v["value"] == *key)).unwrap_or("current");
+                let selected = picked
+                    .get(&id)
+                    .map(String::as_str)
+                    .filter(|key| options.iter().any(|v| v["value"] == *key))
+                    .unwrap_or("current");
                 let local_switch = !matches!(selected, "current" | "online");
                 let pick_id = id.clone();
                 let picker = if item["id"] == "app" {
-                    text(installed.to_owned()).text_xs().text_color(pal::TEXT_SECONDARY).into_element()
+                    text(installed.to_owned())
+                        .text_xs()
+                        .text_color(pal::TEXT_SECONDARY)
+                        .into_element()
                 } else if busy || options.len() == 1 {
-                    crate::ui::widgets::readonly_dropdown(&json!(selected), &options, "选择版本", 180.)
+                    crate::ui::widgets::readonly_dropdown(
+                        &json!(selected),
+                        &options,
+                        "选择版本",
+                        180.,
+                    )
                 } else {
-                    crate::ui::widgets::dropdown_select(&json!(selected), &options, "选择版本", 180., move |v| {
-                        let Some(key) = v.as_str() else { return };
-                        targets.update(|map| {
-                            if key == "current" { map.remove(&pick_id); }
-                            else { map.insert(pick_id.clone(), key.to_owned()); }
-                        });
-                        if !matches!(key, "current" | "online") {
-                            selection.update(|set| { set.remove(&pick_id); });
-                        }
-                    })
+                    crate::ui::widgets::dropdown_select(
+                        &json!(selected),
+                        &options,
+                        "选择版本",
+                        180.,
+                        move |v| {
+                            let Some(key) = v.as_str() else { return };
+                            targets.update(|map| {
+                                if key == "current" {
+                                    map.remove(&pick_id);
+                                } else {
+                                    map.insert(pick_id.clone(), key.to_owned());
+                                }
+                            });
+                            if !matches!(key, "current" | "online") {
+                                selection.update(|set| {
+                                    set.remove(&pick_id);
+                                });
+                            }
+                        },
+                    )
                 };
                 if item["id"] != "app" {
                     let picker = c.clone();
                     let target = id.clone();
-                    actions = actions.child(view().flex().flex_col().w(px(82.))
-                        .child(action_btn("离线安装", None, BtnTone::Outline, disabled, move || {
+                    actions = actions.child(view().flex().flex_col().w(px(82.)).child(action_btn(
+                        "离线安装",
+                        None,
+                        BtnTone::Outline,
+                        disabled,
+                        move || {
                             picker.pick_component_files(target.clone());
-                        })));
+                        },
+                    )));
                 }
                 let action = if local_switch {
                     let switch = c.clone();
                     let key = id.clone();
                     let version_id = selected.to_owned();
-                    Some(action_btn("切换版本", None, BtnTone::Primary, busy, move || {
-                        targets.update(|map| { map.remove(&key); });
-                        switch.call_rtcode("components.switch",
-                            json!({"component":key,"versionId":version_id}), None);
-                    }))
+                    Some(action_btn(
+                        "切换版本",
+                        None,
+                        BtnTone::Primary,
+                        busy,
+                        move || {
+                            targets.update(|map| {
+                                map.remove(&key);
+                            });
+                            switch.call_rtcode(
+                                "components.switch",
+                                json!({"component":key,"versionId":version_id}),
+                                None,
+                            );
+                        },
+                    ))
                 } else if available {
-                    let label = if item["id"] == "app" { "下载安装程序" }
-                        else if !ready { "在线安装" }
-                        else if item["local"] == true { "切换至发布版" }
-                        else { "在线更新" };
-                    let tone = if item["local"] == true { BtnTone::Outline } else { BtnTone::Primary };
+                    let label = if item["id"] == "app" {
+                        "下载安装程序"
+                    } else if !ready {
+                        "在线安装"
+                    } else if item["local"] == true {
+                        "切换至发布版"
+                    } else {
+                        "在线更新"
+                    };
+                    let tone = if item["local"] == true {
+                        BtnTone::Outline
+                    } else {
+                        BtnTone::Primary
+                    };
                     let target = item["id"].clone();
                     let download = c.clone();
-                    Some(action_btn(label, None, tone, disabled || (busy && target == "app"), move || {
-                        if target == "app" {
-                            download.call_rtcode("components.update", json!({"component":target}), None);
-                        } else {
-                            targets.update(|map| { map.remove(target.as_str().unwrap_or_default()); });
-                            download.install_components(vec![json!({"component":target})]);
-                        }
-                    }))
+                    Some(action_btn(
+                        label,
+                        None,
+                        tone,
+                        disabled || (busy && target == "app"),
+                        move || {
+                            if target == "app" {
+                                download.call_rtcode(
+                                    "components.update",
+                                    json!({"component":target}),
+                                    None,
+                                );
+                            } else {
+                                targets.update(|map| {
+                                    map.remove(target.as_str().unwrap_or_default());
+                                });
+                                download.install_components(vec![json!({"component":target})]);
+                            }
+                        },
+                    ))
                 } else {
                     let external = match item["id"].as_str() {
-                        Some("psc3") => Some(("官方下载", "https://softwaretools.infineon.com/tools/com.ifx.tb.tool.modustoolboxsetup")),
                         Some("ethercat-ssc") => Some(("官方申请", "https://www.ethercat.org/ssc/")),
                         _ => None,
                     };
-                    external.map(|(label, url)| action_btn(label, None, BtnTone::Outline, false, move || {
-                        spawn(async move { let _ = nsh_core::element::open_url(url).await; });
-                    }))
+                    external.map(|(label, url)| {
+                        action_btn(label, None, BtnTone::Outline, false, move || {
+                            spawn(async move {
+                                let _ = nsh_core::element::open_url(url).await;
+                            });
+                        })
+                    })
                 };
                 if let Some(action) = action {
                     actions = actions.child(view().flex().flex_col().w(px(102.)).child(action));
                 } else {
-                    actions = actions.child(view().w(px(102.)).flex().items_center().justify_center()
-                        .child(text(if version.is_empty() { "" } else { "已是最新" }).text_xs().text_color(pal::SUCCESS)));
+                    let (status_label, up_to_date) = component_idle_status(ready, version);
+                    actions = actions.child(
+                        view()
+                            .w(px(102.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(text(status_label).text_xs().text_color(if up_to_date {
+                                pal::SUCCESS
+                            } else {
+                                pal::TEXT_MUTED
+                            })),
+                    );
                 }
-                let target = if selected != "current" && ready { format!("当前 {installed}") }
-                    else if available && selected == "current" { format!("→  {version}") }
-                    else { String::new() };
-                let amount = if available && !local_switch { format!("{size:.1} MB") } else { String::new() };
+                let target = if selected != "current" && ready {
+                    format!("当前 {installed}")
+                } else if available && selected == "current" {
+                    format!("→  {version}")
+                } else {
+                    String::new()
+                };
+                let amount = if available && !local_switch {
+                    format!("{size:.1} MB")
+                } else {
+                    String::new()
+                };
                 let drop_ctx = c.clone();
                 let drop_id = id.clone();
                 let key = id.clone();
@@ -364,25 +509,68 @@ pub(super) fn render_component_updates(ctx: &StudioCtx, block: &Value) -> AnyEle
                     Some(false) => "失败",
                     None => "",
                 });
-                let row = view().flex().flex_row().items_center().w_full().gap_2()
-                    .px_3().py_2().rounded_md().bg(pal::card_subtle())
+                let row = view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .bg(pal::card_subtle())
                     .on_file_drop(move |event: &nsh_core::element::FileDropEvent| {
-                        if disabled || drop_id == "app" { return; }
-                        let paths = event.uris.iter().filter_map(|uri| nsh_core::access::file_url_path(uri)).collect();
+                        if disabled || drop_id == "app" {
+                            return;
+                        }
+                        let paths = event
+                            .uris
+                            .iter()
+                            .filter_map(|uri| nsh_core::access::file_url_path(uri))
+                            .collect();
                         drop_ctx.install_component_files(&drop_id, paths);
                     })
-                    .child(component_check(chosen.contains(&id) && eligible(item), eligible(item), move || {
-                        selection.update(|values| {
-                            if !values.remove(&key) { values.insert(key.clone()); }
-                        });
-                    }))
-                    .child(text(name).w(px(106.)).truncate().text_sm().font_weight(FontWeight::MEDIUM).text_color(pal::TEXT_PRIMARY))
+                    .child(component_check(
+                        chosen.contains(&id) && eligible(item),
+                        eligible(item),
+                        move || {
+                            selection.update(|values| {
+                                if !values.remove(&key) {
+                                    values.insert(key.clone());
+                                }
+                            });
+                        },
+                    ))
+                    .child(
+                        text(name)
+                            .w(px(106.))
+                            .truncate()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal::TEXT_PRIMARY),
+                    )
                     .child(view().w(px(180.)).child(picker))
-                    .child(text(target).w(px(96.)).truncate().text_xs().text_color(pal::TEXT_SECONDARY))
-                    .child(text(amount).w(px(54.)).truncate().text_xs().text_color(pal::TEXT_SECONDARY))
-                    .child(text(badge).w(px(46.)).text_xs().text_color(if result == Some(&false) && pending.is_none() {
-                        pal::DANGER
-                    } else { pal::brand_ink() }))
+                    .child(
+                        text(target)
+                            .w(px(96.))
+                            .truncate()
+                            .text_xs()
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(
+                        text(amount)
+                            .w(px(54.))
+                            .truncate()
+                            .text_xs()
+                            .text_color(pal::TEXT_SECONDARY),
+                    )
+                    .child(text(badge).w(px(46.)).text_xs().text_color(
+                        if result == Some(&false) && pending.is_none() {
+                            pal::DANGER
+                        } else {
+                            pal::brand_ink()
+                        },
+                    ))
                     .child(actions);
                 list = list.child(row);
             }
@@ -669,4 +857,27 @@ pub(super) fn render_kpi_grid_block(ctx: &StudioCtx, block: &Value) -> AnyElemen
         })
     })
     .into_element()
+}
+
+fn component_idle_status(ready: bool, version: &str) -> (&'static str, bool) {
+    if version.is_empty() {
+        ("", false)
+    } else if ready {
+        ("已是最新", true)
+    } else {
+        ("暂不可用", false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::component_idle_status;
+
+    #[test]
+    fn uninstalled_component_never_displays_up_to_date_label() {
+        assert_eq!(component_idle_status(true, "0.0.2"), ("已是最新", true));
+        assert_eq!(component_idle_status(false, "0.0.1"), ("暂不可用", false));
+        assert_eq!(component_idle_status(false, ""), ("", false));
+        assert_eq!(component_idle_status(true, ""), ("", false));
+    }
 }

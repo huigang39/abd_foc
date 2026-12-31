@@ -169,7 +169,7 @@ pub fn validate_project(project: &Value) -> Vec<Value> {
             let label = text(&field["label"]);
             let value = &instance["parameters"][key];
 
-            if (!parameter_visible(project, id, field) && field["validateHidden"] != true)
+            if !parameter_visible(project, id, field)
                 || id == "algo-compensator"
                 || id == "hw-platform"
                     && field["group"] == "memory"

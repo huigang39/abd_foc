@@ -297,7 +297,7 @@ mod tests {
     fn StepRowFixture(_props: StepRowProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         step_row(
             &[
-                "齿槽扫描".into(),
+                "齿槽辨识".into(),
                 "预热".into(),
                 "超长换行步骤名".into(),
                 "动摩擦".into(),

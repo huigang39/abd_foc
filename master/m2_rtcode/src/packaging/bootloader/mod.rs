@@ -53,7 +53,7 @@ pub fn configuration_source(configuration: &BootConfiguration) -> String {
         let _ = writeln!(source, "        {{{}u, {}}},", core.code, region(area));
     }
     source.push_str("    },\n    .data = {\n");
-    for name in ["parameters", "motion-calibration", "fault-records"] {
+    for name in ["parameters", "calibration", "logs"] {
         let value = configuration
             .data
             .get(name)
@@ -73,7 +73,7 @@ pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value,
             "core",
             &["bootloader", "boot_hash", "boot_handoff", "boot_trial"][..],
         ),
-        ("transport", &["boot_foe", "boot_service"][..]),
+        ("transport", &["boot_foe"][..]),
     ] {
         for unit in units {
             for ext in ["h", "c"] {
@@ -161,7 +161,7 @@ pub fn generate(project: &Value, library: &Path, output: &Path) -> Result<Value,
         platform_startup = hpm::generate(&configuration, output)?;
     }
     let result = json!({"schema":1,"artifactKind":"portable-bootloader-core","configuration":configuration,
-        "sources":["bootloader.c","boot_hash.c","boot_handoff.c","boot_foe.c","boot_trial.c","boot_service.c","boot_configuration.c"],
+        "sources":["bootloader.c","boot_hash.c","boot_handoff.c","boot_foe.c","boot_trial.c","boot_configuration.c"],
         "platformStorage":platform_storage,
         "platformStartup":platform_startup,
         "transport":"ethercat-foe","remoteName":"slave.bin","headerBytes":512,

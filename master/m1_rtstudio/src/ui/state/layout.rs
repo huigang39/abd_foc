@@ -15,6 +15,84 @@ pub fn collect_layout_panels(layout: &DockAreaLayout) -> Vec<String> {
     out
 }
 
+pub fn collect_active_layout_panels(layout: &DockAreaLayout) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_active_node_panels(&layout.center, &mut out);
+    if let Some(r) = layout.left.as_ref().filter(|r| r.open != Some(false)) {
+        collect_active_node_panels(&r.layout, &mut out);
+    }
+    if let Some(r) = layout.right.as_ref().filter(|r| r.open != Some(false)) {
+        collect_active_node_panels(&r.layout, &mut out);
+    }
+    if let Some(r) = layout.bottom.as_ref().filter(|r| r.open != Some(false)) {
+        collect_active_node_panels(&r.layout, &mut out);
+    }
+    out
+}
+
+fn collect_active_node_panels(node: &DockNode, out: &mut Vec<String>) {
+    match node {
+        DockNode::Tabs {
+            panels,
+            active_index,
+            ..
+        } => {
+            if let Some(p) = panels.get(*active_index).or_else(|| panels.first()) {
+                let s = p.as_str();
+                if !is_history_scope_id(s) && !out.iter().any(|e| e == s) {
+                    out.push(s.to_owned());
+                }
+            }
+        }
+        DockNode::Split { children, .. } => {
+            for c in children {
+                collect_active_node_panels(c, out);
+            }
+        }
+    }
+}
+
+fn activate_panel_in_node(node: &mut DockNode, target: &str) -> bool {
+    match node {
+        DockNode::Tabs {
+            panels,
+            active_index,
+            ..
+        } => {
+            if let Some(idx) = panels.iter().position(|p| p.as_str() == target)
+                && *active_index != idx
+            {
+                *active_index = idx;
+                return true;
+            }
+            false
+        }
+        DockNode::Split { children, .. } => {
+            let mut changed = false;
+            for c in children {
+                changed |= activate_panel_in_node(c, target);
+            }
+            changed
+        }
+    }
+}
+
+fn activate_panel_in_layout(layout: &mut DockAreaLayout, target: &str) -> bool {
+    let mut changed = activate_panel_in_node(&mut layout.center, target);
+    for side in [&mut layout.left, &mut layout.right, &mut layout.bottom]
+        .into_iter()
+        .flatten()
+    {
+        if activate_panel_in_node(&mut side.layout, target) {
+            if side.open == Some(false) {
+                side.open = Some(true);
+            }
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn collect_node_panels(node: &DockNode, out: &mut Vec<String>) {
     match node {
         DockNode::Tabs { panels, .. } => {
@@ -48,24 +126,15 @@ fn collect_all_layout_panels(layout: &DockAreaLayout) -> Vec<String> {
     out
 }
 
-const RETIRED_DOCK_PANELS: &[&str] = &["op::connection"];
-
 pub fn strip_transient_panels(
     layout: &DockAreaLayout,
     ws_panels: Option<&[Value]>,
 ) -> DockAreaLayout {
     let transient: Vec<String> = collect_all_layout_panels(layout)
         .into_iter()
-        .filter(|id| {
-            let retired = RETIRED_DOCK_PANELS.contains(&id.as_str())
-                && ws_panels.is_none_or(|panels| {
-                    crate::ui::workbench::panels::resolve(panels, id).is_none()
-                });
-            retired
-                || match ws_panels {
-                    Some(panels) => crate::ui::workbench::panels::is_transient(panels, id),
-                    None => crate::ui::workbench::panels::is_transient_id(id),
-                }
+        .filter(|id| match ws_panels {
+            Some(panels) => crate::ui::workbench::panels::is_transient(panels, id),
+            None => crate::ui::workbench::panels::is_transient_id(id),
         })
         .collect();
     if transient.is_empty() {
@@ -126,7 +195,7 @@ fn node_has_panel(node: &DockNode, target: &str) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "rtcode"))]
 pub fn initial_workspace_states(
     wb_doc: &Value,
     requested_mode: Option<&str>,
@@ -494,6 +563,14 @@ impl StudioCtx {
         };
 
         let dock_ref = self.dock_ref;
+        if has && (switched || dock_ref.api::<DockAreaApi>().is_none()) {
+            let mut map = self.dock_layouts.get_untracked();
+            if let Some(layout) = map.get_mut(&cur_ws)
+                && activate_panel_in_layout(layout, panel_id)
+            {
+                self.dock_layouts.set(map);
+            }
+        }
         let run_op = move || {
             if let Some(api) = dock_ref.api::<DockAreaApi>() {
                 if has {
@@ -656,21 +733,6 @@ mod tests {
             "op::scope:friction_id"
         ));
         assert!(cleaned_for_save.right.is_none());
-    }
-
-    #[test]
-    fn strip_transient_panels_migrates_retired_connection_dock_panel() {
-        let ws_panels = vec![
-            json!({"id":"op::scope","blocks":[{"kind":"oscilloscope"}]}),
-            json!({"id":"op::sdo"}),
-        ];
-        let layout = build_dock_layout_from_json(&json!({
-            "center": { "kind": "tabs", "panels": ["op::scope", "op::sdo", "op::connection"] }
-        }));
-        let cleaned = strip_transient_panels(&layout, Some(&ws_panels));
-        assert!(layout_has_panel(&cleaned, "op::scope"));
-        assert!(layout_has_panel(&cleaned, "op::sdo"));
-        assert!(!layout_contains_panel(&cleaned, "op::connection"));
     }
 
     #[test]

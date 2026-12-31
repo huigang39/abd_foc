@@ -38,7 +38,7 @@
           "kind": "data_table",
           "rowsPath": "$code/faultRows",
           "detailCardsPath": "$code/faultThresholdCards",
-          "minWidth": 1040,
+          "minWidth": 880,
           "groupBy": "group",
           "subgroupBy": "subgroup",
           "childGroupBy": "childGroup",
@@ -49,12 +49,6 @@
               "width": 78,
               "tone": "primary",
               "tabular": true,
-              "nowrap": true
-            },
-            {
-              "key": "bitLabel",
-              "title": "故障位",
-              "width": 168,
               "nowrap": true
             },
             {

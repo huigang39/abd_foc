@@ -43,6 +43,7 @@ impl Startup {
                         }
                         orch.call("rtlink", "device.load_description", load_params)
                     })
+                    .or_else(|_| orch.call("rtlink", "device.query", json!({})))
             } else {
                 orch.call("rtlink", "device.query", json!({}))
             };
@@ -69,6 +70,7 @@ impl Startup {
                             json!({"action": "apply_profile", "profile": profile}),
                         )
                     })
+                    .or_else(|_| orch.call("rtscope", "scope.read", json!({})))
             };
             let code = project
                 .join()

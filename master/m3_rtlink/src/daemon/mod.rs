@@ -6,6 +6,7 @@ mod canfd;
 mod canopen;
 mod diagnostics;
 mod ensemble;
+mod ethercat_common;
 mod ethercat_huayan;
 mod ethercat_pdo;
 mod ethercat_tchl;
@@ -1168,8 +1169,40 @@ impl RtlinkDaemonState {
             }
         }
 
+        let configured_default_mode = prof
+            .sdo
+            .iter()
+            .find(|e| {
+                e.id.as_deref() == Some("sdo.B102")
+                    || e.name == "sdo.B102"
+                    || e.binding
+                        .as_ref()
+                        .and_then(|b| b.index.as_deref())
+                        .is_some_and(|idx| {
+                            idx.eq_ignore_ascii_case("0xB102")
+                                || idx.starts_with("0xB102:")
+                                || idx.starts_with("0xb102:")
+                        })
+            })
+            .and_then(|e| e.default_value.as_ref())
+            .and_then(as_f64)
+            .map(|v| v.round() as i64)
+            .unwrap_or(0);
         let name = prof.name.clone();
         self.motion_catalog = motion::catalog::Catalog::from_profile(&prof);
+        if !same_live_target {
+            if configured_default_mode != 0
+                && self.motion_catalog.supports_mode(configured_default_mode)
+            {
+                self.rxpdo_values
+                    .insert("mode".into(), json!(configured_default_mode));
+            } else if self.motion_catalog.supports_mode(-124) {
+                self.rxpdo_values.insert("mode".into(), json!(-124));
+            }
+            if self.motion_mode() == -124 {
+                self.rxpdo_values.insert("target".into(), json!(100.0));
+            }
+        }
         self.profile = prof;
         self.profile_revision = self.profile_revision.wrapping_add(1);
         self.cached_mailbox_spec = None;

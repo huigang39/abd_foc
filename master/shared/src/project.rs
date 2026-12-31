@@ -23,14 +23,6 @@ pub fn is_workbench_file(path: &Path) -> bool {
     has_suffix(path, RTSTUDIO_EXT)
 }
 
-pub fn is_device_file(path: &Path) -> bool {
-    has_suffix(path, RTLINK_EXT)
-}
-
-pub fn is_scope_file(path: &Path) -> bool {
-    has_suffix(path, RTSCOPE_EXT)
-}
-
 pub fn clean_base_stem(path: &Path) -> Option<&str> {
     let fname = path.file_name()?.to_str()?;
     for suffix in [RTCODE_EXT, RTSTUDIO_EXT, RTLINK_EXT, RTSCOPE_EXT] {

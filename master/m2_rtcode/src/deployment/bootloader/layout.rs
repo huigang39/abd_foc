@@ -271,7 +271,7 @@ pub fn resolve(project: &Value) -> Result<Option<BootConfiguration>, String> {
         return Err("升级包须包含一至两个应用内核".into());
     }
     let mut data: BTreeMap<String, BootRegion> = BTreeMap::new();
-    for id in ["parameters", "motion-calibration", "fault-records"] {
+    for id in ["parameters", "calibration", "logs"] {
         let value = &project["memory"]["placements"][id];
         if !items(&value["sectorIds"]).is_empty() {
             data.insert(

@@ -12,6 +12,7 @@
 #include "platform.h"
 #include "profiler.h"
 #include "event_log.h"
+#include <math.h>
 #include <string.h>
 
 PLATFORM_NOINIT(".host_mailbox", 4) volatile HostMailbox host_mailbox;
@@ -40,27 +41,11 @@ static uint32_t event_prev_reset_sequence;
 static uint8_t event_prev_comm_source;
 static uint8_t event_prev_enable_state;
 static bool event_state_initialized;
-static BootReason active_boot_reason = BOOT_REASON_COLD;
-static uint32_t active_image_version;
 
 void application_runtime_accept_boot_handoff(const BootHandoff *handoff) {
     BootReason reason = BOOT_REASON_COLD;
     uint32_t version = 0u;
-    if (boot_handoff_read(handoff, &reason, &version)) {
-        active_boot_reason = reason;
-        active_image_version = version;
-    } else {
-        active_boot_reason = BOOT_REASON_COLD;
-        active_image_version = 0u;
-    }
-}
-
-BootReason application_runtime_boot_reason(void) {
-    return active_boot_reason;
-}
-
-uint32_t application_runtime_image_version(void) {
-    return active_image_version;
+    (void)boot_handoff_read(handoff, &reason, &version);
 }
 
 static void record_comm_source(uint8_t source, uint32_t owner, uint32_t now) {
@@ -411,8 +396,17 @@ static void background_tasks_run(uint32_t now, uint32_t ready) {
             sdo.diagnostics + 21, &hardware_exchange.telemetry.foc_timing, 8u * sizeof(uint32_t));
         sdo.diagnostics[36] = hardware_exchange.telemetry.foc_timing.counter_hz;
         sdo.diagnostics[29] = 0x31444e53u;
+        float sound_avail_a = sample.sound_available_a;
+        if (sound_avail_a == SOUND_AVAILABLE_LAZY_SENTINEL) {
+            const float limit_a = drive.config.current.current_limit_a;
+            const float iq_abs = fabsf(sample.output.iq_a);
+            const float id_abs = fabsf(sample.output.id_a);
+            const float avail =
+                iq_abs == 0.0f ? limit_a : sqrtf(fmaxf(0.0f, limit_a * limit_a - iq_abs * iq_abs));
+            sound_avail_a = fmaxf(0.0f, avail - id_abs);
+        }
         memcpy(sdo.diagnostics + 30, &sample.sound_amplitude_a, sizeof(float));
-        memcpy(sdo.diagnostics + 31, &sample.sound_available_a, sizeof(float));
+        memcpy(sdo.diagnostics + 31, &sound_avail_a, sizeof(float));
         memcpy(sdo.diagnostics + 32, &drive.config.current.current_limit_a, sizeof(float));
         sdo.diagnostics[33] = 0x31534e53u;
         sdo.diagnostics[34] = sample.output.sensorless_stage;
@@ -445,6 +439,10 @@ static void background_tasks_run(uint32_t now, uint32_t ready) {
             service_communication();
         DriveOutput feedback = drive.previous_output;
         feedback.gate_enabled = sample.output.gate_enabled;
+        if (!feedback.gate_enabled) {
+            feedback.id_a = 0.0f;
+            feedback.iq_a = 0.0f;
+        }
         feedback.input_power_w = sample.output.gate_enabled ? sample.output.input_power_w : 0.0f;
         host.completed_calibrations = sdo.completed_calibrations;
         if (!host.tuning_sequence)

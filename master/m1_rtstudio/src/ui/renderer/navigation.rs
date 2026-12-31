@@ -172,14 +172,3 @@ pub(super) fn render_usage_meters_block(ctx: &StudioCtx, block: &Value) -> AnyEl
     })
     .into_element()
 }
-
-pub(super) fn render_proportion_bar_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
-    let plan_path = block["planPath"].as_str().unwrap_or("").to_owned();
-    let c = ctx.clone();
-    dynamic(move || {
-        with_tracked_data(&c, false, false, |dc| {
-            render_proportion_bar(dc.resolve_ref(&plan_path))
-        })
-    })
-    .into_element()
-}

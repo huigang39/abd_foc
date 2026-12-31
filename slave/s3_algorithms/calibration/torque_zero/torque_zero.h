@@ -9,7 +9,7 @@ typedef struct {
     uint32_t samples, timeout_us, settle_us, sample_us;
     uint32_t pairs, warmup_cycles;
     float max_velocity_rad_s, max_std_nm, max_drift_nm;
-    float travel_rad, velocity_rad_s, acceleration_rad_s2;
+    float travel_rad, velocity_rad_s, acceleration_rad_s2, current_a;
     float position_tolerance_rad, sample_current_a, velocity_kp, velocity_ki;
     float pair_gap_nm, repeat_nm, direction_repeat_nm;
     float output_step_rad;

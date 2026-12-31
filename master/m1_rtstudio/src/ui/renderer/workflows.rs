@@ -22,7 +22,7 @@ pub(super) fn render_workflow_list_block(ctx: &StudioCtx, block: &Value) -> AnyE
             let diag_fresh =
                 connected && dc.resolve_ref("$link/diagnostics/stale") == &json!(false);
             let cal_readonly = diag_fresh
-                && dc.resolve_ref("$link/diagnostics/sample/storage/motion-calibration/readonly")
+                && dc.resolve_ref("$link/diagnostics/sample/storage/calibration/readonly")
                     == &json!(true);
             let list = dc
                 .rows(&wf_path)

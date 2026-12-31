@@ -84,5 +84,6 @@ impl StudioCtx {
             let _ = reply.send(result);
         }
         self.finish_keyed_toast(key, tone, title, detail);
+        self.flush_deferred_project_edits();
     }
 }

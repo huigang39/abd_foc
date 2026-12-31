@@ -20,26 +20,17 @@ pub const ADDR_BASE_MAX_VEL_RAD_S: u16 = 5;
 pub const ADDR_BASE_MAX_CUR_A: u16 = 6;
 pub const ADDR_BASE_MAX_TORQUE_NM: u16 = 7;
 pub const ADDR_BASE_MAX_ACC_RAD_SS: u16 = 8;
-pub const ADDR_BASE_LPF_POS_WC: u16 = 9;
-pub const ADDR_BASE_LPF_VEL_WC: u16 = 10;
-pub const ADDR_BASE_LPF_CUR_WC: u16 = 11;
 
 pub const ADDR_CTRL_POS_DIV: u16 = 136;
 pub const ADDR_CTRL_POS_KP: u16 = 137;
 pub const ADDR_CTRL_POS_KD: u16 = 138;
-pub const ADDR_CTRL_VEL_DIV: u16 = 139;
 pub const ADDR_CTRL_VEL_KP: u16 = 140;
 pub const ADDR_CTRL_VEL_KI: u16 = 141;
-pub const ADDR_CTRL_VEL_LPF_WC: u16 = 142;
-pub const ADDR_CTRL_CUR_DIV: u16 = 143;
 pub const ADDR_CTRL_CUR_WC: u16 = 144;
-pub const ADDR_CTRL_CUR_LOW_GAIN: u16 = 145;
-pub const ADDR_CTRL_PD_DIV: u16 = 146;
 pub const ADDR_CTRL_PD_KP: u16 = 147;
 pub const ADDR_CTRL_PD_KD: u16 = 148;
 
 pub const ADDR_FUNC_CTRL_MODE: u16 = 165;
-pub const ADDR_FUNC_THETA_SOURCE: u16 = 166;
 pub const ADDR_FUNC_FRICTION_COMP: u16 = 167;
 pub const ADDR_FUNC_LOAD_COMP: u16 = 168;
 pub const ADDR_FUNC_COGGING_COMP: u16 = 169;
@@ -50,16 +41,7 @@ pub const ADDR_MOTOR_RS: u16 = 188;
 pub const ADDR_MOTOR_LD: u16 = 189;
 pub const ADDR_MOTOR_LQ: u16 = 190;
 pub const ADDR_MOTOR_FLUX_WB: u16 = 191;
-pub const ADDR_MOTOR_KV: u16 = 192;
 pub const ADDR_MOTOR_INERTIA: u16 = 193;
-
-pub const ADDR_ERR_IQ_OVER_CUR: u16 = 352;
-pub const ADDR_ERR_MOS_OVER_TEMP: u16 = 355;
-pub const ADDR_ERR_COIL_OVER_TEMP: u16 = 356;
-pub const ADDR_ERR_POS_MAX_RAD: u16 = 360;
-pub const ADDR_ERR_POS_MIN_RAD: u16 = 361;
-pub const ADDR_ERR_OVER_VBUS: u16 = 365;
-pub const ADDR_ERR_UNDER_VBUS: u16 = 366;
 
 pub const ADDR_ACTUATOR_TYPE: u16 = 1008;
 pub const ADDR_ACTUATOR_SUBVERSION: u16 = 1016;
@@ -97,22 +79,15 @@ pub const ADDR_RT_TEMP_COIL: u16 = 1083;
 pub const ADDR_RT_VBUS: u16 = 1084;
 
 pub const ADDR_RT_TIMEOUT_MS: u16 = 1093;
-pub const ADDR_RT_TIMEOUT_P_KP: u16 = 1094;
-pub const ADDR_RT_TIMEOUT_V_KP: u16 = 1095;
-pub const ADDR_RT_TIMEOUT_V_KI: u16 = 1096;
 
 pub const ADDR_SUBS_ITEM_NUM: u16 = 1280;
 pub const ADDR_SUBS_KEEPALIVE_MS: u16 = 1281;
-pub const ADDR_SUBS_REMOTE_IP: u16 = 1282;
 pub const ADDR_SUBS_REMOTE_PORT: u16 = 1283;
 pub const ADDR_SUBS_ITEM_BASE: u16 = 1284;
 
-pub const CTRL_WORD_NONE: u32 = 0x0000;
 pub const CTRL_WORD_SERVO_OFF: u32 = 0xF001;
 pub const CTRL_WORD_SERVO_ON: u32 = 0xF002;
 pub const CTRL_WORD_CLEAR_FAULT: u32 = 0xF086;
-pub const CTRL_WORD_CALIBRATE: u32 = 0x101F;
-pub const CTRL_WORD_ABS_ZERO: u32 = 0x104F;
 
 pub const V3_MODE_NONE: u32 = 0;
 pub const V3_MODE_CURRENT: u32 = 1;
@@ -122,7 +97,6 @@ pub const V3_MODE_TORQUE: u32 = 4;
 pub const V3_MODE_TORQUE_VEL: u32 = 5;
 pub const V3_MODE_TORQUE_POS: u32 = 6;
 pub const V3_MODE_PD: u32 = 7;
-pub const V3_MODE_BRAKE: u32 = 8;
 
 const RMA_CMD_READ: u16 = 0;
 const RMA_CMD_WRITE_ONLY: u16 = 1;

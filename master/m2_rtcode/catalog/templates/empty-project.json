@@ -15,10 +15,7 @@
       "runtimeEnabled": true,
       "parameters": {
         "profilingEnabled": false,
-        "eventLogEnabled": false,
-        "scheduler": "cooperative",
-        "schedulingAlgorithm": "fixed_priority",
-        "hardwareProfile": "custom"
+        "eventLogEnabled": false
       }
     },
     "app-state": {
@@ -44,21 +41,15 @@
       "runtimeEnabled": true,
       "parameters": {
         "controlLoops": [],
-        "torqueKp": null,
-        "torqueKi": null,
-        "torqueKd": null,
         "velocityKp": null,
         "velocityKi": null,
         "positionKp": null,
         "positionFullClosedLoop": false,
         "pdKp": null,
         "pdKd": null,
-        "positionFeedback": "unselected",
-        "positionFeedbackSignal": "default",
-        "velocityFeedbackSignal": "default",
-        "torqueFeedbackSignal": "default",
-        "activeMode": "unselected",
-        "commandSource": "unselected"
+        "velocityFeedbackMethod": "pll",
+        "velocityFeedbackBandwidthHz": 50,
+        "velocityFeedbackFilterHz": 500
       }
     },
     "app-communication": {
@@ -76,13 +67,10 @@
       "runtimeEnabled": false,
       "parameters": {
         "procedures": [],
-        "enabledProcedures": [],
-        "electricalZeroSource": "forced",
         "electricalZeroCurrentA": null,
         "nonlinearSource": "forced",
         "nonlinearCurrentA": null,
-        "frictionModel": "lugre",
-        "maxCurrentA": null
+        "frictionModel": "lugre"
       }
     },
     "app-sdo": {
@@ -91,9 +79,9 @@
       "parameters": {
         "zeroing": [],
         "zeroSamples": 1,
-        "motionCalibrationKiB": null,
+        "calibrationKiB": null,
         "parametersKiB": null,
-        "runtimeRecordsKiB": null,
+        "logsKiB": null,
         "commitStrategy": "unselected"
       }
     },
@@ -101,13 +89,8 @@
       "enabled": true,
       "runtimeEnabled": true,
       "parameters": {
-        "busVoltageProtectionEnabled": false,
-        "phaseCurrentProtectionEnabled": false,
         "adcOffsetTolerancePercent": 2.5,
-        "faultAction": "disable",
-        "controlIrqBudgetPercent": 80,
-        "controlIrqIntervalLimitPercent": 150,
-        "protectionPaths": []
+        "controlIrqIntervalLimitPercent": 150
       }
     },
     "algo-current": {
@@ -116,12 +99,7 @@
       "parameters": {
         "bandwidthHz": 1000,
         "decoupling": true,
-        "kpD": null,
-        "kiD": null,
-        "kpQ": null,
-        "kiQ": null,
         "angleSource": "unselected",
-        "forcedAngleRad": 0,
         "deadtimeCompensation": 0.55
       }
     },
@@ -314,10 +292,7 @@
         "currentLoopDivider": null,
         "adcBits": null,
         "adcClockHz": null,
-        "deadtimeNs": null,
-        "hardwareTripCapability": "unconfirmed",
-        "tripPaths": [],
-        "resetOutputDisabled": true
+        "deadtimeNs": null
       }
     },
     "hw-drivers": {
@@ -335,7 +310,6 @@
         "motorEncoderAngleDomain": "unselected",
         "encoderBits": null,
         "motorEncoderCountsPerRev": null,
-        "motorEncoderDirection": "calibration",
         "motorEncoderTiming": "unselected",
         "motorEncoderRateHz": null,
         "motorEncoderTimeoutUs": null,
@@ -355,7 +329,6 @@
         "outputEncoderAngleDomain": "unselected",
         "outputEncoderBits": null,
         "outputEncoderCountsPerRev": null,
-        "outputEncoderDirection": "calibration",
         "outputEncoderTiming": "unselected",
         "outputEncoderRateHz": null,
         "outputEncoderTimeoutUs": null,
@@ -368,11 +341,8 @@
         "torqueSensorModel": "",
         "torqueSensorInterface": "unselected",
         "torqueSensorResource": "",
-        "torqueSensorCommands": [],
         "torqueSensorUnit": "unselected",
         "torqueSensorRangeNm": null,
-        "torqueSensorScale": null,
-        "torqueSensorTiming": "unselected",
         "torqueSensorBitrate": null,
         "torqueSensorResidualMode": 0,
         "torqueSensorResidualNoiseNm": 0,
@@ -385,12 +355,7 @@
         "gateDriverSourceLowMa": "unselected",
         "gateDriverSinkLowMa": "unselected",
         "gateDriverInterface": "unselected",
-        "gateDriverResource": "",
-        "gateDriverCommands": [],
-        "gateDriverTimeoutUs": null,
-        "gateDriverBitrate": null,
-        "hallCapability": "unconfirmed",
-        "customDrivers": []
+        "gateDriverResource": ""
       }
     }
   },
@@ -4289,7 +4254,7 @@
         "sectorIds": [],
         "budgetKiB": null
       },
-      "motion-calibration": {
+      "calibration": {
         "bankId": "",
         "sectorIds": [],
         "budgetKiB": null
@@ -4299,7 +4264,7 @@
         "sectorIds": [],
         "budgetKiB": null
       },
-      "fault-records": {
+      "logs": {
         "bankId": "",
         "sectorIds": [],
         "budgetKiB": null

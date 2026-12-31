@@ -36,13 +36,9 @@
         {
           "title": "速度源",
           "keys": [
-            "positionFeedback",
             "velocityFeedbackMethod",
             "velocityFeedbackBandwidthHz",
-            "velocityFeedbackFilterHz",
-            "velocityFeedback",
-            "commandSource",
-            "activeMode"
+            "velocityFeedbackFilterHz"
           ]
         },
         {
@@ -90,8 +86,8 @@
             "contains": "position"
           },
           "keys": [
-            "positionFullClosedLoop",
             "positionDivider",
+            "positionFullClosedLoop",
             "positionKp"
           ]
         }

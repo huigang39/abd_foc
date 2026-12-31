@@ -129,6 +129,7 @@ impl StudioCtx {
                 }
             }
             ctx.active_job.set(None);
+            ctx.flush_deferred_project_edits();
             if failures.is_empty() {
                 ctx.push_toast("success", format!("已安装 {installed} 个组件"), "");
             } else if installed == 0 {

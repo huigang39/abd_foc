@@ -387,7 +387,7 @@ pub fn runtime_event_from_raw(
             let store = match sub {
                 1 => "参数区",
                 2 => "校准区",
-                3 => "故障日志区",
+                3 => "日志区",
                 _ => "存储区",
             };
             format!("{store} (结果 0x{code:X}, 详情 0x{detail:X})")
@@ -410,12 +410,8 @@ pub fn runtime_event_from_raw(
     }
 }
 
-pub const TORQUE_SENSOR_MODELS: [(u8, &str, &str); 4] = [
-    (1, "LD", "蓝点"),
-    (2, "SMH", "三木禾"),
-    (3, "KW", "坤维"),
-    (4, "XH", "星汇"),
-];
+pub const TORQUE_SENSOR_MODELS: [(u8, &str, &str); 3] =
+    [(1, "LD", "蓝点"), (2, "SMH", "三木禾"), (3, "KW", "坤维")];
 
 pub const NTC_MODELS: [(u8, &str, &str); 4] = [
     (1, "PT5_25E2", "PT5-25E2"),

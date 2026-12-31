@@ -19,7 +19,7 @@ bool boot_start_plan(const BootConfiguration *configuration, BootStartPlan *plan
         configuration->loader.bytes < 131072 || configuration->loader.address % 65536 ||
         configuration->loader.bytes % 65536 ||
         !boot_flash_resolve(
-            2048, false, configuration->loader.address, configuration->loader.bytes, &location))
+            2048, configuration->loader.address, configuration->loader.bytes, &location))
         return false;
     for (unsigned i = 0; i < configuration->image_count; ++i)
         if (configuration->applications[i].core != 1 && configuration->applications[i].core != 2)
@@ -42,8 +42,8 @@ bool boot_start_validate_entry(uint32_t core,
                                BootStartEntry *entry) {
     BootFlashAddress location;
     if (!entry || !words || (core != 1 && core != 2) || image_bytes < 8 || vector % 1024 ||
-        !boot_flash_resolve(2048, false, vector, image_bytes, &location) ||
-        !stack_valid(core, words[0]) || !(words[1] & 1u))
+        !boot_flash_resolve(2048, vector, image_bytes, &location) || !stack_valid(core, words[0]) ||
+        !(words[1] & 1u))
         return false;
     const uint32_t address = words[1] & ~1u;
     if (address < vector + 8u || address - vector >= image_bytes)

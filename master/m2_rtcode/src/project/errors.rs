@@ -42,41 +42,6 @@ pub(crate) fn number_requirement(
     }
 }
 
-pub fn drive_fault(bits: u32) -> String {
-    use crate::firmware_policy::{CALIBRATION_FAULTS, FAULT_CATEGORIES, FAULTS, fault_category};
-    let detailed_calibration = CALIBRATION_FAULTS.iter().any(|(_, kind)| {
-        crate::firmware_policy::fault_mask(kind).is_some_and(|mask| bits & mask != 0)
-    });
-    let reasons: Vec<(&str, &str)> = FAULTS
-        .iter()
-        .filter_map(|(bit, kind, title)| {
-            if bits & bit == 0 {
-                return None;
-            }
-            if *kind == "calibration" && detailed_calibration {
-                return None;
-            }
-            Some((fault_category(kind), *title))
-        })
-        .collect();
-    let mut groups: Vec<_> = FAULT_CATEGORIES
-        .into_iter()
-        .filter_map(|category| {
-            let names: Vec<_> = reasons
-                .iter()
-                .filter(|(group, _)| *group == category)
-                .map(|(_, title)| *title)
-                .collect();
-            (!names.is_empty()).then(|| format!("{category}故障: {}", names.join(", ")))
-        })
-        .collect();
-    let known = FAULTS.iter().fold(0, |mask, (bit, _, _)| mask | bit);
-    if bits & !known != 0 || groups.is_empty() {
-        groups.push("未知驱动器故障".into());
-    }
-    format!("{} (0x{bits:08X})", groups.join("; "))
-}
-
 pub fn io_error(action: &str, path: &Path, error: &io::Error) -> String {
     let hint = match error.kind() {
         io::ErrorKind::NotFound => "文件或目录不存在, 请检查路径后重试",

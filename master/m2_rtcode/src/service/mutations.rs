@@ -29,10 +29,7 @@ impl ProjectService {
 
     pub fn apply_mutation(&mut self, params: &Value) -> Result<Value, String> {
         let op = params["op"].as_str().unwrap_or("");
-        if matches!(
-            op,
-            "rescan_toolchains" | "set_codebase" | "reload_schemas" | "recheck"
-        ) {
+        if matches!(op, "rescan_toolchains" | "reload_schemas" | "recheck") {
             self.library_check.clear();
         }
         if matches!(op, "rescan_toolchains" | "recheck") {
@@ -154,7 +151,6 @@ impl ProjectService {
             "set_observer_selections" => {
                 if let Some(arr) = params["selections"].as_array() {
                     let want_sl = arr.iter().any(|v| v.as_str() == Some("sensorless"));
-                    let want_dob = arr.iter().any(|v| v.as_str() == Some("torque_dob"));
                     let cur_sl = crate::sensorless::selection(&self.configuration).to_owned();
                     if want_sl && cur_sl == "none" {
                         let saved_obs_params =
@@ -210,40 +206,7 @@ impl ProjectService {
                             .as_array()
                             .cloned()
                             .unwrap_or_default();
-                    let has_dob = children.iter().any(|c| {
-                        c["type"].as_str() == Some("torque_dob")
-                            && c["compiled"].as_bool() != Some(false)
-                    });
-                    if want_dob && !has_dob {
-                        if let Some(existing) = children
-                            .iter_mut()
-                            .find(|c| c["type"].as_str() == Some("torque_dob"))
-                        {
-                            existing["compiled"] = json!(true);
-                            existing["enabled"] = json!(true);
-                        } else if let Some(mut saved_dob) = self.saved_configuration["instances"]
-                            ["algo-observer"]["parameters"]["children"]
-                            .as_array()
-                            .and_then(|arr| {
-                                arr.iter()
-                                    .find(|c| c["type"].as_str() == Some("torque_dob"))
-                            })
-                            .cloned()
-                        {
-                            saved_dob["compiled"] = json!(true);
-                            saved_dob["enabled"] = json!(true);
-                            children.push(saved_dob);
-                        } else {
-                            let def =
-                                configuration::child_definition("algo-observer", "torque_dob");
-                            let mut tpl = def["template"].clone();
-                            tpl["compiled"] = json!(true);
-                            tpl["enabled"] = json!(true);
-                            children.push(tpl);
-                        }
-                    } else if !want_dob {
-                        children.retain(|c| c["type"].as_str() != Some("torque_dob"));
-                    }
+                    children.retain(|c| c["type"].as_str() != Some("torque_dob"));
                     let any_compiled = children
                         .iter()
                         .any(|c| c["compiled"].as_bool() != Some(false));
@@ -296,6 +259,42 @@ impl ProjectService {
                     self.normalize_current();
                 }
             }
+            "set_encoder_bits" => {
+                if let (Some(axis), Some(raw_bits)) =
+                    (params["axis"].as_str(), params["bits"].as_f64())
+                {
+                    let bits = (raw_bits.round() as u64).clamp(1, 24);
+                    let counts = 1u64 << bits;
+                    let scale = std::f64::consts::TAU / counts as f64;
+                    let (bits_key, counts_key, cmds_key) = if axis == "output" {
+                        (
+                            "outputEncoderBits",
+                            "outputEncoderCountsPerRev",
+                            "outputEncoderCommands",
+                        )
+                    } else {
+                        (
+                            "encoderBits",
+                            "motorEncoderCountsPerRev",
+                            "motorEncoderCommands",
+                        )
+                    };
+                    let hw = &mut self.configuration["instances"]["hw-drivers"]["parameters"];
+                    hw[bits_key] = json!(bits);
+                    if !hw[counts_key].is_null() {
+                        hw[counts_key] = json!(counts);
+                    }
+                    if let Some(cmds) = hw[cmds_key].as_array_mut() {
+                        for cmd in cmds {
+                            if let Some(prev) = cmd["valueScale"].as_f64() {
+                                let sign = if prev < 0.0 { -1.0 } else { 1.0 };
+                                cmd["valueScale"] = json!(sign * scale);
+                            }
+                        }
+                    }
+                    self.normalize_current();
+                }
+            }
             "set_torque_bitrate" => {
                 if let Some(bps_f) = params["bitrate"].as_f64() {
                     let bps = (bps_f.round() as u64).clamp(300, 50_000_000);
@@ -338,41 +337,6 @@ impl ProjectService {
                     .resolve_workspace_project(stem)
                     .ok_or_else(|| format!("找不到工作区工程 {stem}"))?;
                 self.open_project(&candidate)?;
-            }
-            "toggle_module" => {
-                if let Some(mod_id) = params["moduleId"].as_str() {
-                    let next = params["enabled"].as_bool().unwrap_or_else(|| {
-                        !self.configuration["instances"][mod_id]["enabled"]
-                            .as_bool()
-                            .unwrap_or(false)
-                    });
-                    self.configuration["instances"][mod_id]["enabled"] = json!(next);
-                    if next && mod_id == "app-communication" {
-                        let cur_bus = self.configuration["instances"]["app-communication"]
-                            ["parameters"]["bus"]
-                            .as_str()
-                            .unwrap_or("");
-                        if cur_bus.is_empty() || cur_bus == "unselected" {
-                            self.configuration["instances"]["app-communication"]["parameters"]["bus"] =
-                                json!("canfd");
-                        }
-                        self.normalize_current();
-                    }
-                }
-            }
-            "toggle_child" => {
-                if let (Some(mod_id), Some(idx)) =
-                    (params["moduleId"].as_str(), params["index"].as_u64())
-                    && let Some(child) =
-                        self.configuration["instances"][mod_id]["parameters"]["children"]
-                            .as_array_mut()
-                            .and_then(|a| a.get_mut(idx as usize))
-                {
-                    let next = params["enabled"]
-                        .as_bool()
-                        .unwrap_or_else(|| !child["enabled"].as_bool().unwrap_or(true));
-                    child["enabled"] = json!(next);
-                }
             }
             "set_compiled_children" => {
                 if let (Some(mod_id), Some(req_arr)) =
@@ -448,7 +412,8 @@ impl ProjectService {
                         let restore_harm = wanted
                             .iter()
                             .any(|k| k == "harmonic_reducer_torque_harmonic");
-                        for proc_key in ["procedures", "enabledProcedures"] {
+                        let proc_key = "procedures";
+                        {
                             if let Some(saved_procs) = self.saved_configuration["instances"]
                                 ["algo-calibration"]["parameters"][proc_key]
                                 .as_array()
@@ -546,6 +511,41 @@ impl ProjectService {
                 self.configuration["instances"]["algo-compensator"]["parameters"]["children"] =
                     Value::Array(children);
                 self.normalize_current();
+            }
+            "set_motor_ntc_divider" => {
+                if let Some(ohm) = params["dividerOhm"]
+                    .as_f64()
+                    .filter(|v| v.is_finite() && (1.0..=1_000_000.0).contains(v))
+                {
+                    let is_motor_temp = |r: &Value| {
+                        r["preset"].as_str() == Some("temperature")
+                            && r["name"].as_str() != Some("驱动板温度")
+                            && r["id"].as_str() != Some("inverter-temperature")
+                    };
+                    if let Some(res_arr) =
+                        self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"]
+                            .as_array_mut()
+                    {
+                        for r in res_arr {
+                            if is_motor_temp(r) {
+                                r["settings"]["dividerOhm"] = json!(ohm);
+                            }
+                        }
+                    }
+                    let drv_idx = self.active_equipment_index("drivers");
+                    if let Some(res_arr) = self.configuration["catalog"]["drivers"]
+                        .as_array_mut()
+                        .and_then(|a| a.get_mut(drv_idx))
+                        .and_then(|d| d["hardware"]["hw-peripherals"]["resources"].as_array_mut())
+                    {
+                        for r in res_arr {
+                            if is_motor_temp(r) {
+                                r["settings"]["dividerOhm"] = json!(ohm);
+                            }
+                        }
+                    }
+                    self.normalize_current();
+                }
             }
             "set_board_ntc" => {
                 if let Some(ntc) = params["ntcModel"].as_str() {
@@ -813,10 +813,14 @@ impl ProjectService {
                     let prev_defaults =
                         crate::project_schema::build_default_faults(&self.configuration);
                     let mut procs = Vec::new();
+                    let mut has_torque_zero = false;
                     for item in arr.iter().filter_map(Value::as_str) {
                         match item {
                             "nonlinear" => {
                                 procs.push(json!("motor_encoder_nonlinear"));
+                            }
+                            "torque_zero" => {
+                                has_torque_zero = true;
                             }
                             other => procs.push(json!(other)),
                         }
@@ -874,9 +878,51 @@ impl ProjectService {
                                 ["coggingCurrentA"] = json!(2.0);
                         }
                     }
+                    if has_torque_zero {
+                        let max_vel = crate::model::max_output_velocity_rad_s(&self.configuration)
+                            .unwrap_or(0.1)
+                            .min(0.1)
+                            .max(0.001);
+                        let cal_p =
+                            &mut self.configuration["instances"]["algo-calibration"]["parameters"];
+                        if cal_p["torqueZeroVelocityRadS"]
+                            .as_f64()
+                            .filter(|v| *v > 0.0)
+                            .is_none()
+                        {
+                            cal_p["torqueZeroVelocityRadS"] = json!(max_vel);
+                        }
+                        if cal_p["torqueZeroTravelRad"]
+                            .as_f64()
+                            .filter(|v| *v >= 0.025)
+                            .is_none()
+                        {
+                            cal_p["torqueZeroTravelRad"] = json!(0.1);
+                        }
+                        if cal_p["torqueZeroCurrentA"]
+                            .as_f64()
+                            .filter(|v| *v > 0.0)
+                            .is_none()
+                        {
+                            cal_p["torqueZeroCurrentA"] = json!(2.0);
+                        }
+                    }
+                    let mut zeroing: Vec<Value> =
+                        self.configuration["instances"]["app-sdo"]["parameters"]["zeroing"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(|v| v.as_str() != Some("torque_zero"))
+                            .cloned()
+                            .collect();
+                    if has_torque_zero {
+                        zeroing.push(json!("torque_zero"));
+                        self.configuration["instances"]["app-sdo"]["enabled"] = json!(true);
+                        self.configuration["instances"]["app-sdo"]["runtimeEnabled"] = json!(true);
+                    }
+                    self.configuration["instances"]["app-sdo"]["parameters"]["zeroing"] =
+                        Value::Array(zeroing);
                     self.configuration["instances"]["algo-calibration"]["parameters"]["procedures"] =
-                        Value::Array(procs.clone());
-                    self.configuration["instances"]["algo-calibration"]["parameters"]["enabledProcedures"] =
                         Value::Array(procs);
                     self.configuration["instances"]["algo-calibration"]["enabled"] = json!(has_any);
                     self.configuration["instances"]["algo-calibration"]["runtimeEnabled"] =
@@ -992,16 +1038,7 @@ impl ProjectService {
                     self.normalize_current();
                 }
             }
-            "set_flash_mode" => {
-                if let Some(mode) = params["mode"].as_str() {
-                    self.configuration["memory"]["placementMode"] = json!(mode);
-                    if mode == "layers" {
-                        ensure_layered_flash_placements(&mut self.configuration);
-                    }
-                    let _ = deployment::inspect(&self.configuration);
-                }
-            }
-            "set_flash_single" | "set_flash_start" | "set_flash_end" => {
+            "set_flash_start" | "set_flash_end" => {
                 let region = params["region"].as_str().ok_or("请选择分区")?;
                 let (bank, sec) = params["sector"]
                     .as_str()
@@ -1020,8 +1057,7 @@ impl ProjectService {
                 self.last_build_status =
                     Some(format!("已扫描到 {} 套工具链", self.toolchains_cache.len()));
             }
-            "set_codebase" | "set_sdk" | "import_component" | "check_components"
-            | "update_component" | "switch_component" => {
+            "import_component" | "check_components" | "update_component" | "switch_component" => {
                 self.last_build_status = Some(match op {
                     "switch_component" => {
                         let status = import::switch_component(
@@ -1137,7 +1173,7 @@ impl ProjectService {
     ) -> Result<(), String> {
         let is_placement = matches!(
             region,
-            "hw" | "algo" | "app" | "parameters" | "motion-calibration" | "fault-records"
+            "hw" | "algo" | "app" | "parameters" | "calibration" | "logs"
         );
         let is_core_firmware = !is_placement
             && self.configuration["memory"]["placementMode"] != "layers"
@@ -1261,11 +1297,9 @@ impl ProjectService {
                 let dep = if is_tq {
                     matches!(
                         kind,
-                        "torque_dob"
-                            | "load_torque_low_pass"
+                        "load_torque_low_pass"
                             | "harmonic_reducer_load_torque_motor_velocity_notch"
                             | "harmonic_reducer_torque_harmonic"
-                            | "vibration_damping"
                             | "torque_thermal_gradient"
                     )
                 } else {
@@ -1301,7 +1335,8 @@ impl ProjectService {
                 }
             }
         }
-        for proc_key in ["procedures", "enabledProcedures"] {
+        let proc_key = "procedures";
+        {
             if let Some(saved_procs) =
                 saved["instances"]["algo-calibration"]["parameters"][proc_key].as_array()
             {

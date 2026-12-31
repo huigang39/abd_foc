@@ -276,7 +276,7 @@ impl RtlinkDaemonState {
                 let temperature = self
                     .txpdo_values
                     .get("motor_temp_c")
-                    .filter(|v| identity == 0x060e && v.is_finite())
+                    .filter(|v| identity == 0xff4e && v.is_finite())
                     .map(|v| format!(", 绕组温度 {v:.2} °C"))
                     .unwrap_or_default();
                 aborted.push((
@@ -478,7 +478,7 @@ impl RtlinkDaemonState {
         else {
             return Err(format!("未找到校准流程: {wf_id}"));
         };
-        if self.diagnostics.storage_readonly("motion-calibration") {
+        if self.diagnostics.storage_readonly("calibration") {
             let msg = "校准区存在不兼容数据, 已只读保护, 校准结果无法写入 Flash; 请先在\"备份\"面板擦除校准区后再校准";
             self.push_log("warn", LogSource::Calibration, msg);
             return Err(msg.into());
@@ -612,7 +612,7 @@ impl RtlinkDaemonState {
         {
             return Err("此流程没有待写入的校准结果".into());
         }
-        if self.diagnostics.storage_readonly("motion-calibration") {
+        if self.diagnostics.storage_readonly("calibration") {
             let msg =
                 "校准区处于只读保护状态, 无法写入 Flash; 请先在\"备份\"面板擦除校准区后重新校准";
             self.push_log("error", LogSource::Calibration, msg);

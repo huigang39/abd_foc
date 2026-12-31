@@ -3,9 +3,17 @@ use super::*;
 pub(super) fn render_unsaved_exit_modal(ctx: &StudioCtx) -> AnyElement {
     let c = ctx.clone();
     dynamic(move || {
-        if !c.show_exit_modal.get() {
+        let Some(action) = c.pending_unsaved_action.get() else {
             return view().into_element();
-        }
+        };
+        let save_label = match &action {
+            PendingUnsavedAction::Quit => "保存并退出",
+            PendingUnsavedAction::NewProject => "保存并新建",
+            PendingUnsavedAction::OpenDialog => "保存并打开",
+            PendingUnsavedAction::OpenWorkspace(_) | PendingUnsavedAction::OpenPath(_) => {
+                "保存并切换"
+            }
+        };
         let name = c.code_state.get()["projectName"]
             .as_str()
             .unwrap_or("当前工程")
@@ -14,6 +22,8 @@ pub(super) fn render_unsaved_exit_modal(ctx: &StudioCtx) -> AnyElement {
         let c_dsc = c.clone();
         let c_can = c.clone();
         let c_esc = c.clone();
+        let action_dsc = action.clone();
+        let action_sav = action;
         on_key_with(
             "escape",
             KeyOptions {
@@ -21,7 +31,7 @@ pub(super) fn render_unsaved_exit_modal(ctx: &StudioCtx) -> AnyElement {
                 over_focused: nsh_core::keymap::OverFocused::Always,
                 ..Default::default()
             },
-            move |_| c_esc.show_exit_modal.set(false),
+            move |_| c_esc.pending_unsaved_action.set(None),
         );
 
         view()
@@ -71,7 +81,7 @@ pub(super) fn render_unsaved_exit_modal(ctx: &StudioCtx) -> AnyElement {
                                 BtnTone::Outline,
                                 false,
                                 move || {
-                                    c_can.show_exit_modal.set(false);
+                                    c_can.pending_unsaved_action.set(None);
                                 },
                             ))
                             .child(action_btn(
@@ -79,14 +89,20 @@ pub(super) fn render_unsaved_exit_modal(ctx: &StudioCtx) -> AnyElement {
                                 None,
                                 BtnTone::Danger,
                                 false,
-                                move || c_dsc.shutdown_and_quit(),
+                                move || {
+                                    c_dsc.pending_unsaved_action.set(None);
+                                    c_dsc.run_unsaved_action(action_dsc.clone());
+                                },
                             ))
                             .child(action_btn(
-                                "保存并退出",
+                                save_label,
                                 None,
                                 BtnTone::Primary,
                                 false,
-                                move || c_sav.save_project(true),
+                                move || {
+                                    c_sav.pending_unsaved_action.set(None);
+                                    c_sav.save_project_then(Some(action_sav.clone()));
+                                },
                             )),
                     ),
             )

@@ -330,6 +330,19 @@ pub fn format_words(words: &FaultWords) -> String {
     }
 }
 
+pub fn canonical_slot_detail(slot: usize) -> Option<(&'static str, &'static str)> {
+    (0..FAULT_CANONICAL_COUNT)
+        .find(|&idx| canonical_slot(idx) == slot)
+        .map(|idx| {
+            if idx < CORE_FAULT_ERRORS.len() {
+                (CORE_FAULT_ERRORS[idx].1, CORE_FAULT_ERRORS[idx].2)
+            } else {
+                let row = CALIBRATION_ERRORS[idx - CORE_FAULT_ERRORS.len()];
+                (row.2, row.3)
+            }
+        })
+}
+
 pub fn core_fault_detail(code: u16) -> Option<(&'static str, &'static str)> {
     CORE_FAULT_ERRORS
         .iter()
@@ -512,16 +525,7 @@ pub fn describe_word(diagnostics: &serde_json::Value, word_idx: usize, raw: u32)
                 continue;
             }
             let slot = word_idx * 32 + bit;
-            let title = (0..FAULT_CANONICAL_COUNT)
-                .find(|&idx| canonical_slot(idx) == slot)
-                .map(|idx| {
-                    if idx < CORE_FAULT_ERRORS.len() {
-                        CORE_FAULT_ERRORS[idx].2
-                    } else {
-                        CALIBRATION_ERRORS[idx - CORE_FAULT_ERRORS.len()].3
-                    }
-                });
-            if let Some(title) = title {
+            if let Some((_, title)) = canonical_slot_detail(slot) {
                 names.push(title.to_owned());
                 rem &= !mask;
             }
@@ -553,7 +557,7 @@ pub fn describe_torque_reason(raw: u32) -> String {
         (1 << 7, "力矩控制器异常"),
         (1 << 8, "力矩电流换算异常"),
         (1 << 9, "扰动观测器异常"),
-        (1 << 10, "振动抑制异常"),
+        (1 << 10, "力矩传感器热梯度补偿异常"),
     ];
     let mut names = Vec::new();
     let mut remaining = raw;

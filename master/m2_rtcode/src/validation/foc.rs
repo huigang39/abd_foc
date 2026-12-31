@@ -49,7 +49,6 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                     selected.contains(&definition["id"])
                 } else {
                     array(&motion["supportedModes"]).contains(&definition["mode"])
-                        || motion["activeMode"] == definition["mode"]
                         || array(&definition["keys"])
                             .iter()
                             .any(|key| !motion[text(key)].is_null())
@@ -81,26 +80,6 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             None,
         );
     }
-    let mode = if enabled(project, "algo-control") && modes.is_empty() {
-        text(&motion["activeMode"])
-    } else {
-        ""
-    };
-    if !matches!(
-        mode,
-        "" | "unselected" | "current" | "velocity" | "position" | "impedance" | "torque_feedback"
-    ) {
-        add(
-            &mut issues,
-            "active-mode",
-            "设计模式尚未接入最小固件",
-            format!("固件不支持 {mode} 设计模式; 可配置电流, 速度, 位置与 PD"),
-            "algo-control.activeMode",
-            "algo-control",
-            "activeMode",
-            None,
-        );
-    }
     for mode in modes.iter().map(text).filter(|mode| {
         !matches!(
             *mode,
@@ -119,7 +98,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
         );
     }
     let pd = loops.iter().any(|id| id == "pd");
-    if (mode == "impedance" || modes.iter().any(|mode| mode == "pd")) && !pd {
+    if modes.iter().any(|mode| mode == "pd") && !pd {
         add(
             &mut issues,
             "pd-loop-missing",
@@ -131,9 +110,7 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             None,
         );
     }
-    if (mode == "position" || modes.iter().any(|m| m == "pp" || m == "csp"))
-        && !loops.iter().any(|id| id == "position")
-    {
+    if modes.iter().any(|m| m == "pp" || m == "csp") && !loops.iter().any(|id| id == "position") {
         add(
             &mut issues,
             "position-loop-missing",
@@ -148,9 +125,6 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     let required = loops
         .iter()
         .any(|id| matches!(id.as_str(), "velocity" | "position" | "pd"))
-        || mode == "velocity"
-        || mode == "impedance"
-        || mode == "position"
         || modes
             .iter()
             .any(|mode| matches!(text(mode), "pp" | "pv" | "hm" | "csp" | "csv" | "pd"));
@@ -184,8 +158,6 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     }
     if !loops.iter().any(|id| id == "velocity")
         && (loops.iter().any(|id| id == "position")
-            || mode == "velocity"
-            || mode == "position"
             || modes
                 .iter()
                 .any(|mode| matches!(text(mode), "pp" | "pv" | "csp" | "csv")))
@@ -269,26 +241,9 @@ pub(crate) fn capabilities(project: &Value) -> Value {
         );
         return json!({"ready":issues.is_empty(),"velocity":velocity,"issues":issues});
     }
-    let (axis, source_key, source) = match text(&motion["positionFeedback"]) {
-        "motor_reduction" => ("motor", "motor_reduction", "sensor.motor_angle"),
-        "output_encoder" => ("output", "output_encoder", "sensor.output_angle"),
-        _ => {
-            add(
-                &mut issues,
-                "velocity-axis",
-                "速度反馈来源待选择",
-                "请在\"速度环\"中选择\"电机轴编码器\"或\"输出轴编码器\"",
-                "algo-control.positionFeedback",
-                "algo-control",
-                "positionFeedback",
-                None,
-            );
-            return json!({"ready":false,"velocity":velocity,"issues":issues});
-        }
-    };
-    let settings = crate::velocity_feedback::settings(project, source_key);
-    let method = text(&settings["method"]);
-    let base = format!("algo-control.velocityFeedback.{source_key}");
+    let axis = "motor";
+    let source = "sensor.motor_angle";
+    let method = text(&motion["velocityFeedbackMethod"]);
     velocity["axis"] = json!(axis);
     velocity["method"] = json!(method);
     velocity["functionId"] = json!(format!("{axis}_{method}"));
@@ -315,10 +270,10 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             &mut issues,
             "velocity-estimation-method",
             "速度计算方式未配置",
-            "请在\"速度环\"中选择\"锁相环\"或\"角度差分 + 滤波\", 并填写对应参数",
-            &format!("{base}.method"),
+            "请在\"速度源\"中选择\"锁相环\"或\"角度差分 + 滤波\", 并填写对应参数",
+            "algo-control.velocityFeedbackMethod",
             "algo-control",
-            "velocityFeedback",
+            "velocityFeedbackMethod",
             None,
         );
     }
@@ -346,17 +301,17 @@ pub(crate) fn capabilities(project: &Value) -> Value {
     }
     if matches!(method, "pll" | "difference") {
         let key = if method == "pll" {
-            "bandwidthHz"
+            "velocityFeedbackBandwidthHz"
         } else {
-            "filterHz"
+            "velocityFeedbackFilterHz"
         };
         let title = if method == "pll" {
             "锁相环带宽"
         } else {
             "滤波截止频率"
         };
-        velocity["bandwidthHz"] = settings[key].clone();
-        let bandwidth = settings[key].as_f64().unwrap_or(0.0);
+        velocity["bandwidthHz"] = motion[key].clone();
+        let bandwidth = motion[key].as_f64().unwrap_or(0.0);
         if !bandwidth.is_finite()
             || bandwidth <= 0.0
             || !(bandwidth as f32).is_finite()
@@ -368,9 +323,9 @@ pub(crate) fn capabilities(project: &Value) -> Value {
                 "velocity-estimation-bandwidth",
                 &format!("{title}无效"),
                 format!("{title}必须为大于 0 的有效数值, 并低于速度环任务频率的一半"),
-                &format!("{base}.{key}"),
+                &format!("algo-control.{key}"),
                 "algo-control",
-                "velocityFeedback",
+                key,
                 None,
             );
         }
@@ -382,16 +337,16 @@ pub(crate) fn capabilities(project: &Value) -> Value {
             &mut issues,
             "velocity-estimation-input",
             "速度反馈编码器不可用",
-            "速度计算需要已配置并运行的对应机械轴编码器",
-            "algo-control.positionFeedback",
-            "algo-control",
-            "positionFeedback",
+            "速度计算需要已配置并运行的电机轴编码器",
+            "hw-drivers.encoderCapability",
+            "hw-drivers",
+            "encoderCapability",
             None,
         );
     }
     if method == "difference"
         && rate > 0.0
-        && let Ok(limit) = crate::model::velocity_loop_limit_rad_s(project, axis == "output")
+        && let Ok(limit) = crate::model::velocity_loop_limit_rad_s(project, false)
         && (1_000_000.0 / rate).ceil() * 1e-6 * limit >= std::f64::consts::PI * 0.99
     {
         add(

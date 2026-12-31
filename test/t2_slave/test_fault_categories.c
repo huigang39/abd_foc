@@ -89,10 +89,10 @@ static void test_reason_policies(void) {
     d.calibration_error = CAL_REASON_FRICTION_TIMEOUT;
     fault_trip(&d, FAULT_CALIBRATION, &d.previous_output);
     assert(!d.faults && !d.calibrating && !d.previous_output.gate_enabled);
-    assert(d.previous_output.error_code == 0x0602u);
+    assert(d.previous_output.error_code == 0xff42u);
     d.calibration_error = CAL_REASON_FRICTION_LIMIT;
     fault_trip(&d, FAULT_CALIBRATION, &d.previous_output);
-    assert(d.faults == FAULT_CALIBRATION && d.previous_output.error_code == 0x0603u);
+    assert(d.faults == FAULT_CALIBRATION && d.previous_output.error_code == 0xff43u);
     drive_state_setpoint(&d, &ref);
     assert(!ref.enabled && !ref.short_circuit);
     d.reset_pending = true;
@@ -103,10 +103,10 @@ static void test_reason_policies(void) {
     d.torque.zero.error = CAL_REASON_TORQUE_ZERO_DRIFT;
     fault_trip(&d, FAULT_TORQUE_ZERO, &d.previous_output);
     assert(!d.faults && d.previous_output.warnings == FAULT_TORQUE_ZERO);
-    assert(d.previous_output.error_code == 0x0507u);
+    assert(d.previous_output.error_code == 0xff87u);
     d.torque.zero.error = CAL_REASON_TORQUE_ZERO_STD;
     fault_trip(&d, FAULT_TORQUE_ZERO, &d.previous_output);
-    assert(d.faults == FAULT_TORQUE_ZERO && d.previous_output.error_code == 0x0506u);
+    assert(d.faults == FAULT_TORQUE_ZERO && d.previous_output.error_code == 0xff86u);
     drive_state_setpoint(&d, &ref);
     assert(ref.enabled && ref.short_circuit);
     fault_trip(&d, FAULT_HARDWARE, &d.previous_output);
@@ -127,7 +127,7 @@ static void test_reason_policies(void) {
     fault_update_diagnostics(&d, &monitor, 4000u, 1000u);
     drive_state_setpoint(&d, &ref);
     assert(d.faults == FAULT_TORQUE_ZERO && !ref.enabled && !ref.short_circuit);
-    assert(d.previous_output.error_code == 0x0508u);
+    assert(d.previous_output.error_code == 0xff88u);
 }
 
 static DriveState encoder_test_state(void) {
@@ -149,20 +149,20 @@ static void test_encoder_error_sources(void) {
     d.was_calibrate = false;
     d.config.encoder_calibration_current_a = 0;
     encoder_nonlinearity_step(&d, 1000u);
-    assert(d.previous_output.error_code == 0x040cu);
+    assert(d.previous_output.error_code == 0xff05u);
     d = encoder_test_state();
     d.calibration_time_s = 20;
     encoder_nonlinearity_step(&d, 1000u);
-    assert(d.previous_output.error_code == 0x0308u);
+    assert(d.previous_output.error_code == 0x6201u);
     d = encoder_test_state();
     d.encoder_calibration_requested = d.observer_handoff_started = true;
     encoder_nonlinearity_step(&d, 1000u);
-    assert(d.previous_output.error_code == 0x0309u);
+    assert(d.previous_output.error_code == 0x6202u);
     d = encoder_test_state();
     d.calibration_time_s = 181;
     d.encoder_calibration_requested = true;
     encoder_nonlinearity_step(&d, 1000u);
-    assert(d.previous_output.error_code == 0x040du);
+    assert(d.previous_output.error_code == 0xff06u);
     const uint32_t stages[] = {0x36u, 0x3fu};
     const uint32_t replies[] = {0u,
                                 0x36u,
@@ -383,8 +383,8 @@ static void test_fault_word_mapping(void) {
     assert(wire[0] == (1u << 14) && !wire[4]);
 
     fault_words_from_core(FAULT_CURRENT | FAULT_CURRENT_OFFSET, NULL, canonical);
-    assert(fault_error_code_mapped(canonical, identity) == 0x0201u);
-    assert(fault_error_code_mapped(canonical, custom) == 0x0202u);
+    assert(fault_error_code_mapped(canonical, identity) == 0x5211u);
+    assert(fault_error_code_mapped(canonical, custom) == 0x2310u);
 
     uint8_t duplicate[FAULT_CANONICAL_COUNT] = {0};
     duplicate[10] = 1u;
@@ -500,7 +500,7 @@ static void test_stall_protection(void) {
     for (unsigned i = 0u; i < 10u; ++i)
         fault_update_diagnostics(&d, &(DriveMonitor){0}, (i + 96u) * 10000u, 10000u);
     assert((d.policy_faults & FAULT_STALL) != 0u);
-    assert(d.previous_output.error_code == 0x0307u);
+    assert(d.previous_output.error_code == 0x8311u);
     assert((d.previous_output.fault_words[2] & (1u << 6)) != 0u);
 
     memset(&d, 0, sizeof d);

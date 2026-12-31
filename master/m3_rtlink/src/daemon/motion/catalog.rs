@@ -143,6 +143,10 @@ impl Catalog {
         }
     }
 
+    pub(in crate::daemon) fn supports_mode(&self, code: i64) -> bool {
+        self.modes.contains_key(&code)
+    }
+
     pub(in crate::daemon) fn target(&self, code: i64) -> (&str, f64) {
         if code == -124 {
             return ("%", 100.0);

@@ -37,7 +37,7 @@ static bool pdo_tuned_id(uint16_t id) {
     case 0x4203u:
     case 0x4204u:
     case 0x4205u:
-    case 0x420Cu:
+    case 0x4210u:
     case 0x4302u:
     case 0x4303u:
     case 0x4304u:
@@ -238,7 +238,6 @@ static void sync_observed_config(SdoService *sdo, const DriveState *drive) {
                 if (!pdo_tuned_id(def->id)) {
                     sdo->values[i] = current;
                     sdo->edited[i] = sdo_float_bits(current) != sdo_float_bits(sdo->saved[i]);
-                    sdo->reset_to_default[i] = false;
                 }
                 changed = true;
             }
@@ -300,7 +299,6 @@ void sdo_service(SdoService *sdo,
                         continue;
                     sdo->saved[i] = sdo->values[i];
                     sdo->edited[i] = false;
-                    sdo->reset_to_default[i] = false;
                 }
             }
         } else if (was_startup_sound) {
@@ -616,7 +614,6 @@ void sdo_service(SdoService *sdo,
                         sdo->edited[idx] =
                             !sdo_stall_table_equal(&sdo->stall_table, &sdo->saved_stall_table);
                     }
-                    sdo->reset_to_default[idx] = false;
                     sdo->rejected[idx] = false;
                     config_digest(&drive->config,
                                   sizeof(drive->config),
@@ -763,7 +760,6 @@ void sdo_service(SdoService *sdo,
                                                                        &sdo->saved_torque_table)
                                              : !sdo_stall_table_equal(&sdo->stall_table,
                                                                       &sdo->saved_stall_table);
-                        sdo->reset_to_default[i] = op == SDO_OP_DEFAULTS;
                         if (op != SDO_OP_RESTORE)
                             sdo->rejected[i] = false;
                     }
@@ -782,7 +778,6 @@ void sdo_service(SdoService *sdo,
                     sdo->values[i] = v;
                     if (selected[i]) {
                         sdo->edited[i] = v != sdo->saved[i];
-                        sdo->reset_to_default[i] = op == SDO_OP_DEFAULTS;
                         if (op != SDO_OP_RESTORE)
                             sdo->rejected[i] = false;
                     }

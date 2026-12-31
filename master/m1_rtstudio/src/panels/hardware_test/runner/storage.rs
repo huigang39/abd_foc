@@ -418,7 +418,7 @@ pub(super) fn run_partitions_crc(
     }
 
     if matches!(transport.as_str(), "debugger" | "virtual") {
-        let region_labels = [(0u64, "参数区"), (1u64, "校准区"), (2u64, "故障日志区")];
+        let region_labels = [(0u64, "参数区"), (1u64, "校准区"), (2u64, "日志区")];
         let mut checked_regions = Vec::new();
         let mut total_slots = 0u64;
         for (region, label) in region_labels {

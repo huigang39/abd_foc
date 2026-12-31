@@ -35,7 +35,7 @@ pub(super) fn pdo_key(key: &str) -> Option<&'static str> {
         "sdo.4203" => Some("torque_kt"),
         "sdo.4204" => Some("torque_ks"),
         "sdo.4205" => Some("torque_kv"),
-        "sdo.420C" => Some("torque_limit"),
+        "sdo.4210" => Some("torque_limit"),
         _ => None,
     }
 }
@@ -84,6 +84,15 @@ impl Source {
     }
 
     pub(super) fn gains(self, state: &Value, group: &Group) -> Vec<Gain> {
+        self.gains_with_live_pdo(state, group, None)
+    }
+
+    pub(super) fn gains_with_live_pdo(
+        self,
+        state: &Value,
+        group: &Group,
+        fast_rxpdo: Option<&Value>,
+    ) -> Vec<Gain> {
         match self {
             Self::Project(_) if group.enable_key.is_none() => {
                 group_gains(&state["sdoPreview"], group, true, None)
@@ -106,12 +115,10 @@ impl Source {
                     {
                         return Vec::new();
                     }
-                    group_gains(
-                        &state["sdoEntries"],
-                        group,
-                        true,
-                        Some(&state["rxpdoValues"]),
-                    )
+                    let rx = fast_rxpdo
+                        .filter(|v| v.is_object())
+                        .unwrap_or(&state["rxpdoValues"]);
+                    group_gains(&state["sdoEntries"], group, true, Some(rx))
                 } else {
                     Vec::new()
                 }
@@ -332,7 +339,7 @@ mod tests {
             (0x4503, "Kp", 4.),
             (0x4302, "Kp", 20.),
             (0x4303, "Kd", 0.1),
-            (0x420C, "力矩限幅", 50.),
+            (0x4210, "力矩限幅", 50.),
         ] {
             state["sdoEntries"].as_array_mut().unwrap().push(json!({
                 "sdoId":id,"id":format!("sdo.{id:04X}"),"label":label,
@@ -407,6 +414,7 @@ mod tests {
         assert!(gains(&state, &groups[1]).is_empty());
     }
 
+    #[cfg(feature = "rtcode")]
     #[test]
     fn offline_csv_and_csp_use_current_project_values_and_banks() {
         let dir = crate::project_profiles::yita_dir();
@@ -683,5 +691,31 @@ mod tests {
         assert_eq!(mit_gains[1].pdo, Some("pd_kd"));
         state["sdoEntries"][3]["value"] = json!(0);
         assert_eq!(available_groups(&state, &groups, mit_src), [1]);
+    }
+
+    #[test]
+    fn torque_group_only_exposes_realtime_pdo_gains() {
+        let groups = groups();
+        let mut state = sample();
+        for (id, label, value, max) in [
+            (0x420C, "DOB 增益", 0.5, 1.0),
+            (0x420D, "DOB 截止频率", 10.0, 99.0),
+            (0x420E, "DOB 变化率限幅", 0.0, 1000.0),
+            (0x420F, "DOB 力矩限幅", 30.0, 1e6),
+        ] {
+            state["sdoEntries"].as_array_mut().unwrap().push(json!({
+                "sdoId": id, "id": format!("sdo.{id:04X}"), "label": label,
+                "type": "f32", "min": 0.0, "max": max, "value": value,
+                "writable": true, "preview": false, "requiresDisabled": false
+            }));
+        }
+        let torque = gains(&state, &groups[3]);
+        assert_eq!(
+            torque.iter().map(|g| g.key.as_str()).collect::<Vec<_>>(),
+            ["sdo.4203", "sdo.4204", "sdo.4205"]
+        );
+        assert_eq!(torque[0].pdo, Some("torque_kt"));
+        assert_eq!(torque[1].pdo, Some("torque_ks"));
+        assert_eq!(torque[2].pdo, Some("torque_kv"));
     }
 }

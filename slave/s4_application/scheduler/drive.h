@@ -51,7 +51,7 @@ typedef struct DriveConfig {
     CoggingIdentificationConfig cogging_identification;
     bool cogging_configured;
     TemperatureProtection motor_temperature, inverter_temperature;
-    uint32_t motor_temperature_filter_us, inverter_temperature_filter_us;
+    float motor_temperature_cutoff_hz, inverter_temperature_cutoff_hz;
     uint32_t control_interval_limit_us, control_budget_us, foc_budget_us, foc_max_overruns;
     uint32_t fault_enabled_mask, fault_warning_mask, fault_brake_mask;
     uint32_t fault_restart_mask, fault_latched_mask;
@@ -92,14 +92,19 @@ typedef struct DriveConfig {
     uint32_t gate_driver_model, gate_driver_enable_pin, gate_driver_enable_level;
     uint32_t gate_driver_spi_instance;
     uint32_t gate_driver_spi_sck, gate_driver_spi_nss, gate_driver_spi_mosi, gate_driver_spi_miso;
+    uint32_t gate_driver_source_high_ma, gate_driver_sink_high_ma;
+    uint32_t gate_driver_source_low_ma, gate_driver_sink_low_ma;
+    uint32_t gate_driver_deadtime_ns, gate_driver_vds_mv, gate_driver_deglitch_us;
     uint32_t encoder_uart_instance, encoder_uart_tx, encoder_uart_rx, encoder_uart_de;
     uint32_t torque_uart_instance, torque_uart_tx, torque_uart_rx, torque_uart_de;
     uint32_t board_ntc_model, motor_fresh_timeout_us, output_fresh_timeout_us;
+    float motor_ntc_divider_ohm;
     uint32_t checksum_failure_us, torque_fresh_us, torque_checksum_us;
     float actuator_rated_current_a, motor_inertia_kg_m2, motor_rated_velocity_rpm,
         motor_max_velocity_rpm;
     float rated_output_torque_nm, max_output_torque_nm;
     uint32_t motor_ntc_model, encoder_model, encoder_baud, torque_sensor_model, torque_sensor_baud;
+    uint32_t encoder_motor_bits, encoder_output_bits;
     FluxObserverConfig flux_observer;
     bool flux_observer_enabled;
     SlidingModeObserverConfig sliding_mode_observer;

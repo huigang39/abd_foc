@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>) {
     let hw_periph = &config["instances"]["hw-peripherals"]["parameters"];
     let pwm_hz = hw_periph["pwmHz"].as_f64().unwrap_or(20_000.0);
     let div = hw_periph["currentLoopDivider"]
@@ -26,7 +26,6 @@ pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Ve
         "maxHz": 100_000.0,
         "readonly": true
     })];
-    let mut fields = Vec::new();
     let mut optional_ids = Vec::new();
 
     if let Some(tasks) = config["design"]["schedule"]["tasks"].as_array() {
@@ -88,22 +87,10 @@ pub(super) fn build_schedule_view(config: &Value) -> (Vec<Value>, Vec<Value>, Ve
                 "maxHz": max_hz,
                 "readonly": false
             }));
-
-            fields.push(json!({
-                "key": format!("task_freq_{tid}"),
-                "taskId": tid,
-                "label": format!("{tname}频率"),
-                "type": "number",
-                "unit": "Hz",
-                "min": min_hz,
-                "max": max_hz,
-                "value": hz,
-                "op": "set_schedule_task_freq"
-            }));
         }
     }
 
-    (rows, fields, optional_ids)
+    (rows, optional_ids)
 }
 
 #[test]
@@ -114,14 +101,9 @@ fn scheduler_resolves_template_names_without_editing_the_project() {
         .collect();
     tasks.push(json!({"id":"custom","name":"自定义任务"}));
     let config = json!({"design":{"schedule":{"tasks":tasks}}});
-    let (rows, fields, _) = build_schedule_view(&config);
+    let (rows, _) = build_schedule_view(&config);
     for expected in ["控制环", "通信", "校准", "自定义任务"] {
         assert!(rows.iter().any(|row| row["name"] == expected));
-        assert!(
-            fields
-                .iter()
-                .any(|field| field["label"] == format!("{expected}频率"))
-        );
     }
 }
 
@@ -413,7 +395,7 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                 }
             }
         }
-        "calibration_0603" => {
+        "calibration_ff43" => {
             let cal_p = &config["instances"]["algo-calibration"]["parameters"];
             let drv = crate::model::active_equipment(config, "drivers");
             let act = crate::actuator::selected(config);
@@ -465,7 +447,7 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                 ));
             }
         }
-        "calibration_060b" => {
+        "calibration_ff4b" => {
             out.push(readonly_fault_field(
                 fid,
                 "frictionVelocityLevels",
@@ -476,7 +458,7 @@ fn readonly_fault_fields(config: &Value, fid: &str, kind: &str, rule: &Value) ->
                 "固件固定",
             ));
         }
-        "calibration_050f" => {
+        "calibration_ff64" => {
             let cal_p = &config["instances"]["algo-calibration"]["parameters"];
             if let Some(velocity) = cal_p["harmonicReducerTorqueRippleVelocityRadS"]
                 .as_f64()
@@ -561,13 +543,6 @@ pub(super) fn build_fault_views(
                     (Some((s / 32) as u8), Some((s % 32) as u8))
                 })
                 .unwrap_or((None, None));
-            let bit_label = match (word_index, bit_index) {
-                (Some(w), Some(b)) => format!(
-                    "{} · bit{b}",
-                    rt_shared::drive_error::FAULT_WORD_TITLES[usize::from(w)]
-                ),
-                _ => "—".to_owned(),
-            };
             let explanation = match kind {
                 "phase_current" => {
                     "相电流超过过流保护阈值 (1.25 倍峰值相电流, 且不超过 ADC 线性上限)"
@@ -581,7 +556,7 @@ pub(super) fn build_fault_views(
                 "gw_airgap" => "编码器上报电机轴安装气隙过近或过远 (状态帧 0x3B)",
                 "gw_overtemperature" => "编码器温度超过 125 °C (状态帧 0x3B)",
                 _ => match reason {
-                    Some(r) if (0x040e..=0x0412).contains(&r.code) => {
+                    Some(r) if (0xff21..=0xff25).contains(&r.code) => {
                         firmware_policy::fault_description(kind)
                     }
                     Some(r) => crate::deployment::calibration_faults::explanation(r),
@@ -639,7 +614,6 @@ pub(super) fn build_fault_views(
                 "codeHex": format!("0x{code:04X}"),
                 "wordIndex": word_index,
                 "bitIndex": bit_index,
-                "bitLabel": bit_label,
                 "displayName": display_name,
                 "actionUi": act_ui,
                 "recovery": rec_ui,
@@ -730,7 +704,6 @@ pub(super) fn build_fault_word_rows(config: &Value) -> (Vec<Value>, bool) {
                     "wordIndex": word,
                     "wordLabel": format!("字 {word} · {word_title}"),
                     "bitIndex": bit,
-                    "bitLabel": format!("bit{bit}"),
                     "maskHex": format!("0x{mask:08X}"),
                     "category": cf.category,
                     "subgroup": crate::deployment::calibration_faults::subgroup(&cf.kind),

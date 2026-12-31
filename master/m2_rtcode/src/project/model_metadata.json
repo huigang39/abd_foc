@@ -50,78 +50,6 @@
       ],
       "defaults": {}
     },
-    "pll": {
-      "group": "角度跟踪",
-      "quantities": [
-        "motor-angle",
-        "output-angle",
-        "electrical-angle"
-      ],
-      "input": "选择单圈角度数据",
-      "output": "与输入同域的角度和角速度",
-      "state": "PLL 角度及积分状态",
-      "defaults": {
-        "source": "",
-        "angleOutput": "none",
-        "velocityOutput": "none"
-      }
-    },
-    "low_pass": {
-      "group": "滤波",
-      "scalar": true,
-      "input": "选择非角度标量数据",
-      "output": "同物理量的滤波结果",
-      "state": "上一输出",
-      "defaults": {
-        "source": "",
-        "output": "none"
-      }
-    },
-    "notch": {
-      "group": "滤波",
-      "scalar": true,
-      "input": "选择非角度标量数据",
-      "output": "同物理量的滤波结果",
-      "state": "滤波历史状态",
-      "defaults": {
-        "source": "",
-        "output": "none"
-      }
-    },
-    "encoder_tracking_motor": {
-      "group": "角度跟踪",
-      "quantities": [
-        "motor-angle"
-      ],
-      "sourceIds": [
-        "sensor.motor_angle"
-      ],
-      "input": "电机侧编码器的单圈机械角度, 采样时间与有效标志",
-      "output": "同一参考下的电机侧跟踪角度和角速度; 不隐式乘除极对数",
-      "state": "跟踪角度, 速度与上一采样状态",
-      "use": "只跟踪电机侧编码器的单圈机械角度, 按 2π 处理回绕; 单圈输入不能凭空建立多圈绝对参考. 用于换相前须经过明确的电角度换算",
-      "defaults": {
-        "source": "sensor.motor_angle"
-      },
-      "formula": "$\\hat\\omega=K_p e_\\theta+z$, $\\dot z=K_i e_\\theta$"
-    },
-    "encoder_tracking_output": {
-      "group": "角度跟踪",
-      "quantities": [
-        "output-angle"
-      ],
-      "sourceIds": [
-        "sensor.output_angle"
-      ],
-      "input": "输出轴侧编码器的单圈机械角度, 采样时间与有效标志",
-      "output": "同一参考下的输出轴侧跟踪角度和角速度; 不隐式乘除减速比",
-      "state": "跟踪角度, 速度与上一采样状态",
-      "use": "只跟踪输出轴侧编码器的单圈机械角度, 按 2π 处理回绕. 本链路可以关闭; 关闭后输出轴位置与速度由电机侧跟踪结果经减速比估算, 估算需结合减速机速比, 方向与标零记录核对, 不能替代真实输出轴反馈",
-      "defaults": {
-        "source": "sensor.output_angle"
-      },
-      "formula": "$\\hat\\omega=K_p e_\\theta+z$, $\\dot z=K_i e_\\theta$"
-    },
     "smo": {
       "group": "电角度与速度",
       "stages": [
@@ -149,44 +77,6 @@
       "state": "磁链积分, 漂移修正状态",
       "use": "先分离转子磁链, 再提取角度; 定子磁链方向不是转子方向. 低速性能取决于模型, 偏置与漂移处理",
       "defaults": {}
-    },
-    "load_torque": {
-      "group": "机械状态",
-      "quantity": "motor-velocity",
-      "input": "电机侧机械速度, 实际电流对应的电磁转矩, 等效惯量",
-      "output": "电机侧估计扰动转矩, 时间戳与有效标志",
-      "state": "速度滤波, 转矩估计状态",
-      "use": "用于诊断或后续策略; 包含负载, 摩擦与模型误差, 不等同力矩传感器读数, 不自动加入给定",
-      "defaults": {
-        "source": "feedback.velocity"
-      },
-      "formula": "$\\hat T_d\\approx T_e-J\\dot\\omega_m$"
-    },
-    "angle_fusion": {
-      "group": "选择与融合",
-      "quantity": "electrical-angle",
-      "input": "同一采样时刻, 同一方向及零位的两个电角度与有效标志",
-      "output": "融合电角度, 来源与有效标志",
-      "state": "上一有效角度, 过渡状态",
-      "use": "加权时两路均须有效, 按最短圆弧融合; 主备模式仅在备用有效时切换. 两路都失效则输出无效, 不能冻结旧角度继续驱动",
-      "defaults": {
-        "source": "feedback.angle",
-        "secondary": "smo.angle",
-        "method": "weighted"
-      }
-    },
-    "velocity_fusion": {
-      "group": "选择与融合",
-      "quantity": "motor-velocity",
-      "input": "同一采样时刻的两路电机侧机械速度与有效标志",
-      "output": "融合机械速度, 来源与有效标志",
-      "state": "滤波, 切换过渡状态",
-      "use": "仅融合电机侧机械速度. 加权时两路均须有效; 主备模式两路都失效则输出无效. 速度源可独立选择, 但不用于恢复机械位置",
-      "defaults": {
-        "source": "feedback.velocity",
-        "secondary": "encoder_tracking_motor.velocity",
-        "method": "weighted"
-      }
     },
     "friction": {
       "group": "转矩补偿",
@@ -343,13 +233,6 @@
       "sensorRole": "motor"
     },
     {
-      "id": "load_torque.torque",
-      "label": "电机轴扰动力矩",
-      "quantity": "motor-disturbance-torque",
-      "unit": "N·m",
-      "child": "load_torque"
-    },
-    {
       "id": "sampling.current",
       "label": "三相采样电流",
       "quantity": "phase-current",
@@ -395,34 +278,6 @@
       "representation": "normalized"
     },
     {
-      "id": "encoder_tracking_motor.angle",
-      "label": "跟踪后的电机轴机械角度",
-      "quantity": "motor-angle",
-      "unit": "rad",
-      "child": "encoder_tracking_motor"
-    },
-    {
-      "id": "encoder_tracking_motor.velocity",
-      "label": "跟踪后的电机轴机械速度",
-      "quantity": "motor-velocity",
-      "unit": "rad/s",
-      "child": "encoder_tracking_motor"
-    },
-    {
-      "id": "encoder_tracking_output.angle",
-      "label": "跟踪后的输出轴机械角度",
-      "quantity": "output-angle",
-      "unit": "rad",
-      "child": "encoder_tracking_output"
-    },
-    {
-      "id": "encoder_tracking_output.velocity",
-      "label": "跟踪后的输出轴机械速度",
-      "quantity": "output-velocity",
-      "unit": "rad/s",
-      "child": "encoder_tracking_output"
-    },
-    {
       "id": "smo.angle",
       "label": "滑模估算电角度",
       "quantity": "electrical-angle",
@@ -449,20 +304,6 @@
       "quantity": "motor-velocity",
       "unit": "rad/s",
       "child": "flux"
-    },
-    {
-      "id": "angle_fusion.angle",
-      "label": "融合电角度",
-      "quantity": "electrical-angle",
-      "unit": "rad",
-      "child": "angle_fusion"
-    },
-    {
-      "id": "velocity_fusion.velocity",
-      "label": "融合机械速度",
-      "quantity": "motor-velocity",
-      "unit": "rad/s",
-      "child": "velocity_fusion"
     }
   ],
   "observerOutputs": [
@@ -496,133 +337,6 @@
       "发布扰动转矩",
       "motor-disturbance-torque"
     ]
-  ],
-  "consumerSignals": [
-    {
-      "moduleId": "algo-control",
-      "paramKey": "positionFeedbackSignal",
-      "label": "位置反馈",
-      "quantities": [
-        "motor-angle",
-        "output-angle"
-      ],
-      "requiredModes": [
-        "position",
-        "impedance"
-      ],
-      "description": "电机轴机械角度按执行器减速比, 方向及零位换算; 输出轴机械角度直接使用. 电角度不能作为机械位置"
-    },
-    {
-      "moduleId": "algo-control",
-      "paramKey": "velocityFeedbackSignal",
-      "label": "速度反馈",
-      "quantities": [
-        "motor-velocity",
-        "output-velocity"
-      ],
-      "requiredModes": [
-        "velocity",
-        "position",
-        "impedance"
-      ],
-      "description": "电机轴机械速度按执行器减速比与方向换算为输出轴速度; 输出轴机械速度直接使用"
-    },
-    {
-      "moduleId": "algo-control",
-      "paramKey": "torqueFeedbackSignal",
-      "label": "力矩反馈",
-      "quantities": [
-        "sensor-torque"
-      ],
-      "requiredModes": [
-        "torque_feedback"
-      ],
-      "description": "使用已换算为 N·m 的力矩传感器信号; 电机轴扰动力矩不能代替传感器测量值"
-    }
-  ],
-  "mcuFamilies": [
-    {
-      "prefix": "STM32G474",
-      "vendor": "st",
-      "architecture": "arm",
-      "label": "Arm Cortex-M4",
-      "cores": [
-        {
-          "id": "cm4",
-          "label": "Cortex-M4"
-        }
-      ],
-      "source": "https://www.st.com/resource/en/datasheet/stm32g474mb.pdf"
-    },
-    {
-      "prefix": "STM32H745",
-      "vendor": "st",
-      "architecture": "arm",
-      "label": "Arm Cortex-M7 + Cortex-M4",
-      "cores": [
-        {
-          "id": "cm7",
-          "label": "Cortex-M7"
-        },
-        {
-          "id": "cm4",
-          "label": "Cortex-M4"
-        }
-      ],
-      "source": "https://www.st.com/resource/en/datasheet/stm32h745ig.pdf"
-    },
-    {
-      "prefix": "HPM5361",
-      "vendor": "hpmicro",
-      "architecture": "riscv",
-      "label": "RISC-V",
-      "cores": [
-        {
-          "id": "rv32",
-          "label": "RISC-V"
-        }
-      ],
-      "source": "https://www.hpmicro.com/en/product-center/microcontroller/hpm5300/5300-selection-table"
-    },
-    {
-      "prefix": "HPM5331",
-      "vendor": "hpmicro",
-      "architecture": "riscv",
-      "label": "RISC-V",
-      "cores": [
-        {
-          "id": "rv32",
-          "label": "RISC-V"
-        }
-      ],
-      "source": "https://www.hpmicro.com/en/product-center/microcontroller/hpm5300/5300-selection-table"
-    },
-    {
-      "prefix": "HPM5321",
-      "vendor": "hpmicro",
-      "architecture": "riscv",
-      "label": "RISC-V",
-      "cores": [
-        {
-          "id": "rv32",
-          "label": "RISC-V"
-        }
-      ],
-      "source": "https://www.hpmicro.com/en/product-center/microcontroller/hpm5300/5300-selection-table"
-    },
-    {
-      "prefix": "HPM5301",
-      "vendor": "hpmicro",
-      "architecture": "riscv",
-      "label": "RISC-V",
-      "cores": [
-        {
-          "id": "rv32",
-          "label": "RISC-V"
-        }
-      ],
-      "source": "https://www.hpmicro.com/en/product-center/microcontroller/hpm5300/5300-selection-table"
-    }
   ],
   "targetFields": [
     {

@@ -82,7 +82,6 @@ fn filter_sdo_rows(
         });
         let header_matched = [
             "codeHex",
-            "bitLabel",
             "displayName",
             "reason",
             "group",
@@ -341,6 +340,7 @@ fn render_data_table_inner(
     let cols = block["columns"].as_array().cloned().unwrap_or_default();
     let c = ctx.clone();
     let group_by = block["groupBy"].as_str().map(str::to_owned);
+    let group_tabs = block["groupTabs"].as_bool().unwrap_or(false);
     let subgroup_by = block["subgroupBy"].as_str().map(str::to_owned);
     let child_group_by = block["childGroupBy"].as_str().map(str::to_owned);
     let saved_toc = use_context::<PageTocRegistry>();
@@ -351,6 +351,7 @@ fn render_data_table_inner(
         .to_owned();
     let min_width = block["minWidth"].as_f64().unwrap_or_default() as f32;
     let detail_compact = sdo.as_ref().is_some_and(|s| s.compact) && min_width <= 0.0;
+    let active_group = signal(String::new());
 
     dynamic(move || {
         if let Some(toc) = &saved_toc {
@@ -388,6 +389,118 @@ fn render_data_table_inner(
                 );
             };
             let toc_for_groups = saved_toc.as_ref();
+            if group_tabs && subgroup_by.is_none() {
+                let mut group_order: Vec<(String, usize)> = Vec::new();
+                for row in rows {
+                    let g = row[key].as_str().unwrap_or("其他").to_owned();
+                    if let Some((_, cnt)) = group_order.iter_mut().find(|(name, _)| *name == g) {
+                        *cnt += 1;
+                    } else {
+                        group_order.push((g, 1));
+                    }
+                }
+                if group_order.len() > 1 {
+                    let selected_raw = active_group.get();
+                    let effective = if selected_raw == "__all__"
+                        || group_order.iter().any(|(name, _)| *name == selected_raw)
+                    {
+                        selected_raw
+                    } else {
+                        group_order[0].0.clone()
+                    };
+                    let mut segments: Vec<crate::ui::widgets::Segment> =
+                        Vec::with_capacity(group_order.len() + 1);
+                    let all_label = format!("全部 ({})", rows.len());
+                    segments.push(crate::ui::widgets::Segment::new(
+                        "__all__",
+                        &all_label,
+                        Some("grid"),
+                        false,
+                    ));
+                    for (name, cnt) in &group_order {
+                        let short = name.split(" (").next().unwrap_or(name).trim();
+                        let label = format!("{short} ({cnt})");
+                        let icon = if short.contains("下行") || short.contains("Rx") {
+                            Some("download")
+                        } else if short.contains("上行") || short.contains("Tx") {
+                            Some("upload")
+                        } else if short.contains("协议") || short.contains("标识") {
+                            Some("cpu")
+                        } else if short.contains("调试") || short.contains("邮箱") {
+                            Some("sliders")
+                        } else {
+                            crate::ui::theme::tab_icon(short)
+                        };
+                        segments.push(crate::ui::widgets::Segment::new(
+                            name.as_str(),
+                            &label,
+                            icon,
+                            false,
+                        ));
+                    }
+                    let sel_for_tabs = effective.clone();
+                    let tab_bar = crate::ui::widgets::segment_tabs(
+                        move || sel_for_tabs.clone(),
+                        segments,
+                        true,
+                        true,
+                        false,
+                        move |next| active_group.set(next),
+                    );
+                    let table_body = if effective == "__all__" {
+                        build_single_level_grouped_table_view(
+                            &c,
+                            &cols,
+                            rows,
+                            key,
+                            toc_for_groups,
+                            allow_reorder.then_some(reorder_op.as_str()),
+                            details.as_ref(),
+                            sdo.as_ref(),
+                            &auto_expand,
+                            detail_compact,
+                        )
+                    } else {
+                        let visible: Vec<Value> = rows
+                            .iter()
+                            .filter(|r| r[key].as_str().unwrap_or("其他") == effective)
+                            .cloned()
+                            .collect();
+                        build_table_view(
+                            &c,
+                            &cols,
+                            &visible,
+                            allow_reorder.then_some(reorder_op.as_str()),
+                            details.as_ref(),
+                            sdo.as_ref(),
+                            &auto_expand,
+                            detail_compact,
+                        )
+                    };
+                    return view()
+                        .flex()
+                        .flex_col()
+                        .w_full()
+                        .gap_2p5()
+                        .child(view().w_full().child(tab_bar))
+                        .child(table_body)
+                        .into_element();
+                }
+            }
+            if subgroup_by.is_none() {
+                return build_single_level_grouped_table_view(
+                    &c,
+                    &cols,
+                    rows,
+                    key,
+                    toc_for_groups,
+                    allow_reorder.then_some(reorder_op.as_str()),
+                    details.as_ref(),
+                    sdo.as_ref(),
+                    &auto_expand,
+                    detail_compact,
+                );
+            }
             let mut sub_order = 0u32;
             let mut groups = view().flex().flex_col().w_full().gap_4();
             for group in rows.chunk_by(|a, b| a[key] == b[key]) {
@@ -653,33 +766,18 @@ fn substitute_row_placeholders(template: &Value, row: &Value) -> Value {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_table_view(
-    ctx: &StudioCtx,
-    cols: &[Value],
-    rows: &[Value],
-    reorder_op: Option<&str>,
-    details: Option<&HashMap<String, DetailCard>>,
-    sdo: Option<&SdoInlineTable>,
-    auto_expand: &BTreeSet<String>,
-    detail_compact: bool,
-) -> AnyElement {
-    let drag = reorder_op.map(|op| FaultDrag::new(rows, op));
-    let has_any_details = details.is_some_and(|map| {
-        rows.iter()
-            .any(|r| r["id"].as_str().is_some_and(|id| map.contains_key(id)))
-    });
+fn build_table_header(cols: &[Value], reorder: bool) -> nsh_core::element::View {
     let mut hdr = view()
         .flex()
         .flex_row()
         .items_center()
-        .px_3()
-        .py_2()
+        .px_3p5()
+        .py_1p5()
         .bg(pal::card_subtle())
         .border_b_1()
         .border_color(pal::BORDER);
 
-    if reorder_op.is_some() {
+    if reorder {
         hdr = hdr.child(view().w(px(26.)).flex_shrink_0());
     }
     let col_count = cols.len();
@@ -702,6 +800,144 @@ fn build_table_view(
             t.w(px(w)).flex_shrink_0()
         });
     }
+    hdr
+}
+
+fn render_inline_section_band(
+    toc: Option<&PageTocRegistry>,
+    sub_order: u32,
+    title: String,
+    with_top_border: bool,
+) -> AnyElement {
+    let band = view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .px_3p5()
+        .py_1p5()
+        .bg(pal::card_subtle())
+        .when(with_top_border, |v| {
+            v.border_t_1().border_color(pal::BORDER)
+        })
+        .border_b_1()
+        .border_color(pal::BORDER);
+    if let Some(reg) = toc {
+        let entry_id = reg.alloc_id();
+        let highlight = reg.highlight(entry_id);
+        let blk_ord = reg.block_order;
+        let anchor_ref = element_ref();
+        let reg_layout = reg.clone();
+        let reg_clean = reg.clone();
+        let label_layout = title.clone();
+        cleanup(move || {
+            reg_clean.unregister(entry_id);
+        });
+        band.element_ref(&anchor_ref)
+            .on_layout(
+                move |_: &nsh_core::geometry::Bounds<nsh_core::geometry::Points>| {
+                    reg_layout.register_entry(
+                        entry_id,
+                        blk_ord,
+                        sub_order,
+                        1,
+                        None,
+                        label_layout.clone(),
+                        anchor_ref,
+                    );
+                },
+            )
+            .child(
+                text(title)
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(move || highlight.tint(pal::TEXT_SECONDARY, pal::brand_ink(), 1.0)),
+            )
+            .into_element()
+    } else {
+        band.child(
+            text(title)
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(pal::TEXT_SECONDARY),
+        )
+        .into_element()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_single_level_grouped_table_view(
+    ctx: &StudioCtx,
+    cols: &[Value],
+    rows: &[Value],
+    group_key: &str,
+    toc: Option<&PageTocRegistry>,
+    reorder_op: Option<&str>,
+    details: Option<&HashMap<String, DetailCard>>,
+    sdo: Option<&SdoInlineTable>,
+    auto_expand: &BTreeSet<String>,
+    detail_compact: bool,
+) -> AnyElement {
+    let has_any_details = details.is_some_and(|map| {
+        rows.iter()
+            .any(|r| r["id"].as_str().is_some_and(|id| map.contains_key(id)))
+    });
+    let hdr = build_table_header(cols, reorder_op.is_some());
+    let mut body = view().flex().flex_col().w_full();
+    let mut sub_order = 0u32;
+    for group in rows.chunk_by(|a, b| a[group_key] == b[group_key]) {
+        let group_title = group[0][group_key].as_str().unwrap_or("其他").to_owned();
+        sub_order += 1;
+        let drag = reorder_op.map(|op| FaultDrag::new(group, op));
+        body = body
+            .child(render_inline_section_band(
+                toc,
+                sub_order,
+                group_title,
+                sub_order > 1,
+            ))
+            .child(build_flat_rows_view(
+                ctx,
+                cols,
+                group.iter(),
+                drag,
+                details,
+                sdo,
+                auto_expand,
+                has_any_details,
+                detail_compact,
+            ));
+    }
+    view()
+        .flex()
+        .flex_col()
+        .w_full()
+        .rounded_md()
+        .border_1()
+        .border_color(pal::BORDER)
+        .overflow_hidden()
+        .child(hdr)
+        .child(body)
+        .into_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_table_view(
+    ctx: &StudioCtx,
+    cols: &[Value],
+    rows: &[Value],
+    reorder_op: Option<&str>,
+    details: Option<&HashMap<String, DetailCard>>,
+    sdo: Option<&SdoInlineTable>,
+    auto_expand: &BTreeSet<String>,
+    detail_compact: bool,
+) -> AnyElement {
+    let drag = reorder_op.map(|op| FaultDrag::new(rows, op));
+    let has_any_details = details.is_some_and(|map| {
+        rows.iter()
+            .any(|r| r["id"].as_str().is_some_and(|id| map.contains_key(id)))
+    });
+    let hdr = build_table_header(cols, reorder_op.is_some());
 
     view()
         .flex()
@@ -954,24 +1190,48 @@ fn render_plain_cell(
         .and_then(|tk| row[tk].as_str())
         .map(str::to_owned)
         .unwrap_or_else(|| value_to_plain_str(&row[key]));
-    text(if val_txt.is_empty() {
-        "-".into()
+    let shown = if val_txt.is_empty() {
+        "-".to_owned()
     } else {
-        val_txt
-    })
-    .text_xs()
-    .when(col["nowrap"] == true, |t| t.whitespace_nowrap())
-    .when(col["monospace"] == true, |t| t.font_family(pal::FONT_MONO))
-    .when(col["monospace"] == true || col["tabular"] == true, |t| {
-        t.app_class("tabular-nums")
-    })
-    .font_weight(if tone == "primary" {
-        FontWeight::MEDIUM
+        val_txt.clone()
+    };
+    let show_tip = val_txt.chars().count() > 24;
+    let tip_txt = val_txt;
+    let lbl = text(shown)
+        .w_full()
+        .whitespace_nowrap()
+        .truncate()
+        .text_xs()
+        .when(col["monospace"] == true, |t| t.font_family(pal::FONT_MONO))
+        .when(col["monospace"] == true || col["tabular"] == true, |t| {
+            t.app_class("tabular-nums")
+        })
+        .font_weight(if tone == "primary" {
+            FontWeight::MEDIUM
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(fg);
+    if show_tip {
+        view()
+            .w_full()
+            .min_w(px(0.0))
+            .tooltip(
+                view()
+                    .max_w(px(420.0))
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(5.0))
+                    .bg(pal::POPOVER_BG)
+                    .border_1()
+                    .border_color(pal::control_border())
+                    .child(text(tip_txt).text_xs().text_color(pal::TEXT_PRIMARY)),
+            )
+            .child(lbl)
+            .into_element()
     } else {
-        FontWeight::NORMAL
-    })
-    .text_color(fg)
-    .into_element()
+        lbl.into_element()
+    }
 }
 
 fn column_control_width(col: &Value, col_width: f32, is_last: bool) -> f32 {
@@ -995,6 +1255,7 @@ fn build_flat_rows_view<'a>(
     has_any_details: bool,
     detail_compact: bool,
 ) -> AnyElement {
+    let row_padding = f32::from(crate::ui::theme::live::current().layout.row_padding);
     let mut body = view().flex().flex_col().w_full();
     let mut rows = rows.peekable();
     let mut index = 0;
@@ -1018,8 +1279,8 @@ fn build_flat_rows_view<'a>(
             .flex()
             .flex_row()
             .items_center()
-            .px_3()
-            .py_1p5()
+            .px_3p5()
+            .py(px(row_padding))
             .when(zebra, |v| v.bg(pal::TABLE_ZEBRA));
         if let Some(drag) = &drag {
             let heights = drag.heights.clone();
@@ -1211,6 +1472,74 @@ fn build_flat_rows_view<'a>(
                 }
             } else if col["display"].as_str() == Some("status_icon") {
                 render_status_icon_cell(col, r, key)
+            } else if col["display"].as_str() == Some("pill") {
+                let val_txt = col["readonlyTextKey"]
+                    .as_str()
+                    .and_then(|tk| r[tk].as_str().map(str::to_owned))
+                    .unwrap_or_else(|| value_to_plain_str(&r[key]));
+                let display = if val_txt.trim().is_empty() {
+                    "-".to_owned()
+                } else {
+                    val_txt
+                };
+                let ctrl_w = column_control_width(col, w, is_last);
+                view()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .child(
+                        view()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .max_w(px(ctrl_w))
+                            .min_w(px(0.0))
+                            .px_2()
+                            .py_0p5()
+                            .rounded(px(6.0))
+                            .bg(pal::MUTED_BG)
+                            .border_1()
+                            .border_color(pal::BORDER)
+                            .overflow_hidden()
+                            .tooltip(
+                                view()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(5.0))
+                                    .bg(pal::POPOVER_BG)
+                                    .border_1()
+                                    .border_color(pal::control_border())
+                                    .child(
+                                        text(display.clone())
+                                            .text_xs()
+                                            .text_color(pal::TEXT_PRIMARY),
+                                    ),
+                            )
+                            .child(
+                                text(display)
+                                    .min_w(px(0.0))
+                                    .truncate()
+                                    .app_class("tabular-nums")
+                                    .font_family(pal::FONT_MONO)
+                                    .text_xs()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal::TEXT_PRIMARY),
+                            ),
+                    )
+                    .into_element()
+            } else if col["display"].as_str() == Some("readonly_box") {
+                let val_txt = col["readonlyTextKey"]
+                    .as_str()
+                    .and_then(|tk| r[tk].as_str().map(str::to_owned))
+                    .unwrap_or_else(|| value_to_plain_str(&r[key]));
+                let ctrl_w = column_control_width(col, w, is_last);
+                view()
+                    .w_full()
+                    .max_w(px(ctrl_w))
+                    .child(text_input_box(&val_txt, "-", true, |_| {}))
+                    .into_element()
             } else {
                 render_plain_cell(col, r, key, tone, fg)
             };
@@ -1484,8 +1813,8 @@ mod tests {
     #[test]
     fn sdo_table_search_filters_faults_and_auto_expands_matching_details() {
         let rows = vec![
-            json!({"id": "fault-phase_loss", "codeHex": "0x0101", "displayName": "电机缺相", "reason": "缺相"}),
-            json!({"id": "fault-motor_overtemperature", "codeHex": "0x0102", "displayName": "电机过温", "reason": "温度过高"}),
+            json!({"id": "fault-phase_loss", "codeHex": "0x2320", "displayName": "电机缺相", "reason": "缺相"}),
+            json!({"id": "fault-motor_overtemperature", "codeHex": "0x4310", "displayName": "电机过温", "reason": "温度过高"}),
         ];
         let details = collect_detail_cards(&[
             json!({
@@ -1631,13 +1960,11 @@ mod tests {
         .expect("fault page json");
         let blocks = fault["blocks"].as_array().unwrap();
         let fault_cols = blocks[1]["children"][0]["columns"].as_array().unwrap();
-        let bit_col = fault_cols.iter().find(|c| c["key"] == "bitLabel").unwrap();
+        assert!(fault_cols.iter().all(|c| c["key"] != "bitLabel"));
         let name_col = fault_cols
             .iter()
             .find(|c| c["key"] == "displayName")
             .unwrap();
-        assert!(bit_col["width"].as_f64().unwrap() >= 160.0);
-        assert_eq!(bit_col["nowrap"], true);
         assert!(name_col["width"].as_f64().unwrap() >= 250.0);
         assert_eq!(name_col["nowrap"], true);
 

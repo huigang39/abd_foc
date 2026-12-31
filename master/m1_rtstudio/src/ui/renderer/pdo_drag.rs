@@ -188,7 +188,7 @@ impl PdoDrag {
         });
     }
 
-    pub(super) fn source(&self, card: View, ctx: &StudioCtx, key: String, label: String) -> View {
+    pub(crate) fn source(&self, card: View, ctx: &StudioCtx, key: String, label: String) -> View {
         let start = ctx.clone();
         let end = ctx.clone();
         let drag = self.drag;

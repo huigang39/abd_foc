@@ -1,4 +1,5 @@
 #include "variable_monitor_runtime.h"
+
 int main(void) {
     ethercat_task_init();
     for (;;) {

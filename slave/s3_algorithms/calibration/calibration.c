@@ -82,16 +82,15 @@ __attribute__((weak)) void encoder_nonlinearity_step(DriveState *drive, uint32_t
 }
 #endif
 
-static bool positive(float value) {
-    return isfinite(value) && value > 0.0f;
-}
+#include "math_constants.h"
 
 bool calibration_validate(const CalibrationConfig *cal) {
-    if (!cal || !positive(cal->ramp_s) || !positive(cal->start_s) || cal->start_s < cal->ramp_s ||
-        !positive(cal->sweep_s) || !positive(cal->hold_s) || !positive(cal->repeat_tolerance_rad) ||
-        !positive(cal->reverse_tolerance_rad) || !positive(cal->output_min_ratio) ||
-        !positive(cal->output_max_ratio) || cal->output_max_ratio < cal->output_min_ratio ||
-        !positive(cal->coherence_min) || cal->coherence_min > 1.0f)
+    if (!cal || !positive_f32(cal->ramp_s) || !positive_f32(cal->start_s) ||
+        cal->start_s < cal->ramp_s || !positive_f32(cal->sweep_s) || !positive_f32(cal->hold_s) ||
+        !positive_f32(cal->repeat_tolerance_rad) || !positive_f32(cal->reverse_tolerance_rad) ||
+        !positive_f32(cal->output_min_ratio) || !positive_f32(cal->output_max_ratio) ||
+        cal->output_max_ratio < cal->output_min_ratio || !positive_f32(cal->coherence_min) ||
+        cal->coherence_min > 1.0f)
         return false;
     return true;
 }

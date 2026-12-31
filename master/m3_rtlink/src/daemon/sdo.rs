@@ -1947,7 +1947,7 @@ pub(super) fn dispatch(shared: &StateMutex, method: &str, params: &Value) -> Res
             return Err("正在清除故障, 请等待设备确认".into());
         }
         if matches!(method, "sdo.save" | "sdo.restore") && state.disable_available() {
-            return Err("请先失能后再写入或重置 SDO".into());
+            return Err("请先失能后再保存或重置 SDO".into());
         }
         if method == "sdo.write"
             && state.disable_available()

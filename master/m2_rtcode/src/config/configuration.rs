@@ -13,17 +13,27 @@ mod tests {
     #[test]
     fn normalization_preserves_explicit_observer_settings() {
         let mut document = json!({"instances": {
-            "algo-control": {"parameters": {}},
+            "hw-drivers": {"parameters": {"torqueCapability": "present"}},
+            "algo-control": {"parameters": {
+                "controlLoops": ["torque"],
+                "torqueDobGain": 1,
+                "torqueDobCutoffHz": 16,
+                "torqueDobLimitNm": 6
+            }},
             "algo-observer": {"parameters": {"children": [
-                {"type": "torque_dob", "parameters": {"gain": 1, "cutoffHz": 16, "limitNm": 6}}
+                {"type": "flux", "compiled": true, "enabled": true, "parameters": {"pllBandwidthHz": 75}}
             ]}}
         }});
         normalize_project(&mut document);
-        let observer = "/instances/algo-observer/parameters/children/0/parameters/limitNm";
-        assert_eq!(document.pointer(observer), Some(&json!(6)));
-        *document.pointer_mut(observer).unwrap() = json!(8);
+        let observer = "/instances/algo-observer/parameters/children/0/parameters/pllBandwidthHz";
+        let dob_limit = "/instances/algo-control/parameters/torqueDobLimitNm";
+        assert_eq!(document.pointer(observer), Some(&json!(75)));
+        assert_eq!(document.pointer(dob_limit), Some(&json!(6)));
+        *document.pointer_mut(observer).unwrap() = json!(80);
+        *document.pointer_mut(dob_limit).unwrap() = json!(8);
         normalize_project(&mut document);
-        assert_eq!(document.pointer(observer), Some(&json!(8)));
+        assert_eq!(document.pointer(observer), Some(&json!(80)));
+        assert_eq!(document.pointer(dob_limit), Some(&json!(8)));
     }
 
     #[test]
@@ -33,13 +43,12 @@ mod tests {
             .iter()
             .filter_map(|o| o["value"].as_str())
             .collect();
-        assert_eq!(mcu_options, vec!["HPM5E3Y", "PSC3M5", "STM32H745"]);
+        assert_eq!(mcu_options, vec!["HPM5E3Y", "STM32H745"]);
 
         let reg = crate::platforms::registry();
         let platform_ids: Vec<&str> = reg.platforms.iter().map(|p| p.id.as_str()).collect();
         assert!(platform_ids.contains(&"stm32h7"));
         assert!(platform_ids.contains(&"hpm5e"));
-        assert!(platform_ids.contains(&"psc3"));
         assert_eq!(
             crate::platforms::for_mcu("STM32H745")
                 .as_deref()
@@ -52,20 +61,13 @@ mod tests {
                 .map(|p| p.id.as_str()),
             Some("hpm5e")
         );
-        assert_eq!(
-            crate::platforms::for_mcu("PSC3M5")
-                .as_deref()
-                .map(|p| p.id.as_str()),
-            Some("psc3")
-        );
 
         let board_ids: Vec<&str> = items(&cat["boardPresets"])
             .iter()
             .filter_map(|b| b["id"].as_str())
             .collect();
-        assert!(board_ids.contains(&"neo"));
+        assert!(board_ids.contains(&"fftai"));
         assert!(board_ids.contains(&"ytd-hpm5e3y"));
-        assert!(board_ids.contains(&"psc3-igan"));
         let actuator_ids: Vec<&str> = items(&cat["actuatorPresets"])
             .iter()
             .filter_map(|a| {
@@ -74,7 +76,7 @@ mod tests {
                     .and_then(Value::as_str)
             })
             .collect();
-        assert_eq!(actuator_ids.len(), 27);
+        assert_eq!(actuator_ids.len(), 20);
         for expected in [
             "yita_88p",
             "yita_100p_c",
@@ -112,7 +114,6 @@ pub fn canonical_mcu(raw: &str) -> &str {
     match raw.trim() {
         "STM32H745IIK6" | "STM32H745II" | "STM32H745" => "STM32H745",
         "HPM5E3YIGN1" | "HPM5E3YxGNx" | "HPM5E3Y" => "HPM5E3Y",
-        "PSC3M5FDS2LGQ1" | "PSC3M5" => "PSC3M5",
         other => other,
     }
 }
@@ -254,27 +255,6 @@ pub fn child_definition(module_id: &str, kind: &str) -> std::sync::Arc<Value> {
     super::catalog::child_by_id(module_id, kind)
 }
 
-pub fn peripheral_interface(resource: &Value) -> Option<&'static str> {
-    match string(&resource["kind"]) {
-        "uart" if resource["settings"]["physical"] == "rs485" => Some("rs485"),
-        "uart" => Some("uart"),
-        "spi" => Some("spi"),
-        "i2c" => Some("i2c"),
-        "can" => Some("can"),
-        "adc" => Some("adc"),
-        "timer" if resource["settings"]["mode"] == "encoder" => Some("abz"),
-        _ => None,
-    }
-}
-
-pub fn peripheral_rate_key(resource: &Value) -> Option<&'static str> {
-    match peripheral_interface(resource) {
-        Some("uart" | "rs485" | "can") => Some("bitrate"),
-        Some("spi" | "i2c") => Some("clockHz"),
-        _ => None,
-    }
-}
-
 fn declared_driver(parameters: &Value, prefix: &str) -> Option<Value> {
     let model = string(&parameters[format!("{prefix}Model")]);
     items(&catalog()["devices"])
@@ -316,9 +296,6 @@ fn declared_driver_physical(parameters: &Value, prefix: &str) -> Option<&'static
 }
 
 pub fn field_visible(field: &Value, parameters: &Value) -> bool {
-    if field["hidden"] == true {
-        return false;
-    }
     if let Some(condition) = field["when"].as_array()
         && parameters[string(&condition[0])] != condition[1]
     {
@@ -511,9 +488,6 @@ impl Configuration {
                 }
             }
         }
-        crate::velocity_feedback::validate_shape(
-            &value["instances"]["algo-control"]["parameters"]["velocityFeedback"],
-        )?;
         Ok(Self(value))
     }
 
@@ -562,31 +536,16 @@ impl Configuration {
                 }
             }
         }
-        for driver in items(&parameters["customDrivers"]) {
-            let interface = string(&driver["physical"]);
-            if matches!(interface, "uart" | "rs485")
-                && let Some(resource) = list.iter_mut().find(|r| r["id"] == driver["resource"])
-                && resource["kind"] == "uart"
-            {
-                resource["settings"]["physical"] = json!(interface);
-            }
-        }
         *self.parameters_mut("hw-drivers") = parameters;
         self.set_parameter("hw-peripherals", "resources", resources);
     }
 
     pub fn ensure_common_resources(&mut self) {
         let board = self.parameters_mut("hw-peripherals");
-        let topology = string(&board["currentTopology"]).to_owned();
         let list = board["resources"].as_array_mut().unwrap();
         let mut missing = Vec::new();
         if !list.iter().any(|r| r["preset"] == "phase-current") {
-            let count = match topology.as_str() {
-                "single_shunt" => 1,
-                "two_shunt" => 2,
-                _ => 3,
-            };
-            missing.extend(std::iter::repeat_n("phase-current", count));
+            missing.extend(std::iter::repeat_n("phase-current", 3));
         }
         for preset in ["bus-voltage", "temperature", "pwm"] {
             if !list.iter().any(|r| r["preset"] == preset) {
@@ -647,7 +606,9 @@ impl Project {
         self.motor.gear_ratio = number(&actuator["reducer"]["ratio"]);
         let driver = c.selected("driver");
         self.target.mcu = string(&c.0["target"]["mcu"]).into();
-        self.target.preset = if c.0["target"]["board"] == "NEO" {
+        self.target.preset = if c.0["target"]["board"] == "FFTAI"
+            && canonical_mcu(&self.target.mcu) == "STM32H745"
+        {
             BoardPreset::NeoH745
         } else {
             BoardPreset::Custom
@@ -676,20 +637,15 @@ impl Project {
             self.control.current_kp = std::f64::consts::TAU * bandwidth * self.motor.ld_mh / 1000.0;
             self.control.current_ki = std::f64::consts::TAU * bandwidth * self.motor.resistance_ohm;
         } else {
-            self.control.current_kp = number(&current["kpD"]);
-            self.control.current_ki = number(&current["kiD"]);
+            self.control.current_kp = 0.0;
+            self.control.current_ki = 0.0;
         }
         let motion = c.parameters("algo-control");
-        self.control.mode = match string(&motion["activeMode"]) {
-            "velocity" => ControlMode::Velocity,
-            "impedance" => ControlMode::Pd,
-            _ => ControlMode::Current,
-        };
-        if let Some(mode) = ControlMode::ALL.iter().copied().find(|mode| {
-            c.0["operation"]["mode"] == mode.key() && motion["activeMode"] == mode.design_mode()
-        }) {
-            self.control.mode = mode;
-        }
+        self.control.mode = ControlMode::ALL
+            .iter()
+            .copied()
+            .find(|mode| c.0["operation"]["mode"] == mode.key())
+            .unwrap_or(ControlMode::Current);
         self.control.velocity_kp = number(&motion["velocityKp"]);
         self.control.velocity_ki = number(&motion["velocityKi"]);
         let velocity_hz = crate::schedule::background_frequency_hz(&c.0, "control").unwrap_or(0.0);
@@ -719,11 +675,7 @@ impl Project {
         } else {
             AngleDomain::MotorMechanical
         };
-        self.feedback.direction = if sensors["motorEncoderDirection"] == "negative" {
-            Direction::Negative
-        } else {
-            Direction::Positive
-        };
+        self.feedback.direction = Direction::Positive;
         self.power.gate_pin = string(&sensors["gateDriverEnablePin"]).into();
         self.feedback.output_enabled = sensors["outputEncoderCapability"] == "present";
         self.feedback.output_bits = number(&sensors["outputEncoderBits"]) as u32;

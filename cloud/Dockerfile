@@ -2,6 +2,7 @@ FROM rust:1-bookworm AS builder
 
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
+COPY vendor/nsh-platform-windows ./vendor/nsh-platform-windows
 COPY master/shared ./master/shared
 COPY master/m5_rtcloud ./master/m5_rtcloud
 COPY master/m1_rtstudio/Cargo.toml ./master/m1_rtstudio/Cargo.toml

@@ -59,7 +59,7 @@ fn project(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
         }
         _ => return Err(format!("未知工程操作 {op}")),
     };
-    ctx.request_project(method, params, None, false, Some(tx.clone()));
+    ctx.request_project(method, params, None, None, Some(tx.clone()));
     Ok(None)
 }
 
@@ -150,7 +150,7 @@ fn invoke(ctx: &StudioCtx, cmd: &Value, tx: &Reply) -> Response {
             if ctx.active_job.get_untracked().is_some() {
                 return Err("当前工程任务尚未完成".into());
             }
-            ctx.request_project(method, params.clone(), None, false, Some(tx.clone()));
+            ctx.request_project(method, params.clone(), None, None, Some(tx.clone()));
             return Ok(None);
         }
         ("rtlink", "update.transfer") => {

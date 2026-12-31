@@ -156,47 +156,6 @@ pub mod sensorless {
     }
 }
 
-pub mod velocity_feedback {
-    use serde_json::{Value, json};
-
-    pub fn settings(project: &Value, source: &str) -> Value {
-        project["instances"]["algo-control"]["parameters"]["velocityFeedback"]
-            .get(source)
-            .cloned()
-            .unwrap_or_else(empty)
-    }
-
-    pub fn empty() -> Value {
-        json!({"method":"unselected","bandwidthHz":null,"filterHz":null})
-    }
-
-    pub fn validate_shape(value: &Value) -> Result<(), String> {
-        if value.is_null() {
-            return Ok(());
-        }
-        let sources = value.as_object().ok_or("速度计算配置必须是对象")?;
-        for (source, settings) in sources {
-            if !matches!(source.as_str(), "motor_reduction" | "output_encoder") {
-                return Err("速度计算配置含未知编码器来源".into());
-            }
-            let fields = settings.as_object().ok_or("速度计算参数必须是对象")?;
-            for (key, value) in fields {
-                let valid = match key.as_str() {
-                    "method" => matches!(value.as_str(), Some("unselected" | "pll" | "difference")),
-                    "bandwidthHz" | "filterHz" => {
-                        value.is_null() || value.as_f64().is_some_and(f64::is_finite)
-                    }
-                    _ => false,
-                };
-                if !valid {
-                    return Err(format!("速度计算参数 {source}.{key} 无效"));
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
 pub mod torque_sensor {
     pub const SAMPLE_PERIOD_US: u32 = 1000;
     pub const STARTUP_DELAY_US: u32 = 500_000;

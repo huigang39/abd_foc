@@ -67,8 +67,7 @@ void control_loop_step(DriveState *drive_state, uint32_t elapsed_us) {
         drive_state->held_iq_a = 0;
         motion_state->initialized = false;
         drive_state->motion_requested = false;
-        motion_state->velocity = motion_state->effort = motion_state->forced_velocity =
-            motion_state->position_integral = 0;
+        motion_state->velocity = motion_state->effort = motion_state->position_integral = 0;
         motion_state->busy = motion_state->queued = motion_state->acknowledged = false;
         torque_control_reset_output(&drive_state->torque);
 #include "composition/control_disabled_reset.inc"

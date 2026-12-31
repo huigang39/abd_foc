@@ -29,19 +29,20 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "motor_ntc_model"
         | "encoder_model"
         | "encoder_baud"
+        | "encoder_motor_bits"
+        | "encoder_output_bits"
         | "torque_sensor_model"
         | "torque_sensor_baud"
         | "torque_calibration"
         | "stall_curve" => "actuator",
         "modulation" => "algo-modulation",
-        "torque.controller" | "loop_dividers" => "algo-control",
+        "torque.controller" | "torque.dob" | "loop_dividers" => "algo-control",
         "torque.filter"
         | "torque.tracking_filter_configured"
         | "torque.velocity_cutoff_hz"
         | "torque.output_velocity_cutoff_hz"
-        | "motor_temperature_filter_us"
-        | "inverter_temperature_filter_us" => "algo-filter",
-        "torque.dob" => "algo-observer",
+        | "motor_temperature_cutoff_hz"
+        | "inverter_temperature_cutoff_hz" => "algo-filter",
         "sensorless" => "algo-observer",
         "flux_observer"
         | "flux_observer_enabled"
@@ -50,7 +51,6 @@ fn owner(member: &str) -> Result<&'static str, String> {
         "torque.friction"
         | "torque.cogging"
         | "torque.harmonic_reducer_torque_harmonic"
-        | "torque.vibration_damping"
         | "torque.thermal_gradient"
         | "friction_configured"
         | "cogging_configured"
@@ -102,6 +102,7 @@ fn owner(member: &str) -> Result<&'static str, String> {
         }
         "sample_period_us"
         | "board_ntc_model"
+        | "motor_ntc_divider_ohm"
         | "board_bus_scale"
         | "board_bus_nominal_v"
         | "board_terminal_scale"
@@ -126,6 +127,13 @@ fn owner(member: &str) -> Result<&'static str, String> {
         | "gate_driver_spi_nss"
         | "gate_driver_spi_mosi"
         | "gate_driver_spi_miso"
+        | "gate_driver_source_high_ma"
+        | "gate_driver_sink_high_ma"
+        | "gate_driver_source_low_ma"
+        | "gate_driver_sink_low_ma"
+        | "gate_driver_deadtime_ns"
+        | "gate_driver_vds_mv"
+        | "gate_driver_deglitch_us"
         | "encoder_uart_instance"
         | "encoder_uart_tx"
         | "encoder_uart_rx"
@@ -335,10 +343,12 @@ fn fields(project: &Value, module: &Value) -> Result<Vec<Value>, String> {
                 .unwrap_or(&Value::Null);
             let page = crate::module_layout::page_for_parameter(id, key)
                 .ok_or_else(|| format!("配置参数 {id}.{key} 没有页面归属"))?;
-            Ok(json!({"moduleId":id,"pageId":page.id,"key":key,"type":field["type"],
+            Ok(
+                json!({"moduleId":id,"pageId":page.id,"key":key,"type":field["type"],
                 "unit":crate::configuration::label(&field["unit"]),
-                "label":crate::configuration::label(&field["label"]),"hidden":field["hidden"] == true,
-                "path":format!("/instances/{id}/parameters/{key}"),"value":value}))
+                "label":crate::configuration::label(&field["label"]),"hidden":false,
+                "path":format!("/instances/{id}/parameters/{key}"),"value":value}),
+            )
         })
         .collect()
 }

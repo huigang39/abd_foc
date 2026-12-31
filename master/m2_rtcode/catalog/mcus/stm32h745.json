@@ -5231,7 +5231,7 @@
   "memory": {
     "layout": {
       "mcu": "STM32H745",
-      "board": "NEO",
+      "board": "FFTAI",
       "banks": [
         {
           "id": "internal-flash-1",
@@ -5387,7 +5387,7 @@
         ],
         "budgetKiB": null
       },
-      "motion-calibration": {
+      "calibration": {
         "bankId": "",
         "sectorIds": [],
         "budgetKiB": null
@@ -5397,7 +5397,7 @@
         "sectorIds": [],
         "budgetKiB": null
       },
-      "fault-records": {
+      "logs": {
         "bankId": "",
         "sectorIds": [],
         "budgetKiB": null

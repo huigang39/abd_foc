@@ -3,8 +3,8 @@
 #include "drive_state.h"
 #include "fault.h"
 #include "host.h"
-#include "sdo_internal.h"
 #include "sdo.h"
+#include "sdo_internal.h"
 #include <assert.h>
 #include <math.h>
 #include <stddef.h>
@@ -269,26 +269,26 @@ static void unified_diagnostics(void) {
     d.calibration_error = CAL_REASON_FRICTION_HOT;
     DriveOutput *out = &d.previous_output;
     drive_state_update(&d, out);
-    assert(out->error_code == 0x060e && !out->faults && out->calibration_progress == 0x5f0000u);
+    assert(out->error_code == 0xff4e && !out->faults && out->calibration_progress == 0x5f0000u);
     d.faults = FAULT_CURRENT | FAULT_CONTROL_OSCILLATION;
     drive_state_update(&d, out);
-    assert(out->faults == d.faults && out->error_code == 0x0202);
+    assert(out->faults == d.faults && out->error_code == 0x2310);
     d.calibration_error = 0;
     drive_state_update(&d, out);
-    assert(out->error_code == 0x0202);
+    assert(out->error_code == 0x2310);
     d.faults = FAULT_CONTROL_OSCILLATION;
     drive_state_update(&d, out);
-    assert(out->error_code == 0x0306);
+    assert(out->error_code == 0x8611);
     d.faults = 0;
     d.torque.zero.failed = true;
     d.torque.zero.error = CAL_REASON_TORQUE_ZERO_STD;
     drive_state_update(&d, out);
-    assert(out->error_code == 0x0506 && !out->calibration_progress);
+    assert(out->error_code == 0xff86 && !out->calibration_progress);
     d.torque.zero.failed = false;
     d.calibration_kind = 0;
     d.calibration_error = CAL_REASON_ALIGN_FEEDBACK;
     drive_state_update(&d, out);
-    assert(out->error_code == 0x0413 && out->calibration_progress >> 16 == 6);
+    assert(out->error_code == 0xff26 && out->calibration_progress >> 16 == 6);
     d.calibration_error = 0;
     drive_state_update(&d, out);
     assert(!out->error_code);

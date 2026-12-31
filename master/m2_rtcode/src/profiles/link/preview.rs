@@ -4,64 +4,10 @@ use std::f64::consts::{PI, TAU};
 #[derive(Default)]
 struct Catalog(Vec<Value>);
 
+use rt_shared::divider_options_and_notes;
+
 fn number(value: &Value) -> f64 {
     value.as_f64().unwrap_or(f64::NAN)
-}
-
-fn format_divider_rate(hz: f64) -> String {
-    if !hz.is_finite() || hz <= 0.0 {
-        return String::new();
-    }
-    if hz >= 1000.0 {
-        let khz = hz / 1000.0;
-        let text = format!("{khz:.2}");
-        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-        format!("{trimmed} kHz")
-    } else {
-        let text = format!("{hz:.2}");
-        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-        format!("{trimmed} Hz")
-    }
-}
-
-fn divider_options_and_notes(
-    upstream_hz: f64,
-    current: Option<u64>,
-    min_out_hz: f64,
-    max_div: u64,
-) -> (
-    serde_json::Map<String, Value>,
-    serde_json::Map<String, Value>,
-) {
-    let mut divs: Vec<u64> = [1u64, 2, 4, 5, 8, 10, 20]
-        .into_iter()
-        .filter(|&d| {
-            d <= max_div
-                && (!upstream_hz.is_finite()
-                    || upstream_hz <= 0.0
-                    || upstream_hz / d as f64 >= min_out_hz)
-        })
-        .collect();
-    if let Some(c) = current
-        && !divs.contains(&c)
-    {
-        divs.push(c);
-        divs.sort_unstable();
-    }
-    if divs.is_empty() {
-        divs.push(1);
-    }
-    let mut opts = serde_json::Map::new();
-    let mut notes = serde_json::Map::new();
-    for d in divs {
-        let key = d.to_string();
-        opts.insert(key.clone(), json!(key));
-        let note = format_divider_rate(upstream_hz / d as f64);
-        if !note.is_empty() {
-            notes.insert(key, json!(note));
-        }
-    }
-    (opts, notes)
 }
 
 impl Catalog {
@@ -134,8 +80,6 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             1.0
         };
     let hpm = config["board_hardware_profile"].as_u64() == Some(1);
-    let pwm_timer_code = config["board_pwm_timer"].as_u64().unwrap_or(0) as u32;
-    let enc_uart_inst = config["encoder_uart_instance"].as_u64().unwrap_or(0) as u32;
     let mut rows = Catalog(crate::generator::foc::runtime_sdo::preview(values));
     for row in &mut rows.0 {
         match row["sdoId"].as_u64() {
@@ -157,13 +101,6 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
                 for (id, _, label) in rt_shared::model::status::TORQUE_SENSOR_MODELS {
                     row["options"][id.to_string()] = json!(label);
                 }
-            }
-            Some(0x2106) => {
-                row["options"] = if hpm {
-                    json!({"16":"16 bit"})
-                } else {
-                    json!({"8":"8 bit","10":"10 bit","12":"12 bit","14":"14 bit","16":"16 bit"})
-                };
             }
             Some(0xB102) => {
                 let modes = config["supported_modes"].as_u64().unwrap_or(0);
@@ -201,51 +138,6 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
                 row["options"] = json!({"37":"37"});
                 row["optionNotes"] = json!({"37":"当前位置设零"});
             }
-            Some(0x2403) => {
-                row["options"] = if hpm {
-                    json!({"0":"PWM0"})
-                } else {
-                    json!({"0":"HRTIM1","1":"TIM1","8":"TIM8"})
-                };
-            }
-            Some(storage @ 0x2404..=0x2409) => {
-                let slot = (storage - 0x2404) as usize;
-                if hpm {
-                    row["label"] = json!(format!("PWM0 P{slot}"));
-                    row["options"] = Value::Object(crate::neo_pins::sdo_hpm_pwm_pin_options(slot));
-                } else {
-                    if let Some(label) =
-                        crate::neo_pins::pwm_pin_label_for_timer(pwm_timer_code, slot)
-                    {
-                        row["label"] = json!(label);
-                    }
-                    row["options"] = Value::Object(crate::neo_pins::sdo_pwm_pin_options_for_timer(
-                        pwm_timer_code,
-                        slot,
-                    ));
-                }
-            }
-            Some(0x2107 | 0x2303 | 0x2206) => {
-                row["options"] = Value::Object(if hpm {
-                    crate::neo_pins::sdo_hpm_adc_options()
-                } else {
-                    crate::neo_pins::sdo_adc_options("ADC1")
-                });
-            }
-            Some(0x2108 | 0x2302 | 0x2207) => {
-                row["options"] = Value::Object(if hpm {
-                    crate::neo_pins::sdo_hpm_adc_options()
-                } else {
-                    crate::neo_pins::sdo_adc_options("ADC2")
-                });
-            }
-            Some(0x2109 | 0x2204 | 0x2205) => {
-                row["options"] = Value::Object(if hpm {
-                    crate::neo_pins::sdo_hpm_adc_options()
-                } else {
-                    crate::neo_pins::sdo_adc_options("ADC3")
-                });
-            }
             Some(0x2501) => {
                 row["options"] = if hpm {
                     json!({"0":"分立驱动"})
@@ -253,77 +145,43 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
                     json!({"0":"分立驱动","1":"DRV8353"})
                 };
             }
-            Some(0x2502) => {
-                row["options"] = Value::Object(if hpm {
-                    crate::neo_pins::sdo_hpm_gpio_options()
-                } else {
-                    crate::neo_pins::sdo_gpio_options()
+            Some(0x2502 | 0x2504) => {
+                row["options"] = json!({
+                    "50":"50 mA","100":"100 mA","150":"150 mA","300":"300 mA","350":"350 mA",
+                    "400":"400 mA","450":"450 mA","550":"550 mA","600":"600 mA","650":"650 mA",
+                    "700":"700 mA","850":"850 mA","900":"900 mA","950":"950 mA","1000":"1000 mA"
                 });
             }
-            Some(0x2503) => {
-                row["options"] = json!({"0":"低电平","1":"高电平"});
-            }
-            Some(0x2504) => {
-                row["options"] = json!({"2":"SPI2"});
-            }
-            Some(0x2505) => {
-                row["options"] =
-                    Value::Object(crate::neo_pins::sdo_route_pin_options("SPI2", "SCK"));
+            Some(0x2503 | 0x2505) => {
+                row["options"] = json!({
+                    "100":"100 mA","200":"200 mA","300":"300 mA","600":"600 mA","700":"700 mA",
+                    "800":"800 mA","900":"900 mA","1100":"1100 mA","1200":"1200 mA","1300":"1300 mA",
+                    "1400":"1400 mA","1700":"1700 mA","1800":"1800 mA","1900":"1900 mA","2000":"2000 mA"
+                });
             }
             Some(0x2506) => {
-                row["options"] =
-                    Value::Object(crate::neo_pins::sdo_route_pin_options("SPI2", "NSS"));
+                row["options"] = json!({"50":"50 ns","100":"100 ns","200":"200 ns","400":"400 ns"});
             }
             Some(0x2507) => {
-                row["options"] =
-                    Value::Object(crate::neo_pins::sdo_route_pin_options("SPI2", "MOSI"));
+                row["options"] = json!({
+                    "60":"60 mV","70":"70 mV","80":"80 mV","90":"90 mV","100":"100 mV",
+                    "200":"200 mV","300":"300 mV","400":"400 mV","500":"500 mV","600":"600 mV",
+                    "700":"700 mV","800":"800 mV","900":"900 mV","1000":"1000 mV","1500":"1500 mV",
+                    "2000":"2000 mV"
+                });
             }
             Some(0x2508) => {
-                row["options"] =
-                    Value::Object(crate::neo_pins::sdo_route_pin_options("SPI2", "MISO"));
+                row["options"] = json!({"1":"1 μs","2":"2 μs","4":"4 μs","8":"8 μs"});
             }
             Some(0x2601) => {
                 row["options"] = if hpm {
                     json!({"0":"UART0","4":"UART4"})
                 } else {
-                    json!({"2":"USART2"})
+                    json!({"2":"USART2","3":"USART3"})
                 };
             }
-            Some(0x2602) => {
-                row["options"] = Value::Object(if hpm {
-                    crate::neo_pins::sdo_hpm_uart_pin_options(enc_uart_inst, "TX")
-                } else {
-                    crate::neo_pins::sdo_route_pin_options("USART2", "TX")
-                });
-            }
-            Some(0x2603) => {
-                row["options"] = Value::Object(if hpm {
-                    crate::neo_pins::sdo_hpm_uart_pin_options(enc_uart_inst, "RX")
-                } else {
-                    crate::neo_pins::sdo_route_pin_options("USART2", "RX")
-                });
-            }
-            Some(0x2604) => {
-                row["options"] = Value::Object(if hpm {
-                    crate::neo_pins::sdo_hpm_uart_pin_options(enc_uart_inst, "DE")
-                } else {
-                    crate::neo_pins::sdo_route_pin_options("USART2", "DE")
-                });
-            }
             Some(0x2701) => {
-                row["options"] = json!({"3":"USART3"});
-            }
-            Some(0x2702) => {
-                row["options"] =
-                    Value::Object(crate::neo_pins::sdo_route_pin_options("USART3", "TX"));
-            }
-            Some(0x2703) => {
-                row["options"] =
-                    Value::Object(crate::neo_pins::sdo_route_pin_options("USART3", "RX"));
-            }
-            Some(0x2704) => {
-                row["options"] =
-                    Value::Object(crate::neo_pins::sdo_route_pin_options("USART3", "DE"));
+                row["options"] = json!({"2":"USART2","3":"USART3"});
             }
             Some(0xA201..=0xA206) => {
                 let mut opts = serde_json::Map::new();
@@ -338,7 +196,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             Some(0xC103) => {
                 row["options"] = json!({"1000000":"1 Mbps","2000000":"2 Mbps","4000000":"4 Mbps","5000000":"5 Mbps"});
             }
-            Some(storage @ (0x4201 | 0x4301 | 0x4401 | 0x4502)) => {
+            Some(storage @ (0x4201 | 0x4301 | 0x4401 | 0x4501)) => {
                 let max_div = row["max"].as_f64().unwrap_or(65535.0).floor().max(1.0) as u64;
                 let cur = row["value"]
                     .as_f64()
@@ -347,7 +205,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
                 let upstream_hz = match storage {
                     0x4201 => ctrl_hz,
                     0x4301 | 0x4401 => torque_hz,
-                    0x4502 => velocity_hz,
+                    0x4501 => velocity_hz,
                     _ => f64::NAN,
                 };
                 let (opts, notes) = divider_options_and_notes(upstream_hz, cur, 1.0, max_div);
@@ -380,20 +238,18 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
             last["requiresDisabled"] = json!(true);
             last["requiresReboot"] = json!(true);
         }
-        if config["board_gain_fixed"] != true {
-            rows.add(
-                0x2104,
-                "电流采样",
-                "电流运放增益",
-                "倍",
-                number(&config["board_amp_gain"]),
-                0.001,
-                10000.,
-            );
-            if let Some(last) = rows.0.last_mut() {
-                last["requiresDisabled"] = json!(true);
-                last["requiresReboot"] = json!(true);
-            }
+        rows.add(
+            0x2104,
+            "电流采样",
+            "电流运放增益",
+            "倍",
+            number(&config["board_amp_gain"]),
+            0.001,
+            10000.,
+        );
+        if let Some(last) = rows.0.last_mut() {
+            last["requiresDisabled"] = json!(true);
+            last["requiresReboot"] = json!(true);
         }
         rows.add(
             0x2105,
@@ -411,13 +267,13 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
     }
     let sample_ms = number(&config["sample_period_us"]) * 0.001;
     rows.boolean(
-        0x210A,
+        0x2106,
         "电流采样",
         "每次使能前采集零偏",
         &config["offset_on_enable"],
     );
     rows.add(
-        0x210B,
+        0x2107,
         "电流采样",
         "零偏采样时长",
         "ms",
@@ -430,13 +286,13 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         last["requiresReboot"] = json!(true);
     }
     rows.boolean(
-        0x210C,
+        0x2108,
         "电流采样",
         "采集时开启 PWM",
         &config["offset_pwm_enabled"],
     );
     rows.add(
-        0x210D,
+        0x2109,
         "电流采样",
         "PWM 占空比",
         "%",
@@ -602,7 +458,7 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
     let modes = config["supported_modes"].as_u64().unwrap_or(0);
     if modes & ((1 << 3) | (1 << 7)) != 0 {
         rows.0.push(json!({
-            "sdoId": 0x4501,
+            "sdoId": 0x4502,
             "group": "位置环",
             "label": "全闭环",
             "value": u8::from(config["position"]["full_closed_loop"] == true),
@@ -739,17 +595,17 @@ pub(super) fn from_foc(values: &Value) -> Vec<Value> {
         .map(number)
         .unwrap_or(f64::NAN);
     for (id, key, name) in [
-        (0x8101, "motor_temperature_filter_us", "电机"),
-        (0x8102, "inverter_temperature_filter_us", "驱动板"),
+        (0x8101, "motor_temperature_cutoff_hz", "电机"),
+        (0x8102, "inverter_temperature_cutoff_hz", "驱动板"),
     ] {
-        let us = number(&config[key]);
-        if us > 0. {
+        let hz = number(&config[key]);
+        if hz > 0. {
             rows.add(
                 id,
                 "温度低通滤波器",
                 name,
                 "Hz",
-                1e6 / (TAU * us),
+                hz,
                 0.001,
                 450000. / temp_period,
             );
@@ -878,6 +734,31 @@ fn calibration(rows: &mut Catalog, c: &Value) {
                     velocity,
                 ),
                 (0x9402, "current_a", "q 轴电流限幅", "A", 0.01, current),
+            ],
+        );
+    }
+    if c["torque"]["zero_enabled"] == true {
+        let z = &c["torque"]["zero"];
+        let tol = number(&z["position_tolerance_rad"]);
+        let min_travel = if tol.is_finite() {
+            (4.0 * tol + 0.0001).max(0.025)
+        } else {
+            0.025
+        };
+        rows.fields(
+            z,
+            "力矩传感器零位校准",
+            &[
+                (
+                    0x9501,
+                    "velocity_rad_s",
+                    "校准速度",
+                    "rad/s",
+                    0.001,
+                    velocity,
+                ),
+                (0x9502, "travel_rad", "往返行程", "rad", min_travel, TAU),
+                (0x9503, "current_a", "q 轴电流限幅", "A", 0.01, current),
             ],
         );
     }
@@ -1022,6 +903,51 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
                 (0x4209, "rate_cutoff_hz", "微分低通", "Hz", 0., 450.),
             ],
         );
+        rows.fields(
+            t,
+            "力矩环",
+            &[
+                (
+                    0x420A,
+                    "velocity_cutoff_hz",
+                    "电机轴速度低通",
+                    "Hz",
+                    1.,
+                    200.,
+                ),
+                (
+                    0x420B,
+                    "output_velocity_cutoff_hz",
+                    "输出轴速度低通",
+                    "Hz",
+                    0.,
+                    200.,
+                ),
+            ],
+        );
+    }
+    let sensor_period = number(&t["sensor_period_us"]);
+    if controller["configured"] == true && number(&t["dob"]["inertia_output_kg_m2"]) > 0. {
+        let dt = sensor_period
+            .max(control_us * number(&c["loop_dividers"]["torque"]))
+            .max(1.);
+        rows.fields(
+            &t["dob"],
+            "力矩环",
+            &[
+                (0x420C, "gain", "DOB 增益", "", 0., 1.),
+                (
+                    0x420D,
+                    "cutoff_hz",
+                    "DOB 截止频率",
+                    "Hz",
+                    0.001,
+                    99000. / dt,
+                ),
+                (0x420E, "slew_nm_s", "DOB 变化率限幅", "N·m/s", 0., 1000.),
+                (0x420F, "limit_nm", "DOB 力矩限幅", "N·m", 1e-6, 1e6),
+            ],
+        );
     }
     if controller["configured"] == true
         || c["torque_calibration"]["count"].as_u64().unwrap_or(0) > 0
@@ -1029,7 +955,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
         rows.fields(
             controller,
             "力矩环",
-            &[(0x420C, "limit_nm", "力矩限幅", "N·m", 0., 1e6)],
+            &[(0x4210, "limit_nm", "力矩限幅", "N·m", 0., 1e6)],
         );
     }
     let sensor = t["sensor_enabled"] == true;
@@ -1050,27 +976,6 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
                 &t["residual"],
                 "力矩传感器",
                 &[(0x1405, "noise_nm", "上报零点噪声带", "N·m", 0., 0.1)],
-            );
-        }
-        if t["vibration_damping"]["configured"] == true {
-            rows.fields(
-                &t["vibration_damping"],
-                "振动抑制",
-                &[
-                    (0x7401, "gain", "力矩比例增益", "", 0., 10.),
-                    (0x7402, "rate_gain", "力矩微分阻尼", "s", 0., 0.05),
-                    (
-                        0x7403,
-                        "velocity_gain",
-                        "电机轴交流速度阻尼",
-                        "N·m·s/rad",
-                        0.,
-                        200.,
-                    ),
-                    (0x7404, "highpass_hz", "高通滤波截止频率", "Hz", 0.1, 20.),
-                    (0x7405, "lowpass_hz", "低通滤波截止频率", "Hz", 5., 200.),
-                    (0x7406, "limit_nm", "力矩限幅", "N·m", 0., 30.),
-                ],
             );
         }
         if t["thermal_gradient"]["configured"] == true {
@@ -1109,22 +1014,6 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             );
         }
     }
-    let sensor_period = number(&t["sensor_period_us"]);
-    if number(&t["dob"]["inertia_output_kg_m2"]) > 0. {
-        let dt = sensor_period
-            .max(control_us * number(&c["loop_dividers"]["torque"]))
-            .max(1.);
-        rows.fields(
-            &t["dob"],
-            "负载力矩扰动观测器",
-            &[
-                (0x6202, "gain", "增益", "", 0., 1.),
-                (0x6201, "cutoff_hz", "截止频率", "Hz", 0.001, 99000. / dt),
-                (0x6203, "slew_nm_s", "变化率限幅", "N·m/s", 0., 1000.),
-                (0x6204, "limit_nm", "力矩限幅", "N·m", 1e-6, 1e6),
-            ],
-        );
-    }
     if c["friction_configured"] == true {
         rows.fields(
             &t["friction"],
@@ -1155,34 +1044,6 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
             ],
         );
     }
-    if sensor
-        || c["friction_configured"] == true
-        || c["friction_identification_enabled"] == true
-        || number(&t["friction"]["gain"]) > 0.
-    {
-        rows.fields(
-            t,
-            "力矩环",
-            &[
-                (
-                    0x420A,
-                    "velocity_cutoff_hz",
-                    "电机轴速度低通",
-                    "Hz",
-                    1.,
-                    200.,
-                ),
-                (
-                    0x420B,
-                    "output_velocity_cutoff_hz",
-                    "输出轴速度低通",
-                    "Hz",
-                    0.,
-                    200.,
-                ),
-            ],
-        );
-    }
     let filter = &t["filter"];
     if number(&filter["cutoff_hz"]) > 0. {
         rows.fields(
@@ -1201,7 +1062,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
     if t["tracking_filter_configured"] == true {
         rows.fields(
             filter,
-            "谐波减速机力矩动态陷波器",
+            "谐波减速机力矩倍频动态陷波器",
             &[(0x8309, "tracking_q", "Q", "", 0.1, 1000.)],
         );
         for (idx, order) in filter["motor_orders"]
@@ -1213,7 +1074,7 @@ fn torque_parameters(rows: &mut Catalog, c: &Value, t: &Value, control_us: f64) 
         {
             rows.add(
                 0x8301 + idx as u32,
-                "谐波减速机力矩动态陷波器",
+                "谐波减速机力矩倍频动态陷波器",
                 &format!("倍频 {}", idx + 1),
                 "",
                 number(order),

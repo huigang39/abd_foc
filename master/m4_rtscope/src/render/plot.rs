@@ -300,10 +300,6 @@ pub fn plot_rect_with_top(width: f32, height: f32, top_padding: f32) -> PlotRect
     )
 }
 
-pub fn plot_rect(width: f32, height: f32) -> PlotRect {
-    plot_rect_with_top(width, height, 12.0)
-}
-
 pub fn mini_rect(plot: PlotRect) -> PlotRect {
     PlotRect::from_min_max(
         plot.max_x - 154.0,
@@ -419,14 +415,6 @@ fn simplify_polyline_into(
             out.push(point);
         }
     }
-}
-
-pub fn simplify_polyline(points: &[(f32, f32)], tolerance: f32) -> Vec<(f32, f32)> {
-    let mut keep = Vec::new();
-    let mut pending = Vec::new();
-    let mut out = Vec::new();
-    simplify_polyline_into(points, tolerance, &mut keep, &mut pending, &mut out);
-    out
 }
 
 pub fn overview_bounds(curves: &[PlotCurve<'_>]) -> Option<((f64, f64), (f64, f64))> {

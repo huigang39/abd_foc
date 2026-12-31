@@ -8,7 +8,6 @@ const TorqueSensorDriver *const torque_sensor_drivers[] = {
     [TORQUE_SENSOR_LD] = &torque_sensor_driver_ld,
     [TORQUE_SENSOR_SMH] = &torque_sensor_driver_smh,
     [TORQUE_SENSOR_KW] = &torque_sensor_driver_kw,
-    [TORQUE_SENSOR_XH] = &torque_sensor_driver_xh,
 };
 const size_t torque_sensor_driver_count =
     sizeof(torque_sensor_drivers) / sizeof(torque_sensor_drivers[0]);
@@ -216,37 +215,44 @@ static void test_service_and_resume_resync(void) {
     assert(torque_sensor_start(&cfg, 100000000u, 1000u));
     torque_sensor_resume(1000u);
 
+    uint32_t errs = 0u;
     uart_error_flag = true;
-    assert(torque_sensor_take_errors(1500u) == 0u);
+    (void)torque_sensor_sample_and_take_errors(1500u, &errs);
+    assert(errs == 0u);
     torque_sensor_service(2000u);
     assert(!uart_error_flag && uart_recover_count >= 2u);
-    assert(torque_sensor_take_errors(2000u) == 0u);
+    (void)torque_sensor_sample_and_take_errors(2000u, &errs);
+    assert(errs == 0u);
 
     uint8_t frame[14];
     build_ld_frame(12.5f, frame);
     queue_bytes(frame + 6, 8u, 2500u);
     queue_bytes(frame, sizeof(frame), 3000u);
     torque_sensor_service(3000u);
-    assert(torque_sensor_take_errors(3000u) == 0u);
-    TorqueSensorSnapshot sample = torque_sensor_sample(3000u);
+    TorqueSensorSnapshot sample = torque_sensor_sample_and_take_errors(3000u, &errs);
+    assert(errs == 0u);
     assert(sample.valid && fabsf(sample.torque_nm - 12.5f) < 1e-5f);
 
     torque_sensor_resume(100000u);
     uart_error_flag = true;
-    assert(torque_sensor_take_errors(100500u) == 0u);
+    (void)torque_sensor_sample_and_take_errors(100500u, &errs);
+    assert(errs == 0u);
     torque_sensor_service(101000u);
-    assert(torque_sensor_take_errors(101000u) == 0u);
+    (void)torque_sensor_sample_and_take_errors(101000u, &errs);
+    assert(errs == 0u);
     queue_bytes(frame + 4, 10u, 101500u);
     queue_bytes(frame, sizeof(frame), 102000u);
     torque_sensor_service(102000u);
-    assert(torque_sensor_take_errors(102000u) == 0u);
-    sample = torque_sensor_sample(102000u);
+    sample = torque_sensor_sample_and_take_errors(102000u, &errs);
+    assert(errs == 0u);
     assert(sample.valid && fabsf(sample.torque_nm - 12.5f) < 1e-5f);
 
     uart_error_flag = true;
-    assert((torque_sensor_take_errors(102500u) & TORQUE_SENSOR_TRANSPORT) != 0u);
+    (void)torque_sensor_sample_and_take_errors(102500u, &errs);
+    assert((errs & TORQUE_SENSOR_TRANSPORT) != 0u);
     torque_sensor_service(103000u);
-    assert((torque_sensor_take_errors(103000u) & TORQUE_SENSOR_TRANSPORT) != 0u);
+    (void)torque_sensor_sample_and_take_errors(103000u, &errs);
+    assert((errs & TORQUE_SENSOR_TRANSPORT) != 0u);
 }
 
 int main(void) {

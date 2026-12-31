@@ -1,2 +1,1 @@
-    else
-        ok = false;
+else ok = false;

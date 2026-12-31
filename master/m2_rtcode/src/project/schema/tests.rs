@@ -1,26 +1,26 @@
 use super::*;
 
 #[test]
-fn psc3_preserves_image_sectors_when_saving_and_reopening() {
+fn hpm5e_preserves_image_sectors_when_saving_and_reopening() {
     let legacy = json!({
         "schema": SCHEMA_V1,
         "schemaVersion": 1,
-        "board": {"mcu": "PSC3M5"},
+        "board": {"mcu": "HPM5E3Y"},
         "actuator": {},
         "firmware": {"memory": {"placementMode": "firmware", "placements": {}}}
     });
     let mut internal = expand_project(&legacy);
-    let expected = crate::configuration::mcu_definition("PSC3M5")["memory"]["firmware"].clone();
+    let expected = crate::configuration::mcu_definition("HPM5E3Y")["memory"]["firmware"].clone();
     assert_eq!(internal["memory"]["firmware"], expected);
-    let image = json!({"bankId": "flash", "sectorIds": ["s0", "s1", "s2"], "budgetKiB": 48});
-    internal["memory"]["firmware"]["cm33"] = image.clone();
+    let image = json!({"bankId": "xpi0", "sectorIds": ["s0", "s1", "s2"], "budgetKiB": 12});
+    internal["memory"]["firmware"]["rv32"] = image.clone();
     let mut saved = compact_project(&internal);
     assert_eq!(
-        saved["firmware"]["memory"]["coreImages"]["cm33"]["sectorRange"],
+        saved["firmware"]["memory"]["coreImages"]["rv32"]["sectorRange"],
         json!(["s0", "s2"])
     );
     let reopened = expand_project(&saved);
-    assert_eq!(reopened["memory"]["firmware"]["cm33"], image);
+    assert_eq!(reopened["memory"]["firmware"]["rv32"], image);
     saved["firmware"]["memory"]["coreImages"] = json!({});
     assert_eq!(expand_project(&saved)["memory"]["firmware"], json!({}));
     saved["firmware"]["memory"]["placementMode"] = json!("layers");

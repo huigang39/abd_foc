@@ -119,7 +119,7 @@ def run(bin_dir: Path, neo_project: Path, yita_project: Path, work: Path) -> Non
                         c.invoke(
                             "rtlink",
                             "test.inject_fault",
-                            {"faultBits": 2, "errorCode": 0x0202, "persistent": False},
+                            {"faultBits": 2, "errorCode": 0x2310, "persistent": False},
                             allow_error=True,
                         )
                         time.sleep(0.06)

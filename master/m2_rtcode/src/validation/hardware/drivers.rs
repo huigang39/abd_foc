@@ -22,19 +22,6 @@ const COMMAND_KEYS: [&str; 21] = [
     "statusMask",
     "statusExpected",
 ];
-const INTERFACES: [&str; 11] = [
-    "unselected",
-    "adc",
-    "spi",
-    "i2c",
-    "uart",
-    "rs485",
-    "abz",
-    "ssi",
-    "biss",
-    "can",
-    "custom",
-];
 const SERIAL: [&str; 7] = ["spi", "uart", "rs485", "i2c", "ssi", "biss", "can"];
 fn hex_count(value: &Value) -> Option<usize> {
     let s = value.as_str()?;
@@ -47,7 +34,9 @@ fn hex_count(value: &Value) -> Option<usize> {
 }
 pub(super) fn check_shape(p: &Value) -> Result<(), String> {
     for role in array(&catalog()["sensorRoles"]) {
-        let commands = &p[format!("{}Commands", text(&role["prefix"]))];
+        let Some(commands) = p.get(format!("{}Commands", text(&role["prefix"]))) else {
+            continue;
+        };
         super::super::shape::unique_rows(commands, 4, "驱动命令")?;
         let mut data = 0;
         for command in array(commands) {
@@ -100,38 +89,14 @@ pub(super) fn check_shape(p: &Value) -> Result<(), String> {
             return Err("每个通道最多一条主数据指令".into());
         }
     }
-    let custom = p.get("customDrivers").cloned().unwrap_or_else(|| json!([]));
-    super::super::shape::unique_rows(&custom, 64, "其他驱动")?;
-    for driver in array(&custom) {
-        exact(
-            driver,
-            &[
-                "id",
-                "name",
-                "model",
-                "interface",
-                "resource",
-                "enabled",
-                "bitrate",
-            ],
-        )?;
-        if ["id", "name", "model", "interface", "resource"]
-            .iter()
-            .any(|key| !string(&driver[key], 160))
-            || !INTERFACES.contains(&text(&driver["interface"]))
-            || !numeric(&driver["bitrate"])
-            || !driver["enabled"].is_boolean()
-        {
-            return Err("其他驱动的字段类型或选项无效".into());
-        }
-    }
     Ok(())
 }
 fn command_issues(p: &Value, role: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
     let prefix = text(&role["prefix"]);
     let commands_key = format!("{prefix}Commands");
-    if p[text(&role["capability"])] != "present"
+    if p.get(&commands_key).is_none()
+        || p[text(&role["capability"])] != "present"
         || role["id"] == "gate"
             && matches!(
                 text(&p["gateDriverModel"]),
@@ -143,7 +108,7 @@ fn command_issues(p: &Value, role: &Value) -> Vec<Value> {
         || prefix == "torqueSensor"
             && matches!(
                 text(&p["torqueSensorModel"]).trim_start_matches("MC_TOR_SENSOR_"),
-                "KW" | "LD" | "SMH" | "XH"
+                "KW" | "LD" | "SMH"
             )
         || !SERIAL.contains(&text(&p[format!("{prefix}Interface")]))
     {
@@ -242,11 +207,64 @@ fn command_issues(p: &Value, role: &Value) -> Vec<Value> {
     }
     issues
 }
+
+fn wire_equal(p: &Value) -> bool {
+    let a = array(&p["motorEncoderCommands"]);
+    let b = array(&p["outputEncoderCommands"]);
+    !a.is_empty()
+        && a.len() == b.len()
+        && a.iter().any(|c| c["purpose"] == "data")
+        && a.iter().zip(b).all(|(a, b)| {
+            [
+                "purpose",
+                "mode",
+                "requestHex",
+                "headerHex",
+                "footerHex",
+                "frameBytes",
+                "checksum",
+                "checksumStart",
+                "periodUs",
+                "startupDelayUs",
+            ]
+            .iter()
+            .all(|key| a[key] == b[key])
+        })
+}
+
+fn shared_encoder_bus(p: &Value, resources: &[Value]) -> bool {
+    if p["encoderCapability"] != "present" || p["outputEncoderCapability"] != "present" {
+        return false;
+    }
+    let motor = &p["motorEncoderResource"];
+    let output = &p["outputEncoderResource"];
+    let a = resources.iter().find(|r| &r["id"] == motor);
+    let b = resources.iter().find(|r| &r["id"] == output);
+    let same = motor == output
+        || a.zip(b).is_some_and(|(a, b)| {
+            a["kind"] == "uart"
+                && b["kind"] == "uart"
+                && !text(&a["instance"]).is_empty()
+                && a["instance"] == b["instance"]
+        });
+    let model = |value: &Value| match text(value) {
+        "MC_ENCODER_GW_OUTER" | "GW 外圈" | "GW Outer" | "gongwang" | "弓望" => Some(("gw", 0)),
+        "MC_ENCODER_GW_INNER" | "GW 内圈" | "GW Inner" => Some(("gw", 1)),
+        "MC_ENCODER_DPT_OUTER" => Some(("dpt", 0)),
+        "MC_ENCODER_DPT_INNER" => Some(("dpt", 1)),
+        _ => None,
+    };
+    same && (model(&p["motorEncoderModel"])
+        .zip(model(&p["outputEncoderModel"]))
+        .is_some_and(|(a, b)| a.0 == b.0 && a.1 != b.1)
+        || !text(motor).is_empty() && wire_equal(p))
+}
+
 pub(super) fn validate(project: &Value) -> Vec<Value> {
     let mut issues = Vec::new();
     let p = parameters(project, "hw-drivers");
     let resources = array(&parameters(project, "hw-peripherals")["resources"]);
-    let shared = crate::generator::drivers::shared(p, resources);
+    let shared = shared_encoder_bus(p, resources);
     let mut users = Vec::<(String, String, &Value, String)>::new();
     for role in array(&catalog()["sensorRoles"]) {
         issues.extend(command_issues(p, role));
@@ -428,83 +446,6 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "error",
                 "使能信号引脚已被其他外设占用, 需要 GPIO 输出",
             );
-        }
-    }
-    for driver in array(&p["customDrivers"]) {
-        if driver["enabled"] != true {
-            continue;
-        }
-        let id = text(&driver["id"]);
-        let mut add = |suffix: &str, level: &str, message: &str| {
-            let mut value = issue(
-                &format!("custom-driver-{id}-{suffix}"),
-                level,
-                "其他驱动配置",
-                message,
-                "hw-drivers",
-                "customDrivers",
-            );
-            value["itemId"] = id.into();
-            issues.push(value);
-        };
-        let interface = text(&driver["interface"]);
-        if text(&driver["model"]).trim().is_empty() {
-            add("model", "pending", "请填写器件型号");
-        }
-        if interface == "unselected" {
-            add("interface", "pending", "通信方式待确定");
-        }
-        let candidates = resources
-            .iter()
-            .filter(|r| {
-                known(&r["instance"])
-                    && (interface == "custom" || resources::compatible(r, interface))
-            })
-            .collect::<Vec<_>>();
-        let explicit = candidates
-            .iter()
-            .find(|r| r["id"] == driver["resource"])
-            .copied();
-        let available = candidates
-            .iter()
-            .filter(|r| {
-                !users.iter().any(|(_, _, used, _)| {
-                    used["kind"] == r["kind"] && used["instance"] == r["instance"]
-                })
-            })
-            .copied()
-            .collect::<Vec<_>>();
-        if explicit.is_none() && available.len() != 1 {
-            add(
-                "resource",
-                "pending",
-                "需要配置或明确选择独立且兼容的外设接口",
-            );
-        }
-        if matches!(
-            interface,
-            "uart" | "rs485" | "can" | "spi" | "i2c" | "ssi" | "biss"
-        ) {
-            if driver["bitrate"].is_null() {
-                add("bitrate", "pending", "外设速率待配置");
-            } else if driver["bitrate"].as_f64().is_some_and(|v| v <= 0.0) {
-                add("bitrate", "error", "外设速率必须为正数");
-            }
-        }
-        add(
-            "adapter",
-            "pending",
-            "自定义通信协议, 解析和固件调用尚未接入",
-        );
-        if let Some(resource) = resources.iter().find(|r| {
-            r["id"] == driver["resource"] && known(&r["instance"]) && r["instance"] != "none"
-        }) {
-            users.push((
-                format!("custom-driver-{id}"),
-                "customDrivers".into(),
-                resource,
-                id.into(),
-            ));
         }
     }
     for (owner, key, resource, custom_id) in &users {

@@ -197,9 +197,6 @@ pub(crate) fn builtin_interface(prefix: &str, model: &str) -> String {
     String::new()
 }
 pub(crate) fn sensor_field_visible(field: &Value, params: &Value) -> bool {
-    if field["hidden"] == true {
-        return false;
-    }
     let cat = catalog();
     let Some(role) = array(&cat["sensorRoles"])
         .iter()
@@ -225,7 +222,7 @@ pub(crate) fn sensor_field_visible(field: &Value, params: &Value) -> bool {
     }
     if role["id"] == "gate"
         && params["gateDriverModel"] == "discrete"
-        && ["Interface", "Resource", "Commands", "TimeoutUs", "Bitrate"]
+        && ["Interface", "Resource"]
             .iter()
             .any(|suffix| key == format!("{prefix}{suffix}"))
     {
@@ -253,7 +250,6 @@ pub(crate) fn motion_loop_ids(params: &Value) -> Vec<String> {
                 array(&params["controlLoops"]).contains(&item["id"])
             } else {
                 array(&params["supportedModes"]).contains(&item["mode"])
-                    || params["activeMode"] == item["mode"]
                     || array(&item["keys"])
                         .iter()
                         .any(|key| !params[text(key)].is_null())
@@ -263,14 +259,16 @@ pub(crate) fn motion_loop_ids(params: &Value) -> Vec<String> {
         .collect()
 }
 pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) -> bool {
-    if field["hidden"] == true {
-        return false;
-    }
     if let Some(core) = field["exceptionCore"].as_str() {
         return mcu(project)
             .is_some_and(|m| array(&m["cores"]).iter().any(|item| item["id"] == core));
     }
     let params = parameters(project, module);
+    if let Some(condition) = field["when"].as_array()
+        && params[text(&condition[0])] != condition[1]
+    {
+        return false;
+    }
     if let Some(modes) = field["operationModes"].as_array() {
         return modes
             .iter()
@@ -298,7 +296,6 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
         return false;
     }
     match module {
-        "algo-current" if key == "forcedAngleRad" => params["angleSource"] == "forced",
         "hw-drivers" => sensor_field_visible(field, params),
         "app-state"
             if key.starts_with("cia402")
@@ -309,14 +306,6 @@ pub(crate) fn parameter_visible(project: &Value, module: &str, field: &Value) ->
         }
         "algo-observer" if key == "startupStrategy" => observer_uses_model_angle(project),
         "app-sdo" if key == "zeroSamples" => !array(&params["zeroing"]).is_empty(),
-        "algo-calibration" if key == "maxCurrentA" => {
-            array(&params["procedures"]).iter().any(|value| {
-                matches!(
-                    value.as_str(),
-                    Some("electrical_zero" | "hall" | "friction")
-                )
-            })
-        }
         _ => true,
     }
 }
@@ -421,27 +410,6 @@ pub(crate) fn fixed_function(child: &Value) -> Option<Value> {
     };
     functions.iter().find(|d| d["id"] == id).cloned()
 }
-pub(crate) fn legacy_child(child: &Value) -> bool {
-    if matches!(text(&child["type"]), "smo" | "flux") {
-        return false;
-    }
-    if array(&metadata()["fixedFunctions"])
-        .iter()
-        .any(|d| d["id"] == child["type"])
-    {
-        return false;
-    }
-    let fixed = match text(&child["type"]) {
-        "friction" => Some("feedback.velocity"),
-        "angle_delay" => Some("feedback.angle"),
-        "current_calibration" => Some("sampling.current"),
-        _ => None,
-    };
-    !fixed.is_some_and(|source| {
-        (child["routing"].get("source").is_none() || child["routing"]["source"] == source)
-            && no_custom_outputs(child)
-    })
-}
 pub(crate) fn child_visible(child: &Value, field: &Value) -> bool {
     if child["type"] == "current_calibration"
         && child["parameters"]["captureOnEnable"] != true
@@ -450,9 +418,6 @@ pub(crate) fn child_visible(child: &Value, field: &Value) -> bool {
         return false;
     }
     let options = &field[3];
-    if options["hidden"] == true {
-        return false;
-    }
     if options["when"].is_array()
         && child["parameters"][text(&options["when"][0])] != options["when"][1]
     {
@@ -464,41 +429,6 @@ pub(crate) fn child_visible(child: &Value, field: &Value) -> bool {
         return false;
     }
     field[0] != "pwmDutyPercent" || child["parameters"]["pwmEnabled"] == true
-}
-pub(crate) fn signal_label(project: &Value, reference: &str) -> String {
-    if let Some(signal) = array(&metadata()["signals"])
-        .iter()
-        .find(|signal| signal["id"] == reference)
-    {
-        return text(&signal["label"]).into();
-    }
-    if let Some(tail) = reference.strip_prefix("instance:")
-        && let Some((id, port)) = tail.rsplit_once(':')
-    {
-        for module in ["algo-observer", "algo-filter", "algo-compensator"] {
-            if let Some(child) = array(&parameters(project, module)["children"])
-                .iter()
-                .find(|child| child["id"] == id)
-            {
-                if let Some(name) = child["outputNames"][port]
-                    .as_str()
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    return name.trim().into();
-                }
-                return format!(
-                    "{} · {}",
-                    text(&child["name"]),
-                    match port {
-                        "angle" => "角度",
-                        "velocity" => "角速度",
-                        _ => "输出",
-                    }
-                );
-            }
-        }
-    }
-    reference.into()
 }
 pub(crate) fn observer_uses_model_angle(project: &Value) -> bool {
     if matches!(
@@ -596,12 +526,6 @@ pub(crate) fn observer_uses_model_angle(project: &Value) -> bool {
                     .any(|key| trace(text(&child["routing"][key]), &nodes, &mut vec![]))
         })
 }
-pub(crate) fn legacy_consumers(project: &Value) -> Vec<Value> {
-    array(&metadata()["consumerSignals"]).iter().filter_map(|spec|{let reference=&parameters(project,text(&spec["moduleId"]))[text(&spec["paramKey"])];if reference.is_null()||matches!(reference.as_str(),Some(""|"default")){None}else{Some(json!({"moduleId":spec["moduleId"],"paramKey":spec["paramKey"],"label":spec["label"],"reference":reference,"signalLabel":signal_label(project,text(reference))}))}}).collect()
-}
-pub(crate) fn legacy_observer(project: &Value) -> Vec<Value> {
-    array(&metadata()["observerOutputs"]).iter().filter_map(|field|{let reference=&parameters(project,"algo-observer")[text(&field[0])];if reference.is_null()||matches!(reference.as_str(),Some(""|"none")){None}else{Some(json!({"moduleId":"algo-observer","key":field[0],"label":field[1],"reference":reference,"signalLabel":signal_label(project,text(reference))}))}}).collect()
-}
 
 pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
     if !project["instances"].is_object() {
@@ -609,7 +533,6 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
     }
     let mut entries = Vec::new();
     let mut functions = Vec::new();
-    let mut legacy = Vec::new();
     for module in array(&catalog()["modules"]) {
         let id = text(&module["id"]);
         let instance = &project["instances"][id];
@@ -632,9 +555,6 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
                     }
                 }
                 functions.push(function);
-            }
-            if legacy_child(child) {
-                legacy.push(json!({"moduleId":id,"childId":child["id"],"type":child["type"],"routing":child["routing"],"outputNames":child.get("outputNames").cloned().unwrap_or(json!({}))}));
             }
             let base = json!({"moduleId":id,"moduleTitle":module["title"],"childId":child["id"],"childTitle":definition.as_ref().map(|d|d["title"].clone()).unwrap_or_else(||child["name"].clone()),"apply":"control-boundary"});
             let mut switch = base.clone();
@@ -718,25 +638,8 @@ pub fn runtime_configuration(project: &Value) -> Result<Value, String> {
             entries.push(entry);
         }
     }
-    let mut motion = json!({});
-    let cat = catalog();
-    if let Some(module) = array(&cat["modules"])
-        .iter()
-        .find(|m| m["id"] == "algo-control")
-    {
-        for field in array(&module["params"]).iter().filter(|field| {
-            field["type"] != "signal-reference"
-                && !entries.iter().any(|entry| {
-                    entry["moduleId"] == "algo-control" && entry["key"] == field["key"]
-                })
-        }) {
-            if let Some(value) = parameters(project, "algo-control").get(text(&field["key"])) {
-                motion[text(&field["key"])] = value.clone();
-            }
-        }
-    }
     Ok(
-        json!({"schemaVersion":1,"kind":"runtime-configuration","deviceBinding":"pending","entries":entries,"functions":functions,"legacyConfiguration":{"motion":motion},"legacyBindings":{"consumers":legacy_consumers(project),"observer":legacy_observer(project),"algorithms":legacy}}),
+        json!({"schemaVersion":1,"kind":"runtime-configuration","deviceBinding":"pending","entries":entries,"functions":functions}),
     )
 }
 

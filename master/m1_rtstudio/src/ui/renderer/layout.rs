@@ -120,12 +120,11 @@ pub(super) fn render_card_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         Some(
             dynamic(move || {
                 let txt = with_tracked_data(&c_rt, false, false, |dc| dc.interpolate(&raw_right));
-                text(txt)
-                    .app_class("tabular-nums")
-                    .text_xs()
-                    .font_family(pal::FONT_MONO)
-                    .text_color(pal::TEXT_MUTED)
-                    .into_element()
+                if txt.trim().is_empty() {
+                    view().into_element()
+                } else {
+                    header_pill(txt)
+                }
             })
             .into_element(),
         )

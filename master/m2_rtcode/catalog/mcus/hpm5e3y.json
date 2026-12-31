@@ -2380,14 +2380,14 @@
         ],
         "budgetKiB": null
       },
-      "motion-calibration": {
+      "calibration": {
         "bankId": "xpi0",
         "sectorIds": [
           "s254"
         ],
         "budgetKiB": null
       },
-      "fault-records": {
+      "logs": {
         "bankId": "xpi0",
         "sectorIds": [
           "s255"

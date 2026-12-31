@@ -4,13 +4,13 @@ use crate::ui::{
     state::StudioCtx,
     theme::{icon_svg, pal},
     widgets::{
-        BtnTone, action_btn, choice_bar_reactive, compact_icon_btn, editable_input, num_input_box,
-        status_badge, text_input_box,
+        BtnTone, action_btn, choice_bar_reactive, compact_icon_btn_stateful, num_input_box,
+        status_badge, text_input_box, value_slider_box_opts,
     },
 };
 use nsh_base::{button, tab, tabs};
 use nsh_core::{
-    element::{blocking, element_ref, set_interval},
+    element::{blocking, set_interval},
     prelude::*,
 };
 use rtlink::ts1000::{
@@ -41,8 +41,9 @@ pub struct ZhifangBenchState {
     pub show_addr: Signal<bool>,
     pub desired_cylinder_lock: Signal<bool>,
     pub target_unit: Signal<ZhifangControlMode>,
+    pub target_value: Signal<f64>,
+    pub target_interacting: Signal<bool>,
     pub target_input: Signal<String>,
-    pub target_input_gen: Signal<u64>,
     pub retained_error: Signal<Option<Rc<ZhifangLogEntry>>>,
     pub logs: Signal<Rc<Vec<ZhifangLogEntry>>>,
     pub scanned_symbols: Signal<Rc<Vec<AdsSymbolInfo>>>,
@@ -109,8 +110,9 @@ impl ZhifangBenchState {
             show_addr: signal(false),
             desired_cylinder_lock: signal(false),
             target_unit: signal(ZhifangControlMode::Speed),
-            target_input: signal(String::new()),
-            target_input_gen: signal(1),
+            target_value: signal(0.0),
+            target_interacting: signal(false),
+            target_input: signal("0".into()),
             retained_error: signal(None),
             logs: signal(Rc::new(Vec::new())),
             scanned_symbols: signal(Rc::new(Vec::new())),
@@ -118,10 +120,40 @@ impl ZhifangBenchState {
         }
     }
 
+    pub fn set_target_value(&self, val: f64) {
+        let clean = if !val.is_finite() || val.abs() < 1e-12 {
+            0.0
+        } else {
+            val
+        };
+        self.target_value.set(clean);
+        self.target_input
+            .set(crate::ui::format::format_smart_num(clean));
+    }
+
+    pub fn set_target_draft_str(&self, raw: &str) {
+        let trimmed = raw.trim();
+        self.target_input.set(trimmed.to_owned());
+        let cleaned = trimmed
+            .strip_suffix("deg")
+            .or_else(|| trimmed.strip_suffix('°'))
+            .or_else(|| trimmed.strip_suffix("rpm"))
+            .or_else(|| trimmed.strip_suffix("N.m"))
+            .or_else(|| trimmed.strip_suffix("N·m"))
+            .or_else(|| trimmed.strip_suffix("Nm"))
+            .unwrap_or(trimmed)
+            .trim();
+        if let Ok(val) = cleaned.parse::<f64>()
+            && val.is_finite()
+        {
+            self.target_value
+                .set(if val.abs() < 1e-12 { 0.0 } else { val });
+        }
+    }
+
     pub fn clear_target_draft(&self) {
-        self.target_input.set(String::new());
-        self.target_input_gen
-            .set(self.target_input_gen.get_untracked().wrapping_add(1));
+        self.target_value.set(0.0);
+        self.target_input.set("0".into());
     }
 
     pub fn switch_target_unit(&self, mode: ZhifangControlMode) {
@@ -173,7 +205,9 @@ impl ZhifangBenchState {
             } else if !snap.connected {
                 self.desired_cylinder_lock.set(false);
             }
-            self.target_unit.set(snap.selected_mode);
+            if self.target_unit.get_untracked() != snap.selected_mode {
+                self.target_unit.set(snap.selected_mode);
+            }
             self.status.set(Rc::new(snap));
         }
     }
@@ -280,6 +314,7 @@ impl ZhifangBenchState {
     }
 
     pub fn connect_smart_async(&self, ctx: &StudioCtx) {
+        self.show_addr.set(false);
         let cfg = self.status.get_untracked().config.clone();
         self.spawn_orch_step(ctx, "连接台架", false, move |orch| {
             let mut snap = orch.call(
@@ -354,37 +389,22 @@ impl ZhifangBenchState {
         self.spawn_orch_step(ctx, label, false, move |orch| {
             let mut snap = orch.call("rtlink", "bench.zhifang_poll", json!({}))?;
             ensure_stopped_orch(orch, &mut snap)?;
-            ensure_claimed_orch(orch, &mut snap)?;
+            if lock {
+                ensure_claimed_orch(orch, &mut snap)?;
+            } else {
+                let _ = ensure_claimed_orch(orch, &mut snap);
+            }
             orch.call("rtlink", "bench.zhifang_cylinder", json!({"lock": lock}))
         });
     }
 
     pub fn submit_target_smart_async(&self, ctx: &StudioCtx) {
         let mode = self.target_unit.get_untracked();
-        let raw = self.target_input.get_untracked();
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            ctx.push_keyed_toast(BENCH_TOAST_KEY, "warning", "请输入目标值", "");
+        let val = self.target_value.get_untracked();
+        if !val.is_finite() {
+            ctx.push_keyed_toast(BENCH_TOAST_KEY, "warning", "输入的数值无效", "");
             return;
         }
-        let cleaned = trimmed
-            .strip_suffix("deg")
-            .or_else(|| trimmed.strip_suffix('°'))
-            .or_else(|| trimmed.strip_suffix("rpm"))
-            .or_else(|| trimmed.strip_suffix("N.m"))
-            .or_else(|| trimmed.strip_suffix("N·m"))
-            .or_else(|| trimmed.strip_suffix("Nm"))
-            .unwrap_or(trimmed)
-            .trim();
-        let Ok(val) = cleaned
-            .parse::<f64>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or(())
-        else {
-            ctx.push_keyed_toast(BENCH_TOAST_KEY, "warning", "输入的数值无效", trimmed);
-            return;
-        };
         self.spawn_orch_step(ctx, "下发目标", false, move |orch| {
             let mut snap = orch.call("rtlink", "bench.zhifang_poll", json!({}))?;
             ensure_claimed_orch(orch, &mut snap)?;
@@ -452,6 +472,7 @@ impl ZhifangBenchState {
             "autoPoll": self.auto_poll.get_untracked(),
             "busyOp": self.busy_op.get_untracked(),
             "targetUnit": self.target_unit.get_untracked(),
+            "targetValue": self.target_value.get_untracked(),
             "targetInput": self.target_input.get_untracked(),
             "retainedError": self.retained_error.get_untracked().as_deref(),
             "logCount": self.logs.get_untracked().len(),
@@ -571,9 +592,6 @@ fn animated_toggle_btn(
             let (lbl, ico, tone) = content_memo.get();
             let fg = palette_for_tone(tone).fg;
             view()
-                .app_class(
-                    "transition-all duration-150 ease-out starting:opacity-0 starting:scale-95",
-                )
                 .flex()
                 .flex_row()
                 .items_center()
@@ -597,51 +615,126 @@ fn animated_toggle_btn(
         .into_element()
 }
 
-fn readout_tile_reactive(label: &str, value_memo: Memo<String>, unit: &str) -> AnyElement {
-    view()
+fn readout_tile_reactive(
+    ctx: &StudioCtx,
+    label: &'static str,
+    channel_id: &'static str,
+    drag_label: &'static str,
+    ch_col: AdaptiveColor,
+    value_memo: Memo<String>,
+    unit: &'static str,
+) -> AnyElement {
+    let active_channels = ctx.active_scope_channels;
+    let scope_active = computed(move || active_channels.get().iter().any(|c| c == channel_id));
+    let c_drag = ctx.clone();
+    let c_press = ctx.clone();
+
+    let card = view()
+        .app_class(crate::ui::theme::SUBCARD_HOVER_CLASS)
         .flex()
         .flex_col()
         .flex_1()
-        .min_w(px(120.0))
-        .p_3()
+        .min_w(px(0.0))
+        .p_2p5()
         .gap_1p5()
         .rounded_lg()
         .bg(pal::card_bg())
-        .border_1()
-        .border_color(pal::BORDER)
+        .border(px(1.5))
+        .border_color(move || {
+            if scope_active.get() {
+                ch_col.opacity(0.85)
+            } else {
+                pal::BORDER
+            }
+        })
+        .hover(move |h| h.border_color(ch_col).bg(pal::CARD_HOVER_BG))
         .child(
-            text(label.to_owned())
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(pal::TEXT_SECONDARY),
+            view()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1p5()
+                .min_w(px(0.0))
+                .child(
+                    view()
+                        .relative()
+                        .size(px(7.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(dynamic(move || {
+                            let vis = scope_active.get();
+                            view()
+                                .relative()
+                                .size(px(if vis { 7.0 } else { 5.5 }))
+                                .when(vis, |d| {
+                                    d.child(
+                                        view()
+                                            .pointer_events(PointerEvents::None)
+                                            .absolute()
+                                            .inset(px(-2.0))
+                                            .rounded_full()
+                                            .bg(ch_col.opacity(0.26)),
+                                    )
+                                })
+                                .child(
+                                    view()
+                                        .size(px(if vis { 7.0 } else { 5.5 }))
+                                        .rounded_full()
+                                        .bg(ch_col)
+                                        .opacity(if vis { 1.0 } else { 0.55 }),
+                                )
+                        })),
+                )
+                .child(
+                    text(label)
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal::TEXT_SECONDARY),
+                ),
         )
         .child(
             view()
                 .flex()
                 .flex_row()
                 .items_baseline()
-                .gap_1p5()
+                .gap_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .child(
                     text(move || value_memo.get())
                         .app_class("tabular-nums transition-colors duration-150 ease-out")
                         .font_family(pal::FONT_MONO)
-                        .text_size(px(24.0))
+                        .text_size(px(19.0))
                         .font_weight(FontWeight::BOLD)
+                        .whitespace_nowrap()
                         .text_color(pal::TEXT_PRIMARY),
                 )
                 .child(
-                    text(unit.to_owned())
-                        .text_sm()
+                    text(unit)
+                        .text_xs()
+                        .font_family(pal::FONT_MONO)
                         .font_weight(FontWeight::MEDIUM)
+                        .whitespace_nowrap()
                         .text_color(pal::TEXT_MUTED),
                 ),
-        )
+        );
+
+    c_drag
+        .pdo_drag
+        .source(card, &c_drag, channel_id.to_owned(), drag_label.to_owned())
+        .cursor(Cursor::Pointer)
+        .on_press(move || {
+            c_press.toggle_pdo_channel_in_active_scope(channel_id);
+        })
         .into_element()
 }
 
 pub(super) fn render_zhifang_dock_panel(ctx: &StudioCtx, state: HardwareTestState) -> AnyElement {
     let bench = state.zhifang_bench;
     let c_top = ctx.clone();
+    let c_read = ctx.clone();
     let c_cmd = ctx.clone();
 
     view()
@@ -650,7 +743,7 @@ pub(super) fn render_zhifang_dock_panel(ctx: &StudioCtx, state: HardwareTestStat
         .w_full()
         .gap_3()
         .child(render_top_bar(&c_top, bench))
-        .child(render_readouts(bench))
+        .child(render_readouts(&c_read, bench))
         .child(render_control_card(&c_cmd, bench))
         .into_element()
 }
@@ -745,18 +838,17 @@ fn render_top_bar(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyElement {
                 .items_center()
                 .justify_between()
                 .w_full()
+                .h(px(26.0))
                 .child(dynamic(move || {
                     let (lbl, tone) = badge_memo.get();
-                    view()
-                        .app_class("transition-all duration-150 ease-out starting:opacity-0")
-                        .child(status_badge(lbl, tone))
-                        .into_element()
+                    status_badge(lbl, tone)
                 }))
                 .child(
                     view()
                         .flex()
                         .flex_row()
                         .items_center()
+                        .h(px(26.0))
                         .gap_1p5()
                         .child(dynamic(move || {
                             let (show_rst, dis_rst) = fault_memo.get();
@@ -764,38 +856,39 @@ fn render_top_bar(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyElement {
                                 return view().into_element();
                             }
                             let c_r = c_rst.clone();
-                            view()
-                                .app_class(
-                                    "transition-all ease-spring-[520,36] starting:opacity-0 starting:scale-90",
-                                )
-                                .child(action_btn(
-                                    "复位",
-                                    Some("rotate-ccw"),
-                                    BtnTone::Outline,
-                                    dis_rst,
-                                    move || {
-                                        bench.invoke_async(
-                                            &c_r,
-                                            "bench.zhifang_reset_alarm",
-                                            json!({}),
-                                            "故障复位",
-                                            false,
-                                        );
-                                    },
-                                ))
-                                .into_element()
+                            action_btn(
+                                "复位",
+                                Some("rotate-ccw"),
+                                BtnTone::Outline,
+                                dis_rst,
+                                move || {
+                                    bench.invoke_async(
+                                        &c_r,
+                                        "bench.zhifang_reset_alarm",
+                                        json!({}),
+                                        "故障复位",
+                                        false,
+                                    );
+                                },
+                            )
                         }))
                         .child(dynamic(move || {
-                            if connected_memo.get() {
-                                return view().into_element();
-                            }
-                            let active = bench.show_addr.get();
+                            let connected = connected_memo.get();
+                            let active = !connected && bench.show_addr.get();
                             view()
                                 .app_class("transition-transform duration-200 ease-out")
                                 .rotate(if active { deg(60.0) } else { deg(0.0) })
-                                .child(compact_icon_btn("settings", "台架地址", active, move || {
-                                    bench.show_addr.set(!active);
-                                }))
+                                .child(compact_icon_btn_stateful(
+                                    "settings",
+                                    "台架地址",
+                                    active,
+                                    connected,
+                                    move || {
+                                        if !bench.status.get_untracked().connected {
+                                            bench.show_addr.set(!active);
+                                        }
+                                    },
+                                ))
                                 .into_element()
                         })),
                 ),
@@ -885,7 +978,18 @@ fn state_sync_port(ctx: &StudioCtx, port: u16) {
     hw.update_bench_rig(|r| r.ads_port = port.max(1));
 }
 
-fn render_readouts(bench: ZhifangBenchState) -> AnyElement {
+fn render_readouts(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyElement {
+    let pos_memo = computed(move || {
+        let st = bench.status.get();
+        if !st.connected || !st.position_read_available {
+            return "-".into();
+        }
+        st.feedback
+            .as_ref()
+            .and_then(|f| f.position_deg)
+            .map(|p| format!("{p:.1}"))
+            .unwrap_or_else(|| "-".into())
+    });
     let spd_memo = computed(move || {
         let st = bench.status.get();
         match (st.connected, st.feedback.as_ref()) {
@@ -900,36 +1004,39 @@ fn render_readouts(bench: ZhifangBenchState) -> AnyElement {
             _ => "-".into(),
         }
     });
-    let show_pos_memo = computed(move || {
-        let st = bench.status.get();
-        st.connected
-            && st.position_read_available
-            && st.feedback.as_ref().and_then(|f| f.position_deg).is_some()
-    });
-    let pos_memo = computed(move || {
-        let st = bench.status.get();
-        st.feedback
-            .as_ref()
-            .and_then(|f| f.position_deg)
-            .map(|p| format!("{p:.1}"))
-            .unwrap_or_else(|| "-".into())
-    });
 
     view()
         .flex()
         .flex_row()
-        .flex_wrap()
         .w_full()
-        .gap_2p5()
-        .child(readout_tile_reactive("转速", spd_memo, "rpm"))
-        .child(readout_tile_reactive("扭矩", trq_memo, "N·m"))
-        .child(dynamic(move || {
-            if show_pos_memo.get() {
-                readout_tile_reactive("位置", pos_memo, "°")
-            } else {
-                view().into_element()
-            }
-        }))
+        .gap_2()
+        .child(readout_tile_reactive(
+            ctx,
+            "位置",
+            "zhifang_position_deg",
+            "台架位置",
+            AdaptiveColor::rgb(0x0284c7, 0x38bdf8),
+            pos_memo,
+            "°",
+        ))
+        .child(readout_tile_reactive(
+            ctx,
+            "速度",
+            "zhifang_speed_rpm",
+            "台架速度",
+            AdaptiveColor::rgb(0x059669, 0x34d399),
+            spd_memo,
+            "rpm",
+        ))
+        .child(readout_tile_reactive(
+            ctx,
+            "力矩",
+            "zhifang_torque_nm",
+            "台架力矩",
+            AdaptiveColor::rgb(0xd97706, 0xfbbf24),
+            trq_memo,
+            "N·m",
+        ))
         .into_element()
 }
 
@@ -995,7 +1102,7 @@ fn render_cylinder_switcher(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyEle
                     })
                 })
                 .on_press(move || {
-                    if !cyl_disabled.get_untracked() && is_locked.get_untracked() {
+                    if !cyl_disabled.get_untracked() {
                         bench.set_cylinder_smart_async(&c_unlock, false);
                     }
                 })
@@ -1037,7 +1144,7 @@ fn render_cylinder_switcher(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyEle
                     })
                 })
                 .on_press(move || {
-                    if !cyl_disabled.get_untracked() && !is_locked.get_untracked() {
+                    if !cyl_disabled.get_untracked() {
                         bench.set_cylinder_smart_async(&c_lock, true);
                     }
                 })
@@ -1059,11 +1166,24 @@ fn render_cylinder_switcher(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyEle
 }
 
 fn render_control_card(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyElement {
-    let pos_avail = computed(move || bench.status.get().position_write_available);
-    let unit_memo = computed(move || match bench.target_unit.get() {
-        ZhifangControlMode::Speed => "rpm",
-        ZhifangControlMode::Torque => "N·m",
-        ZhifangControlMode::Position => "°",
+    let slider_cfg_memo = computed(move || {
+        let st = bench.status.get();
+        let mode = bench.target_unit.get();
+        let (cap, default_span, unit) = match mode {
+            ZhifangControlMode::Position => {
+                let c = st.config.max_position_deg.max(1.0);
+                (c, 180.0_f64.min(c), "deg")
+            }
+            ZhifangControlMode::Speed => {
+                let c = st.config.max_speed_rpm.max(1.0);
+                (c, 300.0_f64.min(c), "rpm")
+            }
+            ZhifangControlMode::Torque => {
+                let c = st.config.max_torque_nm.max(0.1);
+                (c, 20.0_f64.min(c), "N·m")
+            }
+        };
+        (st.connected, mode, cap, default_span, unit)
     });
     let send_btn_memo = computed(move || {
         let st = bench.status.get();
@@ -1088,10 +1208,14 @@ fn render_control_card(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyElement 
     });
 
     let c_mode = ctx.clone();
-    let c_enter = ctx.clone();
     let c_send = ctx.clone();
     let c_zero = ctx.clone();
     let c_cyl = ctx.clone();
+    let current_mode = move || match bench.target_unit.get() {
+        ZhifangControlMode::Position => "position".to_owned(),
+        ZhifangControlMode::Speed => "speed".to_owned(),
+        ZhifangControlMode::Torque => "torque".to_owned(),
+    };
 
     view()
         .flex()
@@ -1103,32 +1227,13 @@ fn render_control_card(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyElement 
         .bg(pal::card_bg())
         .border_1()
         .border_color(pal::BORDER)
-        .child(dynamic(move || {
-            let has_pos = pos_avail.get();
-            let c_m = c_mode.clone();
-            let current_mode = move || match bench.target_unit.get() {
-                ZhifangControlMode::Speed => "speed".to_owned(),
-                ZhifangControlMode::Torque => "torque".to_owned(),
-                ZhifangControlMode::Position => "position".to_owned(),
-            };
-            if has_pos {
-                choice_bar_reactive(
-                    current_mode,
-                    &[("speed", "速度"), ("torque", "力矩"), ("position", "位置")],
-                    false,
-                    true,
-                    move |v| bench.select_mode_smart_async(&c_m, ZhifangControlMode::parse(&v)),
-                )
-            } else {
-                choice_bar_reactive(
-                    current_mode,
-                    &[("speed", "速度"), ("torque", "力矩")],
-                    false,
-                    true,
-                    move |v| bench.select_mode_smart_async(&c_m, ZhifangControlMode::parse(&v)),
-                )
-            }
-        }))
+        .child(choice_bar_reactive(
+            current_mode,
+            &[("position", "位置"), ("speed", "速度"), ("torque", "力矩")],
+            false,
+            true,
+            move |v| bench.select_mode_smart_async(&c_mode, ZhifangControlMode::parse(&v)),
+        ))
         .child(
             view()
                 .flex()
@@ -1136,45 +1241,23 @@ fn render_control_card(ctx: &StudioCtx, bench: ZhifangBenchState) -> AnyElement 
                 .items_center()
                 .w_full()
                 .gap_2()
-                .child(
-                    view()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .flex_1()
-                        .h(px(34.0))
-                        .px_3()
-                        .gap_2()
-                        .rounded(px(8.0))
-                        .bg(pal::field_bg())
-                        .border_1()
-                        .border_color(pal::FIELD_BORDER)
-                        .child(dynamic(move || {
-                            let input_key = bench.target_input_gen.get();
-                            let c_ent = c_enter.clone();
-                            editable_input(bench.target_input, element_ref())
-                                .key(format!("zf-target-{input_key}"))
-                                .app_class("tabular-nums")
-                                .flex_1()
-                                .min_w(px(64.0))
-                                .font_family(pal::FONT_MONO)
-                                .text_sm()
-                                .text_color(pal::TEXT_PRIMARY)
-                                .bg(AdaptiveColor::TRANSPARENT)
-                                .placeholder("0")
-                                .on_submit(move |_: &str| {
-                                    bench.submit_target_smart_async(&c_ent);
-                                })
-                                .into_element()
-                        }))
-                        .child(
-                            text(move || unit_memo.get())
-                                .app_class("transition-colors duration-150 ease-out")
-                                .text_sm()
-                                .font_family(pal::FONT_MONO)
-                                .text_color(pal::TEXT_MUTED),
-                        ),
-                )
+                .child(view().flex_1().min_w(px(0.0)).child(dynamic(move || {
+                    let (connected, _mode, cap, default_span, unit) = slider_cfg_memo.get();
+                    value_slider_box_opts(
+                        bench.target_value,
+                        bench.target_interacting,
+                        computed(move || default_span),
+                        Some(-cap),
+                        Some(cap),
+                        Some(default_span),
+                        32.0,
+                        !connected,
+                        computed(move || unit.to_owned()),
+                        move |v| {
+                            bench.set_target_value(v.clamp(-cap, cap));
+                        },
+                    )
+                })))
                 .child(animated_toggle_btn(send_btn_memo, false, move || {
                     bench.submit_target_smart_async(&c_send);
                 }))

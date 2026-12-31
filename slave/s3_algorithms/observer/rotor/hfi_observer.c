@@ -269,11 +269,17 @@ FAST_FUNC bool hfi_observer_step(const HfiObserverConfig *config,
     if (state->stage_us < 30000000u)
         state->stage_us += elapsed_us;
 
-    const uint16_t m = config->frequency_hz * dt >= 0.499f ? 1u : hfi_half_samples(config, dt);
-    if (state->cached_elapsed_us != elapsed_us) {
-        state->cached_inv_dt = 1e6f / (float)elapsed_us;
+    if (state->cached_elapsed_us != elapsed_us ||
+        state->cached_half_freq_hz != config->frequency_hz) {
+        const float us_per_second = 1e6f;
+        const float nyquist_half_ratio = 0.499f;
+        state->cached_inv_dt = us_per_second / (float)elapsed_us;
         state->cached_elapsed_us = elapsed_us;
+        state->cached_half_freq_hz = config->frequency_hz;
+        state->cached_half_samples =
+            config->frequency_hz * dt >= nyquist_half_ratio ? 1u : hfi_half_samples(config, dt);
     }
+    const uint16_t m = state->cached_half_samples;
     const float inv_dt = state->cached_inv_dt;
     const bool ultrasonic = (m == 1u) && (config->frequency_hz >= 15900.0f);
     const float slot_dt = (float)m * dt;

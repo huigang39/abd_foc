@@ -45,17 +45,6 @@ fn hpm_version(text: &str) -> Option<String> {
     Some(version)
 }
 
-fn psc3_version(text: &str) -> Option<String> {
-    let doc: serde_json::Value = serde_json::from_str(text).ok()?;
-    let version = doc["source"]
-        .as_str()?
-        .strip_prefix("Burnon PSOC C3_iGaN_FourierMotor_V")?;
-    version
-        .split('.')
-        .all(|n| n.parse::<u32>().is_ok())
-        .then(|| format!("BSP V{version}"))
-}
-
 fn metadata(path: &Path, name: &str) -> Option<String> {
     const LIMIT: u64 = 256 * 1024;
     let mut bytes = Vec::new();
@@ -81,7 +70,6 @@ pub fn sdk_version(component: &str, path: &Path) -> Option<String> {
     match component {
         "stm32h7" => stm32_version(&metadata(path, "package.xml")?),
         "hpm5e" => hpm_version(&metadata(path, "VERSION")?),
-        "psc3" => psc3_version(&metadata(path, "manifest.json")?),
         _ => None,
     }
     .filter(|v| v.len() <= 64)
@@ -129,10 +117,6 @@ mod tests {
                 "package.xml",
                 r#"<Package><PackDescription Release="FW.H7.1.12.0"/></Package>"#,
             ),
-            (
-                "manifest.json",
-                r#"{"source":"Burnon PSOC C3_iGaN_FourierMotor_V1.03"}"#,
-            ),
         ] {
             fs::write(root.join(name), data).unwrap();
             zip.start_file(name, zip::write::SimpleFileOptions::default())
@@ -140,11 +124,7 @@ mod tests {
             zip.write_all(data.as_bytes()).unwrap();
         }
         zip.finish().unwrap();
-        for (id, expected) in [
-            ("hpm5e", "2.0.3"),
-            ("stm32h7", "1.12.0"),
-            ("psc3", "BSP V1.03"),
-        ] {
+        for (id, expected) in [("hpm5e", "2.0.3"), ("stm32h7", "1.12.0")] {
             for input in [root, path.as_path()] {
                 assert_eq!(sdk_version(id, input).as_deref(), Some(expected));
             }

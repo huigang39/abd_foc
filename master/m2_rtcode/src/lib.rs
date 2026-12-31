@@ -31,12 +31,12 @@ pub(crate) use compiler::{generic as compiler_generic, hpm as compiler_hpm, incr
 pub use config::model::*;
 pub use config::validation::*;
 pub use config::{
-    actuator, configuration, configuration_validation, core_policy, core_policy as cache_policy,
-    i18n, model as config_model, paths, platforms, units, validation as config_validation,
+    actuator, configuration, configuration_validation, core_policy, i18n, paths, platforms, units,
+    validation as config_validation,
 };
 pub use control::{
     control_loops, control_modes, control_timing, module_layout, schedule, sensorless, temperature,
-    temperature_filters, torque_sensor, velocity_feedback,
+    temperature_filters, torque_sensor,
 };
 pub use deployment::{communication, execution, fault_timing, firmware_policy};
 pub use packaging::{assembly_reports, build_review, flash_usage, layer_packages, seal};

@@ -56,6 +56,8 @@ fn apply(
                 .filter(|n| *n > 0.)
         {
             config["instances"]["algo-control"]["parameters"]["torqueLimitNm"] = json!(limit);
+            config["instances"]["algo-control"]["parameters"]["torqueDobLimitNm"] =
+                json!((limit * 0.6).round().max(1.0));
         }
         let max_out_v = match (
             asset["motor"]["maxVelocityRpm"]

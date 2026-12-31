@@ -649,30 +649,6 @@ FAST_FUNC void high_frequency_injection_step_axes(HighFrequencyInjection *state,
         *ff_q_v = v_q;
 }
 
-FAST_FUNC float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *state,
-                                                               const SoundFrame *frame,
-                                                               uint32_t now_us,
-                                                               float current_limit_a,
-                                                               float inductance_h,
-                                                               float voltage_limit_v,
-                                                               float *feedforward_v) {
-    float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
-    high_frequency_injection_step_axes(state,
-                                       frame,
-                                       now_us,
-                                       current_limit_a,
-                                       inductance_h,
-                                       inductance_h,
-                                       voltage_limit_v,
-                                       &out_d,
-                                       &out_q,
-                                       &ff_d,
-                                       &ff_q);
-    if (feedforward_v)
-        *feedforward_v = ff_d + ff_q;
-    return out_d + out_q;
-}
-
 FAST_FUNC void sound_pcm_step_axes(HighFrequencyInjection *state,
                                    float dt_s,
                                    float current_limit_a,
@@ -900,26 +876,4 @@ FAST_FUNC void sound_pcm_step_axes(HighFrequencyInjection *state,
                 *ff_d_v = ff_v;
         }
     }
-}
-
-FAST_FUNC float sound_pcm_step(HighFrequencyInjection *state,
-                               float dt_s,
-                               float current_limit_a,
-                               float inductance_h,
-                               float voltage_limit_v,
-                               float *feedforward_v) {
-    float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
-    sound_pcm_step_axes(state,
-                        dt_s,
-                        current_limit_a,
-                        inductance_h,
-                        inductance_h,
-                        voltage_limit_v,
-                        &out_d,
-                        &out_q,
-                        &ff_d,
-                        &ff_q);
-    if (feedforward_v)
-        *feedforward_v = ff_d + ff_q;
-    return out_d + out_q;
 }

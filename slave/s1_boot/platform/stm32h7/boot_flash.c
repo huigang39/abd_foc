@@ -1,8 +1,10 @@
 #include "boot_flash.h"
 #include "boot_flash_io.h"
 
-bool boot_flash_resolve(
-    uint16_t flash_kib, bool swapped, uint32_t address, size_t bytes, BootFlashAddress *location) {
+bool boot_flash_resolve(uint16_t flash_kib,
+                        uint32_t address,
+                        size_t bytes,
+                        BootFlashAddress *location) {
     if (!location || !bytes || (flash_kib != 1024 && flash_kib != 2048) || address < 0x08000000u ||
         address >= 0x08200000u)
         return false;
@@ -12,7 +14,6 @@ bool boot_flash_resolve(
     if (offset >= capacity || bytes > capacity - offset)
         return false;
     *location = (BootFlashAddress){.register_bank = base == 0x08100000u ? 2u : 1u,
-                                   .physical_bank = ((base == 0x08100000u) != swapped) ? 2u : 1u,
                                    .sector = offset / BOOT_FLASH_SECTOR_BYTES};
     return true;
 }

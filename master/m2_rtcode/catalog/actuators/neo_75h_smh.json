@@ -24,6 +24,7 @@
       "ntcModel": "PT5_25E2"
     },
     "reducer": {
+      "type": "harmonic",
       "ratio": 51.0,
       "efficiency": null,
       "backlashArcmin": null,

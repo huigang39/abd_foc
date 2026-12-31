@@ -1,73 +1,8 @@
 use super::{TchlDeviceInfo, TchlPdoLayout};
+pub(in crate::daemon) use crate::daemon::ethercat_common::SdoDataType;
 use crate::daemon::motion::catalog::Catalog;
 use crate::profile::DeviceProfile;
 use serde_json::{Map, Value, json};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::daemon) enum SdoDataType {
-    U16,
-    I16,
-    U32,
-    I32,
-    BoolU16,
-}
-
-impl SdoDataType {
-    pub(in crate::daemon) fn decode_raw(self, bytes: &[u8]) -> Option<f64> {
-        match self {
-            Self::U16 | Self::BoolU16 if bytes.len() >= 2 => {
-                Some(f64::from(u16::from_le_bytes([bytes[0], bytes[1]])))
-            }
-            Self::I16 if bytes.len() >= 2 => {
-                Some(f64::from(i16::from_le_bytes([bytes[0], bytes[1]])))
-            }
-            Self::U32 if bytes.len() >= 4 => {
-                Some(f64::from(u32::from_le_bytes(bytes[..4].try_into().ok()?)))
-            }
-            Self::I32 if bytes.len() >= 4 => {
-                Some(f64::from(i32::from_le_bytes(bytes[..4].try_into().ok()?)))
-            }
-            _ => None,
-        }
-    }
-
-    pub(in crate::daemon) fn encode_raw(self, raw: f64) -> Result<Vec<u8>, String> {
-        if !raw.is_finite() {
-            return Err("参数数值无效".into());
-        }
-        let rounded = raw.round();
-        Ok(match self {
-            Self::BoolU16 => {
-                let v = if rounded != 0.0 { 1u16 } else { 0u16 };
-                v.to_le_bytes().to_vec()
-            }
-            Self::U16 => {
-                if rounded < 0.0 || rounded > f64::from(u16::MAX) {
-                    return Err("参数超出 16 位无符号范围".into());
-                }
-                (rounded as u16).to_le_bytes().to_vec()
-            }
-            Self::I16 => {
-                if rounded < f64::from(i16::MIN) || rounded > f64::from(i16::MAX) {
-                    return Err("参数超出 16 位有符号范围".into());
-                }
-                (rounded as i16).to_le_bytes().to_vec()
-            }
-            Self::U32 => {
-                if rounded < 0.0 || rounded > f64::from(u32::MAX) {
-                    return Err("参数超出 32 位无符号范围".into());
-                }
-                (rounded as u32).to_le_bytes().to_vec()
-            }
-            Self::I32 => {
-                if rounded < f64::from(i32::MIN) || rounded > f64::from(i32::MAX) {
-                    return Err("参数超出 32 位有符号范围".into());
-                }
-                (rounded as i32).to_le_bytes().to_vec()
-            }
-        })
-    }
-}
 
 pub(in crate::daemon) struct SdoSpec {
     pub(in crate::daemon) id: &'static str,

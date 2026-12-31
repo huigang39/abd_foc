@@ -8,7 +8,7 @@
 static SdoStore *region_store(SdoService *sdo, unsigned region) {
     return region == 0   ? &sdo->store
            : region == 1 ? &sdo->calibration_store
-           : region == 2 ? &sdo->fault_store
+           : region == 2 ? &sdo->log_store
                          : NULL;
 }
 
@@ -568,7 +568,7 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
         return;
     if (sdo->save_client >= 0 || sdo->external_save)
         return;
-    if (sdo->backup_sdo_saving || sdo->calibration_store.phase || sdo->fault_store.phase) {
+    if (sdo->backup_sdo_saving || sdo->calibration_store.phase || sdo->log_store.phase) {
         sdo_backup_poll(sdo);
         return;
     }
@@ -723,14 +723,13 @@ void sdo_backup_service(SdoService *sdo, DriveState *drive, bool disabled) {
 
 void sdo_backup_response(SdoService *sdo, uint32_t response[64], const uint32_t request[16]) {
     response[59] = 0x314a4b42u;
-    response[60] = sdo->backup_error | (sdo->store.available ? 0x100u : 0u) |
-                   (sdo->calibration_store.available ? 0x200u : 0u) |
-                   (sdo->fault_store.available ? 0x400u : 0u) |
-                   (sdo->calibration_store.readonly ? 0x800u : 0u) |
-                   (sdo->fault_store.readonly ? 0x1000u : 0u) |
-                   ((sdo->completed_calibrations & 0xffffu) << 16);
+    response[60] =
+        sdo->backup_error | (sdo->store.available ? 0x100u : 0u) |
+        (sdo->calibration_store.available ? 0x200u : 0u) |
+        (sdo->log_store.available ? 0x400u : 0u) | (sdo->calibration_store.readonly ? 0x800u : 0u) |
+        (sdo->log_store.readonly ? 0x1000u : 0u) | ((sdo->completed_calibrations & 0xffffu) << 16);
     response[61] = (uint32_t)sdo->calibration_store.generation;
-    response[62] = (uint32_t)sdo->fault_store.generation;
+    response[62] = (uint32_t)sdo->log_store.generation;
     for (unsigned index = 1; index < 3; ++index) {
         SdoStore *store = region_store(sdo, index);
         SdoFlashUsage usage;

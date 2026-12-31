@@ -404,16 +404,13 @@ pub fn flash(project: &Value, platform: &Platform) -> Result<Value, String> {
                 "此平台未提供 Flash 存储能力, 请清空持久化分区或安装支持该能力的适配包".into(),
             );
         }
-        if !matches!(
-            id.as_str(),
-            "parameters" | "motion-calibration" | "fault-records"
-        ) {
+        if !matches!(id.as_str(), "parameters" | "calibration" | "logs") {
             return Err("不支持的存储分区".into());
         }
         backup[id] = range(placement)?;
         let key = match id.as_str() {
             "parameters" => "parametersKiB",
-            "motion-calibration" => "motionCalibrationKiB",
+            "calibration" => "calibrationKiB",
             _ => "faultRecordsKiB",
         };
         if at(project, "app-sdo", key)

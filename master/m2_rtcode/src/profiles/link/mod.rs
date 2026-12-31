@@ -232,6 +232,32 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
     );
     let mode_options = &modes.options;
     let mode_enum_map = &modes.labels;
+    let foc_default_mode = foc
+        .as_ref()
+        .and_then(|f| f["config"]["default_mode"].as_i64())
+        .unwrap_or(0);
+    let supports_mode = |code: i64| {
+        mode_options
+            .iter()
+            .any(|o| o["value"].as_i64() == Some(code))
+    };
+    let default_mode_code = if foc_default_mode != 0 && supports_mode(foc_default_mode) {
+        foc_default_mode
+    } else if supports_mode(-124) {
+        -124
+    } else if supports_mode(9) {
+        9
+    } else {
+        mode_options
+            .first()
+            .and_then(|o| o["value"].as_i64())
+            .unwrap_or(9)
+    };
+    let default_target_value = if default_mode_code == -124 {
+        100.0
+    } else {
+        0.0
+    };
 
     let txpdo = vec![
         json!({
@@ -410,7 +436,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         }),
         json!({
             "id": "rx_mode", "name": "rx_mode", "label": "控制模式",
-            "group": "状态", "type": "i8", "unit": "", "defaultValue": 9, "writable": false,
+            "group": "状态", "type": "i8", "unit": "", "defaultValue": default_mode_code, "writable": false,
             "options": mode_enum_map,
             "binding": { "mailboxOffset": 250, "index": "0x6060:0x00" }
         }),
@@ -465,8 +491,8 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
             "binding": { "index": "0x210A:0x00" }
         }),
         json!({ "id": "controlword", "name": "controlword", "label": "控制字", "group": "状态", "type": "u16", "defaultValue": 6, "writable": true, "hidden": true, "binding": { "mailboxOffset": 32, "index": "0x6040:0x00" } }),
-        json!({ "id": "mode", "name": "mode", "label": "控制模式", "group": "状态", "type": "i8", "defaultValue": 9, "writable": true, "hidden": true, "binding": { "mailboxOffset": 34, "index": "0x6060:0x00" } }),
-        json!({ "id": "target", "name": "target", "label": "目标值", "group": "输出轴", "type": "f32", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 44, "index": "0x2700:0x01" } }),
+        json!({ "id": "mode", "name": "mode", "label": "控制模式", "group": "状态", "type": "i8", "defaultValue": default_mode_code, "writable": true, "hidden": true, "binding": { "mailboxOffset": 34, "index": "0x6060:0x00" } }),
+        json!({ "id": "target", "name": "target", "label": "目标值", "group": "输出轴", "type": "f32", "defaultValue": default_target_value, "writable": true, "hidden": true, "binding": { "mailboxOffset": 44, "index": "0x2700:0x01" } }),
         json!({ "id": "velocity_ff", "name": "velocity_ff", "label": "前馈速度", "group": "输出轴", "type": "f32", "unit": "rad/s", "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 44, "index": "0x60B1:0x00" } }),
         json!({ "id": "torque_ff", "name": "torque_ff", "label": effort_label, "group": if torque_calibrated {"力矩"} else {"电流"}, "type": "f32", "unit": effort_unit, "defaultValue": 0.0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 48, "index": "0x60B2:0x00" } }),
         json!({ "id": "cal_command", "name": "cal_command", "label": "校准控制字", "group": "状态", "type": "u8", "defaultValue": 0, "writable": true, "hidden": true, "binding": { "mailboxOffset": 35, "index": "0x2701:0x01" } }),
@@ -520,7 +546,7 @@ pub fn build_rtlink_profile(project: &Value, elf_relative: Option<&str>) -> Valu
         }),
         json!({
             "id": "cmd_mode", "name": "cmd_mode", "label": "控制模式",
-            "group": "状态", "type": "i8", "unit": "", "defaultValue": 9, "writable": false,
+            "group": "状态", "type": "i8", "unit": "", "defaultValue": default_mode_code, "writable": false,
             "options": mode_enum_map,
             "binding": { "mailboxOffset": 34, "index": "0x6060:0x00" }
         }),
@@ -1018,5 +1044,10 @@ mod tests {
             assert_eq!(ch["axisGroup"], "power");
             assert_eq!(ch["dashed"], false);
         }
+        let rx = link["pdo"]["rxpdo"].as_array().unwrap();
+        let mode_entry = rx.iter().find(|e| e["id"] == "mode").unwrap();
+        let target_entry = rx.iter().find(|e| e["id"] == "target").unwrap();
+        assert_eq!(mode_entry["defaultValue"], -124);
+        assert_eq!(target_entry["defaultValue"], 100.0);
     }
 }

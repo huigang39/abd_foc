@@ -164,12 +164,12 @@ void host_feedback(HostState *host_state,
                                                   sample_frame->inverter_temperature_c,
                                                   sample_frame->inverter_temperature_valid,
                                                   sample_frame->now_us,
-                                                  drive_config->inverter_temperature_filter_us);
+                                                  drive_config->inverter_temperature_cutoff_hz);
     feedback.motor_temperature = low_pass_step(&host_state->motor_temperature,
                                                sample_frame->motor_temperature_c,
                                                sample_frame->motor_temperature_valid,
                                                sample_frame->now_us,
-                                               drive_config->motor_temperature_filter_us);
+                                               drive_config->motor_temperature_cutoff_hz);
     const uint32_t publication = mailbox->publication & ~1u;
     mailbox->publication = publication + 1u;
     atomic_thread_fence(memory_order_seq_cst);

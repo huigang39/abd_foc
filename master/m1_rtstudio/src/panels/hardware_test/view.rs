@@ -1669,7 +1669,6 @@ fn thresholds_modified_for_case(
         }
         "sched_foc_isr_timing" => (t.max_isr_budget_pct - base.max_isr_budget_pct).abs() > 1e-6,
         "comm_pdo_link" => (t.min_sample_hz - base.min_sample_hz).abs() > 1e-6,
-        "comm_scope_stream" => t.min_scope_frames != base.min_scope_frames,
         _ => false,
     };
     let dur_diff = default_duration_s
@@ -2112,21 +2111,6 @@ fn render_criteria_card(
                         4000.0,
                         Some(200.0),
                         false,
-                    ),
-                ));
-            }
-            "comm_scope_stream" => {
-                fields.push(threshold_field(
-                    "最低新增采样帧",
-                    threshold_slider(
-                        state,
-                        |d| d.min_scope_frames as f64,
-                        |d, v| d.min_scope_frames = v.round().max(1.0) as u64,
-                        "帧",
-                        1.0,
-                        500.0,
-                        Some(100.0),
-                        true,
                     ),
                 ));
             }
@@ -3879,20 +3863,6 @@ fn extract_metric_tiles(case_id: &str, m: &Value) -> Vec<(&'static str, String, 
                 out.push(("断租窗口", format!("{v}"), "ms"));
             }
         }
-        "comm_scope_stream" => {
-            if let Some(n) = m["deltaSamples"].as_u64() {
-                out.push(("新增采样", format!("+{n}"), "帧"));
-            }
-            if let Some(n) = m["bufferedRows"].as_u64() {
-                out.push(("缓存行数", format!("{n}"), ""));
-            }
-            if let Some(n) = m["channelCount"].as_u64() {
-                out.push(("有效通道", format!("{n}"), ""));
-            }
-            if let Some(ch) = m["triggerChannel"].as_str() {
-                out.push(("触发通道", ch.to_owned(), ""));
-            }
-        }
         "fault_words_thresholds" => {
             if let Some(n) = m["faultWordsChecked"].as_u64() {
                 out.push(("故障字核验", format!("{n}"), "组清零"));
@@ -3975,7 +3945,7 @@ fn render_assist_strip(
         }
         "cal_cogging" => {
             btns.push(btn(
-                "启动齿槽扫描",
+                "启动齿槽辨识",
                 Some("play"),
                 BtnTone::Outline,
                 "cal_cogging_start",

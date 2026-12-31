@@ -67,29 +67,6 @@ impl ProjectService {
                 });
         let flash_sectors = build_flash_sector_options(&mcu_def);
 
-        let m_bits = compact_v3["actuator"]["sensors"]["motorEncoder"]["encoderBits"]
-            .as_u64()
-            .unwrap_or(17);
-        let o_present =
-            compact_v3["actuator"]["sensors"]["outputEncoder"]["outputEncoderCapability"].as_str()
-                == Some("present");
-        let o_bits = compact_v3["actuator"]["sensors"]["outputEncoder"]["outputEncoderBits"]
-            .as_u64()
-            .unwrap_or(0);
-        let enc_summary = if o_present && o_bits > 0 {
-            format!("{m_bits} + {o_bits}")
-        } else {
-            format!("{m_bits}")
-        };
-        let tq_cap = compact_v3["actuator"]["sensors"]["torqueSensor"]["torqueCapability"]
-            .as_str()
-            .unwrap_or("absent");
-        let sensor_summary = json!({
-            "motorEncoder": format!("{m_bits}-bit"),
-            "outputEncoder": if o_present && o_bits > 0 { format!("{o_bits}-bit") } else { "未使用".into() },
-            "torqueSensor": if tq_cap == "present" { "已启用" } else { "未使用" }
-        });
-
         let mut peripheral_rows = build_peripheral_rows(&compact_v3["board"]);
         if platform_id == "hpm5e" && crate::communication::enabled(&self.configuration, "canfd") {
             peripheral_rows.push(json!({
@@ -108,8 +85,7 @@ impl ProjectService {
             sector_range_mode,
             &flash_sectors,
         );
-        let (schedule_rows, schedule_task_fields, optional_schedule_tasks) =
-            build_schedule_view(&self.configuration);
+        let (schedule_rows, optional_schedule_tasks) = build_schedule_view(&self.configuration);
         let available_options = build_available_feature_options(&self.configuration);
         let (selected_fault_kinds, fault_rows, fault_threshold_cards) =
             build_fault_views(&self.configuration, &available_options["faults"]);
@@ -142,6 +118,18 @@ impl ProjectService {
                 .and_then(|r| r["settings"]["ntcModel"].as_str())
                 .unwrap_or("NCP15XV103J03RC")
                 .to_owned();
+        let motor_ntc_divider_ohm = self.configuration["instances"]["hw-peripherals"]["parameters"]
+            ["resources"]
+            .as_array()
+            .and_then(|arr| {
+                arr.iter().find(|r| {
+                    r["preset"].as_str() == Some("temperature")
+                        && r["name"].as_str() != Some("驱动板温度")
+                        && r["id"].as_str() != Some("inverter-temperature")
+                })
+            })
+            .and_then(|r| r["settings"]["dividerOhm"].as_f64())
+            .filter(|v| v.is_finite() && *v >= 1.0);
         let mut state = json!({
             "tool": "rtcode",
             "revision": self.revision,
@@ -159,8 +147,6 @@ impl ProjectService {
             },
             "activeDriverIndex": self.active_equipment_index("drivers"),
             "activeActuatorIndex": self.active_equipment_index("actuators"),
-            "encoderSummaryBits": enc_summary,
-            "sensorSummary": sensor_summary,
         });
         let config = &self.configuration;
         state["compiledChildren"] = control::compiled_children(config);
@@ -169,16 +155,17 @@ impl ProjectService {
         state["communicationSelection"] = json!(communication::selection(config));
         state["canfdConfig"] = control::canfd_config(config);
         state["sharedMemory"] = communication::shared_memory_view(config);
-        state["currentLoopExtras"] = control::current_loop_extras(config);
         state["currentSamplingExtras"] = control::current_sampling_extras(config);
         state["availableOptions"] = available_options;
         state["optionalScheduleTasks"] = Value::Array(optional_schedule_tasks);
-        state["scheduleTaskFields"] = Value::Array(schedule_task_fields);
         state["selectedFaultKinds"] = Value::Array(selected_fault_kinds);
         state["faultThresholdCards"] = Value::Array(fault_threshold_cards);
         state["calibrationFeatures"] = control::calibration_features(config);
         state["actuatorSensors"] = control::actuator_sensors(config);
         state["boardNtcModel"] = Value::String(board_ntc_model);
+        state["motorNtcDividerOhm"] = motor_ntc_divider_ohm
+            .map(|v| json!(v))
+            .unwrap_or(Value::Null);
         state["pwmTimer"] = Value::String(crate::neo_pins::pwm_timer(config));
         state["pwmTimerOptions"] = Value::Array(crate::neo_pins::pwm_timer_options(config));
         let has_terminal_voltage = config["instances"]["hw-peripherals"]["parameters"]["resources"]
@@ -200,6 +187,12 @@ impl ProjectService {
         state["peripheralRows"] = Value::Array(peripheral_rows);
         state["pinFields"] = Value::Array(pins);
         state["clockFields"] = Value::Array(clock_fields);
+        let hw_plat_params = &config["instances"]["hw-platform"]["parameters"];
+        state["hardwareClocks"] = json!({
+            "busMhz": hz_value_to_mhz(&hw_plat_params["busClockHz"]),
+            "timerMhz": hz_value_to_mhz(&hw_plat_params["timerClockHz"]),
+            "adcMhz": hz_value_to_mhz(&compact_v3["board"]["power"]["adcClockHz"]),
+        });
         let build_env = self.build_environment(
             &view,
             &matched_toolchains,
@@ -219,15 +212,6 @@ impl ProjectService {
         state["project"] = compact_v3;
         state["configuration"] = config.clone();
         state["sdoPreview"] = Value::Array(rtlink_profile::runtime_preview(&view));
-        state["mcuDefinition"] = json!({
-                "mcu": mcu,
-                "vendor": mcu_def["vendor"],
-                "architecture": mcu_def["architecture"],
-                "cores": mcu_def["cores"],
-                "coreFields": core_fields,
-                "sectorRangeMode": sector_range_mode,
-                "flashSectors": flash_sectors
-        });
         state["validation"] = self.collect_validation_data(&view);
         state["moduleCatalog"] = Value::Array(self.build_localized_module_catalog());
         let mut boards = build_board_preset_list();

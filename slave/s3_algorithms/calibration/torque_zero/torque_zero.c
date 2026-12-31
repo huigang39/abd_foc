@@ -1,15 +1,8 @@
 #include "detection_limits.h"
 #include "fault_bits.h"
+#include "math_constants.h"
 #include "torque_zero.h"
 #include <math.h>
-
-static float clamp(float value, float minimum, float maximum) {
-    return fminf(maximum, fmaxf(minimum, value));
-}
-
-static bool positive(float value) {
-    return isfinite(value) && value > 0;
-}
 
 bool torque_zero_validate(const TorqueZeroConfig *config) {
     if (!config || !config->samples || config->samples > 65536u || !config->timeout_us ||
@@ -18,15 +11,15 @@ bool torque_zero_validate(const TorqueZeroConfig *config) {
         config->pairs < 2u || config->pairs > 8u || config->warmup_cycles > 20u)
         return false;
     return isfinite(config->output_step_rad) && config->output_step_rad >= 0 &&
-           positive(config->max_velocity_rad_s) && positive(config->max_std_nm) &&
-           positive(config->max_drift_nm) && positive(config->travel_rad) &&
-           positive(config->velocity_rad_s) && positive(config->acceleration_rad_s2) &&
-           positive(config->position_tolerance_rad) &&
+           positive_f32(config->max_velocity_rad_s) && positive_f32(config->max_std_nm) &&
+           positive_f32(config->max_drift_nm) && positive_f32(config->travel_rad) &&
+           positive_f32(config->velocity_rad_s) && positive_f32(config->acceleration_rad_s2) &&
+           positive_f32(config->position_tolerance_rad) &&
            config->position_tolerance_rad < config->travel_rad * .25f &&
-           positive(config->sample_current_a) && positive(config->velocity_kp) &&
+           positive_f32(config->sample_current_a) && positive_f32(config->velocity_kp) &&
            isfinite(config->velocity_ki) && config->velocity_ki >= 0 &&
-           positive(config->pair_gap_nm) && positive(config->repeat_nm) &&
-           positive(config->direction_repeat_nm) &&
+           positive_f32(config->pair_gap_nm) && positive_f32(config->repeat_nm) &&
+           positive_f32(config->direction_repeat_nm) &&
            2ull * config->pairs * (config->settle_us + (uint64_t)config->sample_us) <
                config->timeout_us;
 }
@@ -39,7 +32,7 @@ bool torque_zero_stationary(const TorqueZeroConfig *config,
                             bool output_valid,
                             float dt_s) {
     if (!motor_valid || !isfinite(motor_velocity_rad_s) ||
-        (output_valid && !isfinite(output_velocity_rad_s)) || !positive(dt_s)) {
+        (output_valid && !isfinite(output_velocity_rad_s)) || !positive_f32(dt_s)) {
         *state = (TorqueZeroMotion){0};
         return false;
     }
@@ -156,7 +149,7 @@ static float reversal_slope(const TorqueZeroConfig *config, const TorqueZeroStat
         fit->xy <= 0 || fit->xy * fit->xy < .85f * fit->xx * fit->yy)
         return 0;
     const float slope = fit->xy / fit->xx;
-    return positive(slope) && slope <= 1e6f ? slope : 0;
+    return positive_f32(slope) && slope <= 1e6f ? slope : 0;
 }
 
 static TorqueResidualModel residual_model(const TorqueZeroConfig *config,
@@ -173,7 +166,7 @@ static TorqueResidualModel residual_model(const TorqueZeroConfig *config,
         sum += gap;
         for (unsigned d = 0; d < 2; ++d) {
             const float k = state->pair_slopes[i][d];
-            if (!positive(k))
+            if (!positive_f32(k))
                 continue;
             low = fminf(low, k);
             high = fmaxf(high, k);
@@ -184,7 +177,7 @@ static TorqueResidualModel residual_model(const TorqueZeroConfig *config,
     result.positive_nm = .5f * sum / (float)state->pair;
     if (count[0] && count[1] && high <= 2 * low) {
         const float k = .5f * (slopes[0] / count[0] + slopes[1] / count[1]);
-        if (positive(k) && k <= 1e6f)
+        if (positive_f32(k) && k <= 1e6f)
             result.stiffness_nm_rad = k;
     }
     return result;
@@ -220,7 +213,7 @@ static void move(const TorqueZeroConfig *config,
                                           dt);
     const float tracking = (float)(state->planned_rad - input->position_rad);
     const float velocity =
-        clamp(state->velocity + 8 * tracking, -config->velocity_rad_s, config->velocity_rad_s);
+        clamp_f32(state->velocity + 8 * tracking, -config->velocity_rad_s, config->velocity_rad_s);
     const float arrival_velocity =
         fminf(config->velocity_rad_s,
               sqrtf(2 * config->acceleration_rad_s2 * config->position_tolerance_rad));
@@ -244,9 +237,9 @@ static void move(const TorqueZeroConfig *config,
         }
     }
     const float velocity_error = velocity - input->velocity_rad_s;
-    const float integral = clamp(state->integral + config->velocity_ki * velocity_error * dt,
-                                 input->minimum_effort,
-                                 input->maximum_effort);
+    const float integral = clamp_f32(state->integral + config->velocity_ki * velocity_error * dt,
+                                     input->minimum_effort,
+                                     input->maximum_effort);
     const float output = config->velocity_kp * velocity_error + integral;
     if (!isfinite(output)) {
         fail(state, CAL_REASON_TORQUE_ZERO_PRECONDITION);
@@ -255,9 +248,9 @@ static void move(const TorqueZeroConfig *config,
     if (!((output > input->maximum_effort && velocity_error > 0) ||
           (output < input->minimum_effort && velocity_error < 0)))
         state->integral = integral;
-    state->effort = clamp(config->velocity_kp * velocity_error + state->integral,
-                          input->minimum_effort,
-                          input->maximum_effort);
+    state->effort = clamp_f32(config->velocity_kp * velocity_error + state->integral,
+                              input->minimum_effort,
+                              input->maximum_effort);
     state->driving = true;
 }
 

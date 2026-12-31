@@ -156,8 +156,8 @@ fn mailbox_checks_session_crc_boot_and_timing_scale() {
     assert_eq!(sample["boot"], 11);
     assert_eq!(sample["timing"]["latestUs"], 15.0);
     assert_eq!(sample["storage"]["parameters"]["writtenBytes"], 800);
-    assert_eq!(sample["storage"]["motion-calibration"]["writtenBytes"], 0);
-    assert_eq!(sample["storage"]["fault-records"]["writtenBytes"], 4096);
+    assert_eq!(sample["storage"]["calibration"]["writtenBytes"], 0);
+    assert_eq!(sample["storage"]["logs"]["writtenBytes"], 4096);
     device.poll_via_raw(&profile, read, write);
     assert_eq!(writes.get(), 6);
     device.reset();
@@ -202,11 +202,11 @@ fn flash_usage_ignores_missing_busy_and_invalid_regions_independently() {
     for (index, value, region) in [
         (46, 0u32, "parameters"),
         (48, 0, "parameters"),
-        (54, 0, "motion-calibration"),
-        (55, u32::MAX, "motion-calibration"),
-        (56, 0xffff_ff00, "fault-records"),
-        (58, 4097, "fault-records"),
-        (60, 0x300, "fault-records"),
+        (54, 0, "calibration"),
+        (55, u32::MAX, "calibration"),
+        (56, 0xffff_ff00, "logs"),
+        (58, 4097, "logs"),
+        (60, 0x300, "logs"),
     ] {
         let mut invalid = reply;
         invalid[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
@@ -222,32 +222,32 @@ fn flash_usage_detects_readonly_partitions_from_bits_errors_and_unrecognized_dat
     let mut reply = storage_reply();
     let healthy = storage::from_mailbox(&reply);
     assert!(!healthy["parameters"].readonly);
-    assert!(!healthy["motion-calibration"].readonly);
-    assert!(!healthy["fault-records"].readonly);
+    assert!(!healthy["calibration"].readonly);
+    assert!(!healthy["logs"].readonly);
 
     reply[55 * 4..56 * 4].copy_from_slice(&4096u32.to_le_bytes());
     reply[61 * 4..62 * 4].copy_from_slice(&0u32.to_le_bytes());
     reply[62 * 4..63 * 4].copy_from_slice(&0u32.to_le_bytes());
     let legacy_ro = storage::from_mailbox(&reply);
-    assert!(legacy_ro["motion-calibration"].readonly);
-    assert!(legacy_ro["fault-records"].readonly);
+    assert!(legacy_ro["calibration"].readonly);
+    assert!(legacy_ro["logs"].readonly);
 
     reply[61 * 4..62 * 4].copy_from_slice(&3u32.to_le_bytes());
     reply[62 * 4..63 * 4].copy_from_slice(&1u32.to_le_bytes());
     let restored = storage::from_mailbox(&reply);
-    assert!(!restored["motion-calibration"].readonly);
-    assert!(!restored["fault-records"].readonly);
+    assert!(!restored["calibration"].readonly);
+    assert!(!restored["logs"].readonly);
 
     reply[6 * 4..7 * 4].copy_from_slice(&2u32.to_le_bytes());
     reply[60 * 4..61 * 4].copy_from_slice(&(0x700u32 | 0x800u32 | 0x1000u32).to_le_bytes());
     let flagged = storage::from_mailbox(&reply);
     assert!(flagged["parameters"].readonly);
-    assert!(flagged["motion-calibration"].readonly);
-    assert!(flagged["fault-records"].readonly);
+    assert!(flagged["calibration"].readonly);
+    assert!(flagged["logs"].readonly);
 
     reply[60 * 4..61 * 4].copy_from_slice(&(0x700u32 | 1u32).to_le_bytes());
     let erred = storage::from_mailbox(&reply);
-    assert!(erred["motion-calibration"].readonly);
+    assert!(erred["calibration"].readonly);
 }
 
 #[test]

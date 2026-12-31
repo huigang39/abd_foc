@@ -137,8 +137,8 @@ impl Firmware {
         }
         let mut protected = profile.protected_ranges()?;
         let parameters = region(&layout["backup"]["parameters"])?;
-        let calibration = region(&layout["backup"]["motion-calibration"])?;
-        let logs = region(&layout["backup"]["fault-records"])?;
+        let calibration = region(&layout["backup"]["calibration"])?;
+        let logs = region(&layout["backup"]["logs"])?;
         protected.push(parameters);
         protected.push(calibration.clone());
         protected.push(logs.clone());
@@ -1123,8 +1123,8 @@ pub(super) fn flash_shared(
 fn backup_region_spec(index: u64) -> Result<(&'static str, &'static str), String> {
     match index {
         0 => Ok(("parameters", "参数区")),
-        1 => Ok(("motion-calibration", "校准区")),
-        2 => Ok(("fault-records", "日志区")),
+        1 => Ok(("calibration", "校准区")),
+        2 => Ok(("logs", "日志区")),
         _ => Err("无效的备份分区".into()),
     }
 }

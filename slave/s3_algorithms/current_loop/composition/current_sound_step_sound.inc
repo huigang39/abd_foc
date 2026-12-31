@@ -5,31 +5,31 @@ if ((!ref->forced || ref->sound_only) && !ref->status.calibrating &&
                             sound_pcm_stream.magic == SOUND_PCM_MAGIC &&
                             ((sound_pcm_stream.flags & SOUND_PCM_FLAG_ACTIVE) != 0u ||
                              realtime->sound.pcm.fade_gain > 1e-4f);
-    const bool split_axis = pcm_active
-                                ? ((sound_pcm_stream.flags & SOUND_PCM_FLAG_SPLIT_AXIS) != 0u)
-                                : ((ref->sound.injection & SOUND_INJ_SPLIT_AXIS) != 0u);
-    const bool torque_axis = pcm_active
-                                 ? ((sound_pcm_stream.flags & SOUND_PCM_FLAG_TORQUE_AXIS) != 0u)
-                                 : ((ref->sound.injection & SOUND_INJ_TORQUE_AXIS) != 0u);
-    float room = 0.0f;
-    if (split_axis) {
-        const float base_mag =
-            (id_a == 0.0f && iq_a == 0.0f) ? 0.0f : angle_vector_norm(id_a, iq_a);
-        room = fmaxf(0.0f, limit - base_mag);
-    } else {
-        const float other = torque_axis ? id_a : iq_a;
-        const float base = torque_axis ? iq_a : id_a;
-        const float avail =
-            other == 0.0f ? limit : sqrtf(fmaxf(0.0f, limit * limit - other * other));
-        room = fmaxf(0.0f, avail - fabsf(base));
-    }
     if (!pcm_active && !ref->sound.duration_us) {
         if (realtime->sound.sequence || realtime->sound.output_amplitude_a != 0.0f ||
             realtime->sound.remaining_samples || realtime->sound.gain != 0.0f)
             realtime->sound = (HighFrequencyInjection){0};
         realtime->sample.sound_amplitude_a = 0.0f;
-        realtime->sample.sound_available_a = room;
+        realtime->sample.sound_available_a = SOUND_AVAILABLE_LAZY_SENTINEL;
     } else {
+        const bool split_axis = pcm_active
+                                    ? ((sound_pcm_stream.flags & SOUND_PCM_FLAG_SPLIT_AXIS) != 0u)
+                                    : ((ref->sound.injection & SOUND_INJ_SPLIT_AXIS) != 0u);
+        const bool torque_axis = pcm_active
+                                     ? ((sound_pcm_stream.flags & SOUND_PCM_FLAG_TORQUE_AXIS) != 0u)
+                                     : ((ref->sound.injection & SOUND_INJ_TORQUE_AXIS) != 0u);
+        float room = 0.0f;
+        if (split_axis) {
+            const float base_mag =
+                (id_a == 0.0f && iq_a == 0.0f) ? 0.0f : angle_vector_norm(id_a, iq_a);
+            room = fmaxf(0.0f, limit - base_mag);
+        } else {
+            const float other = torque_axis ? id_a : iq_a;
+            const float base = torque_axis ? iq_a : id_a;
+            const float avail =
+                other == 0.0f ? limit : sqrtf(fmaxf(0.0f, limit * limit - other * other));
+            room = fmaxf(0.0f, avail - fabsf(base));
+        }
         float pcm_d_a = 0.0f, pcm_q_a = 0.0f, pcm_ff_d_v = 0.0f, pcm_ff_q_v = 0.0f;
         float pcm_amp = 0.0f;
         if (pcm_active) {

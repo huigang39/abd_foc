@@ -15,8 +15,8 @@ fn manifest(profile: &DeviceProfile) -> Value {
         "artifacts":[{"kind":"bin","path":"cm7.bin","loadAddress":0x08020000,"sha256":"35".repeat(32)}],
         "flashLayout":{"cm7":{"bootVectorAddress":0x08080000},"backup":{
             "parameters":{"address":0x080A0000,"maxBytes":131072},
-            "motion-calibration":{"address":0x080C0000,"maxBytes":131072},
-            "fault-records":{"address":0x080E0000,"maxBytes":131072}
+            "calibration":{"address":0x080C0000,"maxBytes":131072},
+            "logs":{"address":0x080E0000,"maxBytes":131072}
         },"preserved":[{"address":0x08000000,"maxBytes":131072}]}
     })
 }

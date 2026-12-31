@@ -343,12 +343,7 @@ pub mod firmware_policy {
         let maximum = driver
             .and_then(|d| d["busVoltageMaxV"].as_f64())
             .or(range.map(|r| r.1));
-        let default_margin = project
-            .pointer("/instances/app-fault/parameters/controlIrqBudgetPercent")
-            .and_then(Value::as_f64)
-            .filter(|v| v.is_finite() && *v > 0.0 && *v <= 100.0)
-            .map(|v| ((100.0 - v) * 100.0).round() / 100.0)
-            .unwrap_or(20.0);
+        let default_margin = 20.0;
         let Some(faults) = project
             .pointer_mut("/design/faults")
             .and_then(Value::as_array_mut)
@@ -556,43 +551,7 @@ pub mod firmware_policy {
 }
 
 pub mod execution {
-    use crate::configuration::{catalog, items, string};
-    use serde_json::{Value, json};
-
     pub const LAYERS: [(&str, &str); 3] = [("hw", "硬件层"), ("algo", "算法层"), ("app", "应用层")];
-
-    pub fn layer_core(project: &Value, layer: &str) -> String {
-        let cat = catalog();
-        let mut cores = items(&cat["modules"])
-            .iter()
-            .filter(|module| module["layer"] == layer)
-            .map(|module| string(&project["execution"]["assignments"][string(&module["id"])]));
-        let first = cores.next().unwrap_or_default();
-        if cores.all(|core| core == first) {
-            first.to_owned()
-        } else {
-            "mixed".into()
-        }
-    }
-
-    pub fn assign_layer(project: &mut Value, layer: &str, core: &str) -> bool {
-        if !LAYERS.iter().any(|(id, _)| *id == layer)
-            || !items(
-                &crate::configuration::mcu_definition(string(&project["target"]["mcu"]))["cores"],
-            )
-            .iter()
-            .any(|entry| entry["id"] == core)
-        {
-            return false;
-        }
-        for module in items(&catalog()["modules"])
-            .iter()
-            .filter(|module| module["layer"] == layer)
-        {
-            project["execution"]["assignments"][string(&module["id"])] = json!(core);
-        }
-        true
-    }
 }
 
 pub mod fault_timing {

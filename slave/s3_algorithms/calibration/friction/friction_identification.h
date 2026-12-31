@@ -78,7 +78,7 @@ typedef struct {
     float ramp_a, measured_a, static_raw[FRICTION_STATIC_TRIALS], static_mean[2];
     float release_travel_rad, recoil_rad;
     float fit_min_rad_s, fit_max_rad_s, fit_error;
-    double velocity_mean, current_mean, velocity_square, current_square;
+    double current_mean, current_square;
     float velocity[FRICTION_VELOCITY_SAMPLES], current[FRICTION_VELOCITY_SAMPLES];
     FrictionTransient transient[FRICTION_STATIC_TRIALS];
     double interval_rad;

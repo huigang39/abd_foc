@@ -22,14 +22,12 @@ unsigned boot_flash_io_core(void) {
 
 bool boot_flash_io_contains(uint32_t address, size_t bytes) {
     BootFlashAddress location;
-    return boot_flash_resolve(
-        flash_kib, (FLASH->OPTCR & FLASH_OPTCR_SWAP_BANK) != 0, address, bytes, &location);
+    return boot_flash_resolve(flash_kib, address, bytes, &location);
 }
 
 static bool bank_for(uint32_t address, size_t bytes, FlashBank *bank) {
     BootFlashAddress location;
-    if (!boot_flash_resolve(
-            flash_kib, (FLASH->OPTCR & FLASH_OPTCR_SWAP_BANK) != 0, address, bytes, &location))
+    if (!boot_flash_resolve(flash_kib, address, bytes, &location))
         return false;
     *bank =
         location.register_bank == 1

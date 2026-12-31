@@ -108,6 +108,12 @@ const CAP_ALL: u32 = 0x4300_0000
     | (1 << 11)
     | (1 << 12)
     | (1 << 13)
+    | (1 << 14)
+    | (1 << 15)
+    | (1 << 16)
+    | (1 << 17)
+    | (1 << 18)
+    | (1 << 21)
     | (1 << 23);
 
 #[derive(Clone, Debug)]
@@ -187,7 +193,7 @@ enum ActiveCalibration {
     EncoderJoint { mask: u32 },
     FrictionId,
     Cogging,
-    TorqueRipple,
+    HarmonicReducerTorqueRipple,
     TorqueZero,
 }
 
@@ -198,7 +204,7 @@ impl ActiveCalibration {
             Self::EncoderJoint { .. } => 17,
             Self::FrictionId => 94,
             Self::Cogging => 5,
-            Self::TorqueRipple => 5,
+            Self::HarmonicReducerTorqueRipple => 5,
             Self::TorqueZero => 5,
         }
     }
@@ -209,7 +215,7 @@ impl ActiveCalibration {
             Self::EncoderJoint { mask } => mask,
             Self::FrictionId => 16,
             Self::Cogging => 4096,
-            Self::TorqueRipple => 32,
+            Self::HarmonicReducerTorqueRipple => 32,
             Self::TorqueZero => 8,
         }
     }
@@ -369,8 +375,8 @@ impl VirtualActuatorInner {
             VirtualSdo::f32(0x4401, "速度环", "速度环分频", "", 1 | 8, 1.0, 16.0, 1.0),
             VirtualSdo::f32(0x4402, "速度环", "速度环 Kp", "A·s/rad", 0, 0.0, 100.0, 0.8),
             VirtualSdo::f32(0x4403, "速度环", "速度环 Ki", "A/rad", 0, 0.0, 500.0, 15.0),
-            VirtualSdo::flag(0x4501, "位置环", "全闭环", 1, false),
-            VirtualSdo::f32(0x4502, "位置环", "位置环分频", "", 1 | 8, 1.0, 16.0, 1.0),
+            VirtualSdo::f32(0x4501, "位置环", "位置环分频", "", 1 | 8, 1.0, 16.0, 1.0),
+            VirtualSdo::flag(0x4502, "位置环", "全闭环", 1, false),
             VirtualSdo::f32(0x4503, "位置环", "位置环 Kp", "1/s", 0, 0.0, 200.0, 20.0),
             VirtualSdo::f32(0x6101, "无感控制", "无感观测器", "", 8, 0.0, 2.0, 1.0),
             VirtualSdo::f32(0x6102, "无感控制", "无感零速启动", "", 8, 0.0, 1.0, 1.0),
@@ -454,9 +460,9 @@ impl VirtualActuatorInner {
             accepted_commit: 0,
             publication: 2,
             statusword: 0x0021,
-            mode: 9,
+            mode: -124,
             cmd_controlword: 6,
-            cmd_mode: 9,
+            cmd_mode: -124,
             cmd_target_pos: 0.0,
             cmd_target_vel: 0.0,
             cmd_target_trq: 0.0,
@@ -852,7 +858,7 @@ impl VirtualActuatorInner {
 
             129 => {
                 if self.latched_faults == 0 {
-                    self.cal_active = Some(ActiveCalibration::TorqueRipple);
+                    self.cal_active = Some(ActiveCalibration::HarmonicReducerTorqueRipple);
                     self.cal_pending = None;
                     self.cal_tick = 0;
                     self.cal_progress_tenths = 0;
@@ -1076,6 +1082,22 @@ impl VirtualActuatorInner {
                             };
                         }
                     }
+                    -124 => {
+                        let duty = if (self.cmd_controlword & 0x0100) != 0 {
+                            0.0
+                        } else {
+                            (f64::from(self.cmd_target_trq) * 0.01).clamp(0.0, 1.0)
+                        };
+                        self.id_a = 0.0;
+                        let brake_iq = (-self.output_vel_rad_s * 2.5 * duty).clamp(-max_i, max_i);
+                        self.iq_a += (brake_iq - self.iq_a) * (dt * 60.0).min(1.0);
+                        self.em_torque_nm = self.iq_a * kt_base * self.reducer_ratio;
+                        let net = self.em_torque_nm + self.bench_load_torque_nm
+                            - self.output_vel_rad_s * (0.35 + 8.0 * duty);
+                        self.output_vel_rad_s =
+                            (self.output_vel_rad_s + (net / 0.15) * dt).clamp(-35.0, 35.0);
+                        self.load_torque_nm = self.em_torque_nm * 0.92 + micro_noise;
+                    }
                     _ => {
                         let desired_vel = f64::from(self.cmd_target_vel);
                         let omega_e_max =
@@ -1247,6 +1269,29 @@ impl VirtualActuatorInner {
                     self.publish_feedback();
                     return;
                 }
+                -124 => {
+                    let duty = if (self.cmd_controlword & 0x0100) != 0 {
+                        0.0
+                    } else {
+                        (f64::from(self.cmd_target_trq) * 0.01).clamp(0.0, 1.0)
+                    };
+                    self.id_a = 0.0;
+                    let brake_iq = (-self.output_vel_rad_s * 2.5 * duty).clamp(-max_i, max_i);
+                    self.iq_a += (brake_iq - self.iq_a) * (dt * 60.0).min(1.0);
+                    self.em_torque_nm = self.iq_a * kt * self.reducer_ratio;
+                    self.load_torque_nm = self.em_torque_nm * 0.92;
+                    let damp = 0.8 + 12.0 * duty;
+                    let accel = (self.em_torque_nm - self.output_vel_rad_s * damp) / 0.15;
+                    self.output_vel_rad_s = (self.output_vel_rad_s + accel * dt).clamp(-20.0, 20.0);
+                    self.output_pos_rad += self.output_vel_rad_s * dt;
+                    self.motor_vel_rad_s = self.output_vel_rad_s * self.reducer_ratio;
+                    self.motor_pos_rad = self.output_pos_rad * self.reducer_ratio;
+                    self.electrical_angle_rad = (self.motor_pos_rad * self.pole_pairs
+                        + f64::from(self.electrical_zero_rad))
+                    .rem_euclid(std::f64::consts::TAU);
+                    self.publish_feedback();
+                    return;
+                }
                 _ => f64::from(self.cmd_target_vel),
             };
 
@@ -1284,8 +1329,8 @@ impl VirtualActuatorInner {
             let decay = (dt * 15.0).min(1.0);
             self.output_vel_rad_s *= 1.0 - decay;
             self.motor_vel_rad_s = self.output_vel_rad_s * self.reducer_ratio;
-            self.iq_a *= 1.0 - decay;
-            self.id_a *= 1.0 - decay;
+            self.iq_a = 0.0;
+            self.id_a = 0.0;
             self.em_torque_nm = 0.0;
             self.load_torque_nm = 0.0;
             if self.bench_active {
@@ -1383,7 +1428,13 @@ impl VirtualActuatorInner {
         } else {
             self.cmd_target_trq
         };
-        let r_ohm = f64::from(self.sdo_value(0x1102).unwrap_or(0.18)).max(0.01);
+        const DEFAULT_PHASE_RESISTANCE_MOHM: f32 = 180.0;
+        const OHM_PER_MILLIOHM: f64 = 1e-3;
+        let r_ohm = (f64::from(
+            self.sdo_value(0x1102)
+                .unwrap_or(DEFAULT_PHASE_RESISTANCE_MOHM),
+        ) * OHM_PER_MILLIOHM)
+            .max(0.01);
         let sim_input_power_w = if self.is_enabled() || (valid_flags & 16) != 0 {
             (self.em_torque_nm * self.output_vel_rad_s
                 + 1.5 * (self.id_a * self.id_a + self.iq_a * self.iq_a) * r_ohm) as f32
@@ -1901,7 +1952,7 @@ impl VirtualActuator {
             if error_code != 0 {
                 g.error_code = error_code;
             } else if g.error_code == 0 && fault_bits != 0 {
-                g.error_code = 0x0202;
+                g.error_code = 0x2310;
             }
             if g.latched_faults != 0 {
                 g.statusword = 0x0008;

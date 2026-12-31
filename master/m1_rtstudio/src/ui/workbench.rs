@@ -24,61 +24,6 @@ pub struct LoadedWorkbench {
     pub rtscope_profile_path: Option<PathBuf>,
 }
 
-const REGISTERED_PAGE_ACTIONS: &[(&str, &str, &str, Option<&str>)] = &[
-    (
-        "read_sdo",
-        "rtlink",
-        "sdo.read",
-        Some("$link/capabilities/canSdoRead"),
-    ),
-    (
-        "write_sdo",
-        "rtlink",
-        "sdo.write",
-        Some("$link/capabilities/canSdoWrite"),
-    ),
-    (
-        "save_sdo",
-        "rtlink",
-        "sdo.save",
-        Some("$link/capabilities/canSdoSave"),
-    ),
-    (
-        "read_pdo",
-        "rtlink",
-        "pdo.read",
-        Some("$link/capabilities/canPdoRead"),
-    ),
-    (
-        "write_pdo",
-        "rtlink",
-        "pdo.write",
-        Some("$link/capabilities/canPdoWrite"),
-    ),
-    ("connect_device", "rtlink", "device.connect", None),
-    ("disconnect_device", "rtlink", "device.disconnect", None),
-    ("query_device", "rtlink", "device.query", None),
-    (
-        "transfer_update",
-        "rtlink",
-        "update.transfer",
-        Some("$link/capabilities/canUpdateTransfer"),
-    ),
-    ("open_project", "rtcode", "project.open", None),
-    ("build_project", "rtcode", "project.build", None),
-    ("configure_scope", "rtscope", "scope.configure", None),
-    ("read_scope", "rtscope", "scope.read", None),
-];
-
-pub fn lookup_registered_action(
-    name: &str,
-) -> Option<(&'static str, &'static str, Option<&'static str>)> {
-    REGISTERED_PAGE_ACTIONS
-        .iter()
-        .find(|(action, _, _, _)| *action == name)
-        .map(|(_, service, method, capability)| (*service, *method, *capability))
-}
-
 fn embedded_page(rel: &str) -> Option<&'static str> {
     let normalized = rel.replace('\\', "/");
     crate::ui::extension::current()
@@ -149,75 +94,6 @@ fn resolve_file_refs(
     Ok(())
 }
 
-fn compile_declarative_page(page_id: &str, title: &str, page_doc: &Value) -> Result<Value, String> {
-    let layout = page_doc["layout"].as_str().unwrap_or("column");
-    if !matches!(layout, "column" | "row") {
-        return Err(format!("页面 {page_id} 的布局无效: {layout}"));
-    }
-    let controls = page_doc["controls"]
-        .as_array()
-        .ok_or_else(|| format!("页面 {page_id} 缺少 controls 定义"))?;
-    let mut blocks = Vec::new();
-    for ctrl in controls {
-        let kind = ctrl["type"].as_str().unwrap_or("");
-        let label = ctrl["label"].as_str().unwrap_or("");
-        match kind {
-            "value" => {
-                let binding = ctrl["binding"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| format!("页面 {page_id} 的 value 控件缺少 binding"))?;
-                let path = if binding.starts_with('$') || binding.starts_with('/') {
-                    binding.to_owned()
-                } else {
-                    format!("$sdo/{binding}")
-                };
-                blocks.push(json!({
-                    "kind": "field",
-                    "label": label,
-                    "control": "text",
-                    "readOnly": true,
-                    "path": path
-                }));
-            }
-            "button" => {
-                let action = ctrl["action"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| format!("页面 {page_id} 的 button 控件缺少 action"))?;
-                let (service, method, capability) = lookup_registered_action(action)
-                    .ok_or_else(|| format!("页面 {page_id} 引用了未注册的动作: {action}"))?;
-                let mut block = json!({
-                    "kind": "field",
-                    "label": label,
-                    "control": "button",
-                    "action": {
-                        "kind": "invoke",
-                        "service": service,
-                        "method": method,
-                        "params": ctrl.get("params").cloned().unwrap_or_else(|| json!({}))
-                    }
-                });
-                if let Some(cap) = capability {
-                    block["disabledWhen"] = json!({"path": cap, "eq": false});
-                }
-                blocks.push(block);
-            }
-            other => return Err(format!("页面 {page_id} 不支持的控件类型: {other}")),
-        }
-    }
-    Ok(json!({
-        "id": page_id,
-        "title": title,
-        "layout": layout,
-        "blocks": [{
-            "kind": "card",
-            "title": title,
-            "blocks": blocks
-        }]
-    }))
-}
-
 fn validate_and_normalize_workbench(
     doc: &mut Value,
     base_dir: Option<&Path>,
@@ -232,39 +108,6 @@ fn validate_and_normalize_workbench(
     }
     if let Some(workspaces) = doc.get_mut("workspaces") {
         resolve_file_refs(workspaces, base_dir, 0)?;
-    }
-    if !doc["workspaces"].is_array()
-        && let Some(pages_arr) = doc.get("pages").and_then(Value::as_array).cloned()
-    {
-        if pages_arr.is_empty() {
-            return Err("工作台 pages 列表不能为空".into());
-        }
-        let mut compiled_pages = Vec::new();
-        let mut group_items = Vec::new();
-        for entry in &pages_arr {
-            let pid = entry["id"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .ok_or("工作台页面条目缺少 id")?;
-            let title = entry["title"].as_str().unwrap_or(pid);
-            let file = entry["file"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| format!("工作台页面 {pid} 缺少 file 路径"))?;
-            let page_doc = load_page_file(file, base_dir)?;
-            compiled_pages.push(compile_declarative_page(pid, title, &page_doc)?);
-            group_items.push(json!({"id": pid, "title": title}));
-        }
-        let default_page = pages_arr[0]["id"].as_str().unwrap_or("main");
-        doc["schema"] = json!(SCHEMA_RTSTUDIO_V1);
-        doc["workspaces"] = json!([{
-            "id": "workbench",
-            "title": doc["title"].as_str().unwrap_or("工作台"),
-            "kind": "sidebar_pages",
-            "defaultPage": default_page,
-            "groups": [{"title": "", "items": group_items}],
-            "pages": compiled_pages
-        }]);
     }
     Ok(())
 }
@@ -579,60 +422,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn workbench_load_resolves_pages_validates_actions_and_rejects_bad_versions() {
+    fn workbench_load_rejects_unsupported_schema_versions() {
         let dir = tempfile::tempdir().unwrap();
-        let pages = dir.path().join("pages");
-        fs::create_dir_all(&pages).unwrap();
-        fs::write(
-            pages.join("tuning.json"),
-            json!({
-                "layout": "column",
-                "controls": [
-                    {"type": "value", "label": "电阻", "binding": "actuator.resistanceOhm"},
-                    {"type": "button", "label": "读取参数", "action": "read_sdo"},
-                    {"type": "button", "label": "保存参数", "action": "save_sdo"}
-                ]
-            })
-            .to_string(),
-        )
-        .unwrap();
         let wb = dir.path().join("demo.rtstudio.json");
         fs::write(
             &wb,
-            json!({
-                "schemaVersion": 1,
-                "pages": [{"id": "tuning", "title": "调参", "file": "pages/tuning.json"}]
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let loaded = workbench_load(&wb).unwrap();
-        let page = &loaded.doc["workspaces"][0]["pages"][0];
-        assert_eq!(page["id"], "tuning");
-        let blocks = page["blocks"][0]["blocks"].as_array().unwrap();
-        assert_eq!(blocks[0]["path"], "$sdo/actuator.resistanceOhm");
-        assert_eq!(blocks[1]["action"]["method"], "sdo.read");
-        assert_eq!(blocks[2]["action"]["method"], "sdo.save");
-        assert_eq!(
-            blocks[2]["disabledWhen"]["path"],
-            "$link/capabilities/canSdoSave"
-        );
-
-        fs::write(
-            &wb,
-            json!({"schemaVersion": 99, "pages": [{"id": "tuning", "title": "调参", "file": "pages/tuning.json"}]}).to_string(),
-        )
-        .unwrap();
-        assert!(workbench_load(&wb).is_err());
-
-        fs::write(
-            pages.join("bad.json"),
-            json!({"layout": "column", "controls": [{"type": "button", "label": "未知", "action": "unknown_action"}]}).to_string(),
-        )
-        .unwrap();
-        fs::write(
-            &wb,
-            json!({"schemaVersion": 1, "pages": [{"id": "bad", "title": "坏页", "file": "pages/bad.json"}]}).to_string(),
+            json!({"schemaVersion": 99, "workspaces": []}).to_string(),
         )
         .unwrap();
         assert!(workbench_load(&wb).is_err());

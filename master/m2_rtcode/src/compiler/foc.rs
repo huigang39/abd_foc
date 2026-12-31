@@ -41,12 +41,9 @@ pub(crate) fn cold_realtime_source(source: &str) -> bool {
 }
 
 pub(crate) fn external(path: &Path) -> String {
-    let value = path.to_string_lossy();
-    if let Some(path) = value.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{path}")
-    } else {
-        value.strip_prefix(r"\\?\").unwrap_or(&value).to_owned()
-    }
+    rt_shared::fs_util::strip_unc_prefix(path)
+        .to_string_lossy()
+        .into_owned()
 }
 
 pub(crate) fn arm_lto_level(optimization: &str) -> Result<&str, String> {
@@ -1559,7 +1556,7 @@ pub(crate) fn compile_with_inspection(
     let values = &report["parameters"];
     let velocity = values["velocityEnabled"] == true;
     let config = &values["config"];
-    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":1,"address":mailbox_address,"size":256},"operationParameters":{"revision":1,"groups":if velocity{63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-asc","requiredSensorMask":if config["angle_source"] == 1 { if config["position_output_axis"]==true || config["position"]["full_closed_loop"]==true || (velocity&&config["velocity_output_axis"]==true){3}else{1} } else {0},"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":config["encoder_calibration_enabled"],"velocityFeedbackEnabled":velocity,"dynamicPidEnabled":false,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-neo","protocol":"min-foc-jlink-v1"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
+    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"toolchain":result["compiler"],"toolchainId":selected["id"],"flashaddresses":{"cm7":0x08000000u32,"cm4":0x08100000u32},"images":result["images"],"identity":{"buildId":build_id,"mailboxAddress":0x2001ffc0u32,"imageAddress":0x08000000u32,"resetHandler":result["images"][0]["resetVector"]},"operationJlink":{"version":1,"address":mailbox_address,"size":256},"operationParameters":{"revision":1,"groups":if velocity{63}else{51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-asc","requiredSensorMask":if config["angle_source"] == 1 { if config["position_output_axis"]==true || config["position"]["full_closed_loop"]==true || (velocity&&config["velocity_output_axis"]==true){3}else{1} } else {0},"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":config["encoder_calibration_enabled"],"velocityFeedbackEnabled":velocity,"electricalOffsetRecovery":true},"trace":{},"target":{"adapter":"stm32h745-fftai","protocol":"min-foc-jlink-v1"},"compiledAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"unsupported":[],"hardwareVerified":false});
     updates["externalFirmware"] = if dep_spec.boot == crate::deployment::BootMode::External
         || cm4_external
     {
@@ -1607,7 +1604,7 @@ pub(crate) fn compile_with_inspection(
     write(&root.join("build/reports/manifest.json"), manifest)?;
     write(
         &root.join("build/reports/target-dependencies.json"),
-        &json!({"cube":cube,"buildId":build_id,"identityInputs":identity_inputs,"adapter":"stm32h745-neo"}),
+        &json!({"cube":cube,"buildId":build_id,"identityInputs":identity_inputs,"adapter":"stm32h745-fftai"}),
     )?;
     Ok(
         json!({"id":manifest["id"],"root":root,"status":"built","artifacts":artifacts,"manifest":manifest}),

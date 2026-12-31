@@ -95,8 +95,10 @@ void harmonic_reducer_torque_ripple_calibration_step(DriveState *drive, uint32_t
             }
         } else if (harmonic_reducer_torque_ripple_identification_step(&active, state, &input)) {
             const float gain = drive->config.torque.harmonic_reducer_torque_harmonic.gain;
+            const float delay_us = drive->config.torque.harmonic_reducer_torque_harmonic.delay_us;
             drive->config.torque.harmonic_reducer_torque_harmonic = state->result;
             drive->config.torque.harmonic_reducer_torque_harmonic.gain = gain;
+            drive->config.torque.harmonic_reducer_torque_harmonic.delay_us = delay_us;
             if (!drive->config.torque.zero_enabled || !drive->config.torque.zero.output_step_rad)
                 drive->config.torque.zero_nm = state->zero_nm;
         }

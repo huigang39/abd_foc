@@ -15,6 +15,7 @@
 #include "high_frequency_injection.h"
 
 #define CURRENT_PHASE_OVERCURRENT_MARGIN 1.25f
+#define SOUND_AVAILABLE_LAZY_SENTINEL (-1.0f)
 
 typedef struct {
     CurrentControllerConfig current;
@@ -44,14 +45,13 @@ typedef struct DriveFrame {
     bool load_torque_valid;
     uint32_t now_us, source_faults;
     uint32_t motor_encoder_faults, output_encoder_faults;
-    bool encoder_calibration_active, encoder_calibration_completed, encoder_calibration_failed;
+    bool encoder_calibration_completed, encoder_calibration_failed;
     uint32_t encoder_calibration_progress;
 } DriveFrame;
 
 typedef struct DriveOutput {
     float duty[3], id_a, iq_a, velocity_rad_s, input_power_w;
-
-    float motor_direction, output_direction;
+    float output_direction;
     uint32_t faults, warnings, calibration_progress;
     uint32_t fault_words[6], warning_words[6];
     bool gate_enabled, offset_ready, alignment_ready, calibrating, output_direction_ready;
@@ -112,20 +112,9 @@ typedef struct DriveSetpoint {
 } DriveSetpoint;
 
 typedef struct {
-    uint32_t now_us, motor_sample_us;
-    float alpha_a, beta_a, iq_ref_a, motor_angle_rad;
-    float velocity_rad_s, filtered_rad_s, duty_a, duty_b, duty_c, bus_v;
-} FrictionCurrentSample;
-
-enum {
-    FRICTION_HISTORY = 32
-};
-
-typedef struct {
-    uint32_t count, overcurrent_us;
-    float peak_squared_a, velocity_rad_s;
+    uint32_t overcurrent_us;
+    float velocity_rad_s;
     bool tracking;
-    FrictionCurrentSample samples[FRICTION_HISTORY];
     float angle_rad;
     bool angle_ready;
 } FrictionCurrentMonitor;
@@ -160,9 +149,10 @@ typedef struct CurrentLoopState {
     float observer_dt_comp_alpha_v, observer_dt_comp_beta_v;
     float dt_current_alpha_a, dt_current_beta_a;
     bool dt_current_ready;
-    float observer_v_err_alpha_v, observer_v_err_beta_v;
     float observer_rc_w, observer_dc_w;
     uint32_t observer_filter_elapsed_us;
+    float cached_lpf_dt;
+    float cached_w_power, cached_w_dt, cached_w_iq;
     bool observer_cmd_lpf_valid;
     float observer_phase_delta;
     bool observer_blending;

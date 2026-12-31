@@ -129,12 +129,11 @@ fn fast_source(module: &str, source: &Path, layered: bool) -> bool {
                 | "torque_dob.c"
                 | "torque_dob_config.c"
         ),
-        "algo-modulation" | "algo-control" | "app-state" | "actuator" => true,
+        "algo-modulation" | "algo-control" | "app-state" | "app-fault" | "actuator" => true,
         "common" => name != "checksum.c",
-        "app-fault" => name != "fault_selftest.c",
         "hw-drivers" => !matches!(
             name,
-            "gw.c" | "drv8353.c" | "torque_sensor.c" | "ld.c" | "smh.c" | "kw.c" | "xh.c"
+            "gw.c" | "drv8353.c" | "torque_sensor.c" | "ld.c" | "smh.c" | "kw.c"
         ),
         "algo-filter" => !layered,
         "algo-compensator" => {
@@ -144,10 +143,7 @@ fn fast_source(module: &str, source: &Path, layered: bool) -> bool {
             ) && (!layered
                 || matches!(
                     name,
-                    "vibration_damping.c"
-                        | "vibration_damping_config.c"
-                        | "torque_thermal_gradient.c"
-                        | "torque_thermal_gradient_config.c"
+                    "torque_thermal_gradient.c" | "torque_thermal_gradient_config.c"
                 ))
         }
         "app-scheduler" => matches!(
@@ -347,7 +343,7 @@ pub(crate) fn compile(
         let effective_opt = if !explicit_mod_opt
             && constrained_flash
             && !fast
-            && matches!(raw_opt, "O0" | "Og" | "O3")
+            && matches!(raw_opt, "O0" | "Og" | "O1" | "O3")
         {
             "Os"
         } else {
@@ -486,7 +482,7 @@ pub(crate) fn compile(
             && *strict
             && (*fast
                 || !constrained_flash
-                || !matches!(text(&spec["optimization"]), "O0" | "Og" | "O3"));
+                || !matches!(text(&spec["optimization"]), "O0" | "Og" | "O1" | "O3"));
         if unit_lto {
             args.push("-flto=auto".into());
         }
@@ -939,11 +935,13 @@ pub(crate) fn compile(
         let info = &boot_meta["platformStartup"]["coordinator"];
         let b_addr = info["address"].as_u64().ok_or("缺少 Bootloader 分区地址")? as u32;
         let b_max = info["bytes"].as_u64().ok_or("缺少 Bootloader 分区大小")?;
-        let mut b_flags = vec![
+        let b_flags = vec![
             "-march=rv32imafdc_zicsr_zifencei".to_owned(),
             "-mabi=ilp32d".into(),
             "-mcmodel=medlow".into(),
-            "-Os".into(),
+            "-Oz".into(),
+            "-flto=auto".into(),
+            "-DNDEBUG".into(),
             "-g".into(),
             "-ffunction-sections".into(),
             "-fdata-sections".into(),
@@ -954,9 +952,6 @@ pub(crate) fn compile(
             "-D__HPM5E3Y__=1".into(),
             "-DHPM_BUILD_TYPE=flash_xip".into(),
         ];
-        if lto {
-            b_flags.push("-flto=auto".into());
-        }
         let mut b_includes = vec![boot_dir.clone(), boot_dir.join("platform")];
         for rel in [
             "drivers/inc",
@@ -1222,7 +1217,7 @@ pub(crate) fn compile(
         0
     };
     let canfd = crate::generator::foc_policy::canfd_enabled(project);
-    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":1,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":1,"groups":if velocity {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"velocityFeedbackEnabled":velocity,"dynamicPidEnabled":false,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":ethercat,"canfd":canfd,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v1"},"trace":{},"unsupported":["usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
+    let mut updates = json!({"status":"built","profile":project["name"],"artifactKind":"firmware","firmwareReady":true,"artifacts":artifacts,"images":images,"flashaddresses":{"rv32":flash_base as u32},"flashLayout":layout,"toolchain":selected["label"],"toolchainId":selected["id"],"memoryPolicy":spec["memoryPolicy"],"effectiveCoreConfigs":spec["coreConfigs"],"identity":{"buildId":build_id,"mailboxAddress":0xF0201FC0u32,"imageAddress":flash_base as u32,"resetHandler":obj.entry()},"operationJlink":{"version":1,"address":0xF0200000u32,"size":256,"interface":"JTAG"},"operationParameters":{"revision":1,"groups":if velocity {63} else {51}},"operationPolicy":{"controlDeadlineUs":config["command_timeout_us"],"currentLimitA":config["current"]["current_limit_a"],"allowedModes":config["supported_modes"],"modeMaskSchema":"cst-csv-pd-pp-pv-pt-hm-csp-asc","requiredSensorMask":required_sensors,"outputZeroEnabled":config["output_zero_enabled"],"torqueZeroEnabled":config["torque"]["zero_enabled"],"encoderNonlinearityEnabled":false,"velocityFeedbackEnabled":velocity,"electricalOffsetRecovery":false},"operationTransports":{"jlink":true,"ethercat":ethercat,"canfd":canfd,"exclusiveControl":true,"revision":1},"firmwarePolicy":report["parameters"]["policy"],"target":{"adapter":"hpm5e3y-ytd","protocol":"min-foc-jlink-v1"},"trace":{},"unsupported":["usb-protocol"],"hardwareVerified":true,"compiledAt":chrono::Utc::now().to_rfc3339()});
     if ethercat {
         let protocol = crate::generator::ethercat::protocol();
         updates["operationEthercat"] = json!({"revision":protocol["revision"],"rxBytes":protocol["rxBytes"],"txBytes":protocol["txBytes"],"synchronization":"SM2","singleSlave":true});
@@ -1255,8 +1250,6 @@ mod tests {
             assert_eq!(fast_source("algo-filter", source, layered), !layered);
             assert_eq!(fast_source("algo-compensator", source, layered), !layered);
             for name in [
-                "vibration_damping.c",
-                "vibration_damping_config.c",
                 "torque_thermal_gradient.c",
                 "torque_thermal_gradient_config.c",
             ] {

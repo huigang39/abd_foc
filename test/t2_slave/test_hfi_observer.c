@@ -134,21 +134,20 @@ static void run_lock_scenario(const MotorPlant *init_plant,
         assert(hfi_observer_step(&cfg, &state, alpha, beta, dt_us, &out));
         const float id_ref = out.bias_a;
         const float iq_ref = out.valid ? hold_iq_a : 0.0f;
-        const float phase_fund[3] = {
-            out.fundamental_alpha_a,
-            -0.5f * out.fundamental_alpha_a + 0.8660254037844386f * out.fundamental_beta_a,
-            -0.5f * out.fundamental_alpha_a - 0.8660254037844386f * out.fundamental_beta_a};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_velocity(&pi_cfg,
-                                                     &pi_state,
-                                                     phase_fund,
-                                                     out.angle_rad,
-                                                     out.valid ? out.velocity_rad_s : 0.0f,
-                                                     id_ref,
-                                                     iq_ref,
-                                                     24.0f,
-                                                     dt,
-                                                     &pi_out));
+        assert(current_controller_step_ab(
+            &pi_cfg,
+            &pi_state,
+            (CurrentVector){out.fundamental_alpha_a, out.fundamental_beta_a},
+            out.angle_rad,
+            out.valid ? out.velocity_rad_s : 0.0f,
+            id_ref,
+            iq_ref,
+            0.0f,
+            0.0f,
+            24.0f,
+            dt,
+            &pi_out));
         plant_step(&plant, pi_out.alpha_v + out.alpha_v, pi_out.beta_v + out.beta_v, dt);
         if (out.valid)
             acquired = true;
@@ -226,21 +225,20 @@ static void test_adaptive_amplitude_and_spread_spectrum(void) {
         plant_measure(&plant, &alpha, &beta);
         assert(hfi_observer_step(&cfg, &state, alpha, beta, 50u, &out));
         const float iq_ref = out.valid ? 6.0f : 0.0f;
-        const float phase_fund[3] = {
-            out.fundamental_alpha_a,
-            -0.5f * out.fundamental_alpha_a + 0.8660254037844386f * out.fundamental_beta_a,
-            -0.5f * out.fundamental_alpha_a - 0.8660254037844386f * out.fundamental_beta_a};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_velocity(&pi_cfg,
-                                                     &pi_state,
-                                                     phase_fund,
-                                                     out.angle_rad,
-                                                     out.valid ? out.velocity_rad_s : 0.0f,
-                                                     out.bias_a,
-                                                     iq_ref,
-                                                     24.0f,
-                                                     dt,
-                                                     &pi_out));
+        assert(current_controller_step_ab(
+            &pi_cfg,
+            &pi_state,
+            (CurrentVector){out.fundamental_alpha_a, out.fundamental_beta_a},
+            out.angle_rad,
+            out.valid ? out.velocity_rad_s : 0.0f,
+            out.bias_a,
+            iq_ref,
+            0.0f,
+            0.0f,
+            24.0f,
+            dt,
+            &pi_out));
         plant_step(&plant, pi_out.alpha_v + out.alpha_v, pi_out.beta_v + out.beta_v, dt);
 
         if (step >= 12000u && step < 19000u) {
@@ -271,21 +269,20 @@ static void test_adaptive_amplitude_and_spread_spectrum(void) {
         assert(hfi_observer_step(&cfg, &state, alpha, beta, 50u, &out));
         if (state.amp_gain > peak_boost)
             peak_boost = state.amp_gain;
-        const float phase_fund[3] = {
-            out.fundamental_alpha_a,
-            -0.5f * out.fundamental_alpha_a + 0.8660254037844386f * out.fundamental_beta_a,
-            -0.5f * out.fundamental_alpha_a - 0.8660254037844386f * out.fundamental_beta_a};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_velocity(&pi_cfg,
-                                                     &pi_state,
-                                                     phase_fund,
-                                                     out.angle_rad,
-                                                     out.velocity_rad_s,
-                                                     out.bias_a,
-                                                     6.0f,
-                                                     24.0f,
-                                                     dt,
-                                                     &pi_out));
+        assert(current_controller_step_ab(
+            &pi_cfg,
+            &pi_state,
+            (CurrentVector){out.fundamental_alpha_a, out.fundamental_beta_a},
+            out.angle_rad,
+            out.velocity_rad_s,
+            out.bias_a,
+            6.0f,
+            0.0f,
+            0.0f,
+            24.0f,
+            dt,
+            &pi_out));
         plant_step(&plant, pi_out.alpha_v + out.alpha_v, pi_out.beta_v + out.beta_v, dt);
     }
     assert(peak_boost > 0.70f);
@@ -352,27 +349,23 @@ static void test_legacy_2khz_and_sensorless_handoff(void) {
                                            .velocity_rad_s = plant.omega_rad_s,
                                            .valid = fabsf(plant.omega_rad_s) >= 40.0f};
         assert(sensorless_drive_step(&scfg, &sstate, obs, alpha, beta, target_w, 3.0f, 50u));
-        const float *phase_in;
-        float phase_raw[3] = {alpha,
-                              -0.5f * alpha + 0.8660254037844386f * beta,
-                              -0.5f * alpha - 0.8660254037844386f * beta};
-        float phase_fund[3] = {sstate.output.hfi.fundamental_alpha_a,
-                               -0.5f * sstate.output.hfi.fundamental_alpha_a +
-                                   0.8660254037844386f * sstate.output.hfi.fundamental_beta_a,
-                               -0.5f * sstate.output.hfi.fundamental_alpha_a -
-                                   0.8660254037844386f * sstate.output.hfi.fundamental_beta_a};
-        phase_in = sstate.hfi_active ? phase_fund : phase_raw;
+        const CurrentVector ab_in = sstate.hfi_active
+                                        ? (CurrentVector){sstate.output.hfi.fundamental_alpha_a,
+                                                          sstate.output.hfi.fundamental_beta_a}
+                                        : (CurrentVector){alpha, beta};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_velocity(&pi_cfg,
-                                                     &pi_state,
-                                                     phase_in,
-                                                     sstate.output.angle_rad,
-                                                     sstate.output.velocity_rad_s,
-                                                     sstate.output.id_a,
-                                                     sstate.output.iq_a,
-                                                     24.0f,
-                                                     dt,
-                                                     &pi_out));
+        assert(current_controller_step_ab(&pi_cfg,
+                                          &pi_state,
+                                          ab_in,
+                                          sstate.output.angle_rad,
+                                          sstate.output.velocity_rad_s,
+                                          sstate.output.id_a,
+                                          sstate.output.iq_a,
+                                          0.0f,
+                                          0.0f,
+                                          24.0f,
+                                          dt,
+                                          &pi_out));
         plant_step(&plant,
                    pi_out.alpha_v + sstate.output.alpha_v,
                    pi_out.beta_v + sstate.output.beta_v,
@@ -460,20 +453,19 @@ static void test_forced_if_locked_frame_handoff_and_downshift(void) {
                 ? fmaxf(-6.0f, fminf(6.0f, 0.02f * (target_w - sstate.output.velocity_rad_s)))
                 : 0.0f;
         assert(sensorless_drive_step(&scfg, &sstate, obs, alpha, beta, target_w, iq_cmd, 50u));
-        const float phase[3] = {alpha,
-                                -0.5f * alpha + 0.8660254037844386f * beta,
-                                -0.5f * alpha - 0.8660254037844386f * beta};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_velocity(&pi_cfg,
-                                                     &pi_state,
-                                                     phase,
-                                                     sstate.output.angle_rad,
-                                                     sstate.output.velocity_rad_s,
-                                                     sstate.output.id_a,
-                                                     sstate.output.iq_a,
-                                                     24.0f,
-                                                     dt,
-                                                     &pi_out));
+        assert(current_controller_step_ab(&pi_cfg,
+                                          &pi_state,
+                                          (CurrentVector){alpha, beta},
+                                          sstate.output.angle_rad,
+                                          sstate.output.velocity_rad_s,
+                                          sstate.output.id_a,
+                                          sstate.output.iq_a,
+                                          0.0f,
+                                          0.0f,
+                                          24.0f,
+                                          dt,
+                                          &pi_out));
         prev_va = pi_out.alpha_v;
         prev_vb = pi_out.beta_v;
         plant_step(&plant, pi_out.alpha_v, pi_out.beta_v, dt);
@@ -578,21 +570,20 @@ static void test_ultrasonic_20khz_continuous_and_ultra_low_speed(void) {
         float alpha = 0.0f, beta = 0.0f;
         plant_measure(&plant, &alpha, &beta);
         assert(hfi_observer_step(&cfg, &state, alpha, beta, 25u, &out));
-        const float phase_fund[3] = {
-            out.fundamental_alpha_a,
-            -0.5f * out.fundamental_alpha_a + 0.8660254037844386f * out.fundamental_beta_a,
-            -0.5f * out.fundamental_alpha_a - 0.8660254037844386f * out.fundamental_beta_a};
         CurrentControllerOutput pi_out;
-        assert(current_controller_step_with_velocity(&pi_cfg,
-                                                     &pi_state,
-                                                     phase_fund,
-                                                     out.angle_rad,
-                                                     out.valid ? out.velocity_rad_s : 0.0f,
-                                                     out.bias_a,
-                                                     out.valid ? 0.1f : 0.0f,
-                                                     48.0f,
-                                                     dt,
-                                                     &pi_out));
+        assert(current_controller_step_ab(
+            &pi_cfg,
+            &pi_state,
+            (CurrentVector){out.fundamental_alpha_a, out.fundamental_beta_a},
+            out.angle_rad,
+            out.valid ? out.velocity_rad_s : 0.0f,
+            out.bias_a,
+            out.valid ? 0.1f : 0.0f,
+            0.0f,
+            0.0f,
+            48.0f,
+            dt,
+            &pi_out));
         plant_step(&plant, pi_out.alpha_v + out.alpha_v, pi_out.beta_v + out.beta_v, dt);
         if (step >= 24000u) {
             const float e = fabsf(plant_angle_difference(out.angle_rad - plant.theta_rad));

@@ -1,11 +1,23 @@
 use crate::generator::{array, text};
 use serde_json::{Value, json};
 
+pub const DEFAULT_SOURCE_HIGH_MA: u32 = 1000;
+pub const DEFAULT_SINK_HIGH_MA: u32 = 2000;
+pub const DEFAULT_SOURCE_LOW_MA: u32 = 1000;
+pub const DEFAULT_SINK_LOW_MA: u32 = 2000;
+pub const DEFAULT_DEADTIME_NS: u32 = 100;
+pub const DEFAULT_VDS_MV: u32 = 600;
+pub const DEFAULT_DEGLITCH_US: u32 = 2;
+
 pub fn is_drv8353(project: &Value) -> bool {
     matches!(
         text(&project["instances"]["hw-drivers"]["parameters"]["gateDriverModel"]),
         "DRV8353" | "DRV8353S"
     )
+}
+
+pub fn parameter_u32(parameters: &Value, key: &str, fallback: u32) -> u32 {
+    number(&parameters[key]).unwrap_or(fallback)
 }
 
 fn number(value: &Value) -> Option<u32> {
@@ -82,7 +94,7 @@ pub fn source(project: &Value) -> Result<String, String> {
         .find(|r| r["id"] == parameters["gateDriverResource"])
         .ok_or("DRV8353 未绑定 SPI 外设")?;
     let pins = &resource["pins"];
-    if project["target"]["board"] != "NEO"
+    if project["target"]["board"] != "FFTAI"
         || crate::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
             != "STM32H745"
         || parameters["gateDriverEnableLevel"] != "high"
@@ -93,7 +105,7 @@ pub fn source(project: &Value) -> Result<String, String> {
         || number(&resource["settings"]["mode"]) != Some(1)
         || number(&resource["settings"]["wordBits"]) != Some(16)
     {
-        return Err("NEO 的 DRV8353 需要 高电平使能, SPI2 有效引脚, 模式 1, 16 位传输".into());
+        return Err("FFTAI 的 DRV8353 需要 高电平使能, SPI2 有效引脚, 模式 1, 16 位传输".into());
     }
     let pin = |key: &str| {
         crate::neo_pins::number(pins[key].as_str().unwrap_or(""))

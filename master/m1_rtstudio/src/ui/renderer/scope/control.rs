@@ -37,15 +37,15 @@ impl ScopeToolbar {
 
     pub(super) fn clear(self, buf: &ScopeSampleBuffer) {
         if self.is_history {
-            self.view_mode_sig.set(ScopeViewMode::All);
+            self.x_mode_sig.set(ScopeXViewMode::All);
             return;
         }
         if let Some(t) = buf.back_time() {
             self.local_min_t_sig.set(Some(t + 1e-6));
         }
         self.pause(buf, false);
-        if matches!(self.view_mode_sig.get_untracked(), ScopeViewMode::Free(_)) {
-            self.view_mode_sig.set(ScopeViewMode::All);
+        if matches!(self.x_mode_sig.get_untracked(), ScopeXViewMode::Free(_)) {
+            self.x_mode_sig.set(ScopeXViewMode::All);
         }
     }
 
@@ -80,7 +80,8 @@ impl ScopeToolbar {
     ) -> Result<Value, String> {
         let controls = self.controls;
         let channel_exists = |id: &str| {
-            buf.channels.iter().any(|c| c == id)
+            id.starts_with("zhifang_")
+                || buf.channels.iter().any(|c| c == id)
                 || controls
                     .channel_defs_memo
                     .get_untracked()
@@ -98,7 +99,7 @@ impl ScopeToolbar {
                     .map_err(|_| "校准通道无效")?;
                 batch(|| {
                     self.pause(buf, false);
-                    self.view_mode_sig.set(ScopeViewMode::Follow);
+                    self.x_mode_sig.set(ScopeXViewMode::Follow);
                     self.local_min_t_sig.set(cmd["start"].as_f64());
                     self.win_s_sig.set(cmd["seconds"].as_f64().unwrap_or(4.0));
                     let (mode, channel, edge, level) = trigger_values(&cmd["trigger"]);
@@ -125,18 +126,19 @@ impl ScopeToolbar {
                     .ok_or("FFT 点数需要是 64 到 16384 之间的 2 的幂")?;
                 self.fft_points.set(size);
             }
-            "free" => self.view_mode_sig.set(ScopeViewMode::Free(
-                crate::ui::state::ScopeFreeView::default(),
-            )),
-            "follow" => self.view_mode_sig.set(ScopeViewMode::Follow),
-            "all" => self.view_mode_sig.set(ScopeViewMode::All),
+            "free" => {
+                self.y_reset_sig.update(|n| *n = n.wrapping_add(1));
+                self.x_mode_sig.set(ScopeXViewMode::Free(None));
+            }
+            "follow" => self.x_mode_sig.set(ScopeXViewMode::Follow),
+            "all" => self.x_mode_sig.set(ScopeXViewMode::All),
             "window" => {
                 let t = cmd["value"]
                     .as_f64()
                     .filter(|t| t.is_finite() && *t >= MIN_TIME_SPAN_S)
                     .ok_or("时间窗口不能小于 0.005 秒")?;
                 self.win_s_sig.set(t);
-                self.view_mode_sig.set(ScopeViewMode::Follow);
+                self.x_mode_sig.set(ScopeXViewMode::Follow);
             }
             "scale" => {
                 let m = cmd["value"]
@@ -233,7 +235,7 @@ impl ScopeToolbar {
                     self.pause(buf, false);
                 }
                 if mode == "single" {
-                    self.view_mode_sig.set(ScopeViewMode::Follow);
+                    self.x_mode_sig.set(ScopeXViewMode::Follow);
                 }
                 controls.trig_mode_sig.set(mode.into());
             }
@@ -246,10 +248,10 @@ impl ScopeToolbar {
             .into_iter()
             .filter(|c| !hidden.contains(c))
             .collect::<Vec<_>>();
-        let view = match self.view_mode_sig.get_untracked() {
-            ScopeViewMode::Follow => "follow",
-            ScopeViewMode::All => "all",
-            ScopeViewMode::Free(_) => "free",
+        let view = match self.x_mode_sig.get_untracked() {
+            ScopeXViewMode::Follow => "follow",
+            ScopeXViewMode::All => "all",
+            ScopeXViewMode::Free(_) => "free",
         };
         Ok(
             json!({"paused":self.paused_sig.get_untracked(),"fft":self.show_fft_sig.get_untracked(),"points":self.fft_points.get_untracked(),"window":self.win_s_sig.get_untracked(),"view":view,"scale":controls.scale_mode_sig.get_untracked(),"channels":channels,

@@ -8,12 +8,12 @@ mod registration;
 mod releases;
 pub(crate) mod ui;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "rtcode"))]
 #[path = "../../../test/t1_master/project_profiles.rs"]
 mod project_profiles;
-#[cfg(test)]
+#[cfg(all(test, feature = "rtcode"))]
 mod stress_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "rtcode"))]
 mod tests;
 use crate::ui::shell::{LaunchConfig, StudioApp, StudioAppProps, set_launch_config};
 use nsh_core::{
@@ -23,23 +23,8 @@ use nsh_core::{
     platform::Appearance,
 };
 use registration::install;
+use rt_shared::terminal::options::find_option;
 use std::path::PathBuf;
-
-fn find_option(args: &[String], name: &str) -> Option<String> {
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == name {
-            return args.get(i + 1).cloned();
-        }
-        if let Some(rest) = args[i].strip_prefix(name)
-            && let Some(val) = rest.strip_prefix('=')
-        {
-            return Some(val.to_owned());
-        }
-        i += 1;
-    }
-    None
-}
 
 fn parse_launch_config(args: &[String]) -> LaunchConfig {
     let initial_mode = if args
@@ -109,8 +94,11 @@ fn build_root(config: LaunchConfig) -> Root {
         .appearance(initial_appearance)
         .main_window(mw);
     root = root.font(include_bytes!("../assets/fonts/MiSans-Medium.woff2").as_slice());
-    root = root.font(include_bytes!("../assets/fonts/MiSans-Semibold.woff2").as_slice());
-    root = root.font(include_bytes!("../assets/fonts/MiSans-Bold.woff2").as_slice());
+    #[cfg(feature = "extra-fonts")]
+    {
+        root = root.font(include_bytes!("../assets/fonts/MiSans-Semibold.woff2").as_slice());
+        root = root.font(include_bytes!("../assets/fonts/MiSans-Bold.woff2").as_slice());
+    }
     root = root.font(include_bytes!("../assets/fonts/Digital-7-Mono.ttf").as_slice());
     if let Ok(toks) = nsh_base::tokens_of(Some(crate::ui::theme::GALLERY_THEME_JSON)) {
         root = root.tokens(toks);
@@ -199,10 +187,10 @@ fn launch(config: LaunchConfig) -> std::process::ExitCode {
 
 fn main() -> std::process::ExitCode {
     let raw: Vec<_> = std::env::args().skip(1).collect();
-    if raw.first().is_some_and(|s| s == "update") {
-        return update_command(&raw[1..]);
-    }
     let opts = crate::ui::terminal::parse("rtstudio", &raw);
+    if !opts.help && opts.command() == "update" {
+        return cli::run_update(&opts);
+    }
     if let Some(code) = rt_shared::updates::route("rtstudio", cli::is_gui(&opts)) {
         return code;
     }
@@ -214,37 +202,4 @@ fn main() -> std::process::ExitCode {
         return launch(parse_launch_config(&opts.args));
     }
     cli::run(&opts)
-}
-
-fn update_command(args: &[String]) -> std::process::ExitCode {
-    let result = (|| -> Result<_, String> {
-        let store = rt_shared::updates::Store::installed().ok_or("当前目录未配置签名更新")?;
-        let v: Vec<_> = args
-            .iter()
-            .map(String::as_str)
-            .filter(|a| *a != "--json")
-            .collect();
-        match v.as_slice(){
-            [] | ["status"]=>{},
-            ["pause"]=>store.pause(true)?,
-            ["resume"]=>store.pause(false)?,
-            ["rollback"]=>store.rollback()?,
-            ["cancel"]=>store.cancel()?,
-            ["check"]=>store.check(false)?,
-            ["stage",tag]=>{store.stage_tag(tag)?;},
-            ["import",file]=>{store.import(std::path::Path::new(file))?;},
-            _=>return Err("update status | check | pause | resume | rollback | cancel | stage <版本> | import <清单>".into())
-        }
-        store.status()
-    })();
-    match result {
-        Ok(s) => {
-            println!("{}", serde_json::json!(s));
-            std::process::ExitCode::SUCCESS
-        }
-        Err(e) => {
-            println!("{}", serde_json::json!({"error":e}));
-            std::process::ExitCode::FAILURE
-        }
-    }
 }

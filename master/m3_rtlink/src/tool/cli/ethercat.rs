@@ -436,26 +436,35 @@ fn encode_sdo_value(kind: &str, value_str: &str) -> Result<Vec<u8>, String> {
     match kind.trim().to_ascii_lowercase().as_str() {
         "u8" => Ok(vec![parse_u8(value_str, "--value")?]),
         "i8" => {
-            let value: i8 = value_str
-                .trim()
-                .parse()
-                .map_err(|_| format!("无效的 i8 数值\"{value_str}\""))?;
+            let value: i8 = value_str.trim().parse().map_err(|_| {
+                if crate::tool::is_zh() {
+                    format!("无效的 i8 数值\"{value_str}\"")
+                } else {
+                    format!("Invalid i8 value \"{value_str}\"")
+                }
+            })?;
             Ok(vec![value as u8])
         }
         "u16" => Ok(parse_u16(value_str, "--value")?.to_le_bytes().to_vec()),
         "i16" => {
-            let value: i16 = value_str
-                .trim()
-                .parse()
-                .map_err(|_| format!("无效的 i16 数值\"{value_str}\""))?;
+            let value: i16 = value_str.trim().parse().map_err(|_| {
+                if crate::tool::is_zh() {
+                    format!("无效的 i16 数值\"{value_str}\"")
+                } else {
+                    format!("Invalid i16 value \"{value_str}\"")
+                }
+            })?;
             Ok(value.to_le_bytes().to_vec())
         }
         "u32" => Ok(parse_u32(value_str, "--value")?.to_le_bytes().to_vec()),
         "i32" => {
-            let value: i32 = value_str
-                .trim()
-                .parse()
-                .map_err(|_| format!("无效的 i32 数值\"{value_str}\""))?;
+            let value: i32 = value_str.trim().parse().map_err(|_| {
+                if crate::tool::is_zh() {
+                    format!("无效的 i32 数值\"{value_str}\"")
+                } else {
+                    format!("Invalid i32 value \"{value_str}\"")
+                }
+            })?;
             Ok(value.to_le_bytes().to_vec())
         }
         "f32" => {
@@ -654,13 +663,18 @@ pub(crate) fn run(
                     }
                 })?;
             if !target_slave.foe() {
-                return Err(format!("从站 {slave_pos} 未开启 FoE 固件升级支持"));
+                return Err(if crate::tool::is_zh() {
+                    format!("从站 {slave_pos} 未开启 FoE 固件升级支持")
+                } else {
+                    format!("Slave {slave_pos} does not advertise FoE firmware upgrade support")
+                });
             }
+            let unreadable = crate::tool::tr("unreadable", "不可读取");
             let version_before = if target_slave.coe() {
                 read_sdo_utf8(&mut master, slave_pos, 0x100A, 0)
-                    .unwrap_or_else(|| "不可读取".into())
+                    .unwrap_or_else(|| unreadable.into())
             } else {
-                "不可读取".into()
+                unreadable.into()
             };
             let mut last_percent = 0usize;
             master.download(slave_pos, &firmware, &options, |step| {
@@ -680,9 +694,9 @@ pub(crate) fn run(
             })?;
             let version_after = if target_slave.coe() {
                 read_sdo_utf8(&mut master, slave_pos, 0x100A, 0)
-                    .unwrap_or_else(|| "不可读取".into())
+                    .unwrap_or_else(|| unreadable.into())
             } else {
-                "不可读取".into()
+                unreadable.into()
             };
             Ok(json!({
                 "status": "transferred",
@@ -697,6 +711,10 @@ pub(crate) fn run(
                 "versionAfter": version_after
             }))
         }
-        _ => Err(format!("未知子命令\"{subcommand}\". 可选: alias, foe-ota")),
+        _ => Err(if crate::tool::is_zh() {
+            format!("未知子命令\"{subcommand}\". 可选: alias, foe-ota")
+        } else {
+            format!("Unknown subcommand \"{subcommand}\". Expected: alias, foe-ota")
+        }),
     }
 }

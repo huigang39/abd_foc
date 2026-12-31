@@ -41,38 +41,6 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
         });
     }
 
-    let dep = deployment::inspect(config);
-    let primary_id = dep
-        .primary_core()
-        .map(|c| c.id.to_ascii_uppercase())
-        .unwrap_or_else(|| "CM7".into());
-    let external_cores: Vec<String> = dep
-        .cores
-        .iter()
-        .filter(|c| c.ownership == deployment::CoreOwnership::External)
-        .map(|c| c.id.to_ascii_uppercase())
-        .collect();
-    let comm_core = configuration::string(&config["execution"]["assignments"]["app-communication"]);
-    let comm_core_label = if comm_core.is_empty() {
-        primary_id.clone()
-    } else {
-        comm_core.to_ascii_uppercase()
-    };
-    let (core_topology, core_summary, core_detail_value) = if external_cores.is_empty() {
-        (
-            primary_id.clone(),
-            "缺少外部保留副核".to_owned(),
-            format!("{primary_id} (通信核 {comm_core_label}, 副核未设为\"外部保留\")"),
-        )
-    } else {
-        let ext = external_cores.join(" / ");
-        (
-            format!("{primary_id} ↔ {ext}"),
-            format!("{ext} 外部保留"),
-            format!("{primary_id} (ABD-FOC) · {ext} (外部保留)"),
-        )
-    };
-
     let poll_hz = config["design"]["schedule"]["tasks"]
         .as_array()
         .and_then(|tasks| tasks.iter().find(|t| t["id"] == "communication"))
@@ -127,12 +95,6 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
         )
     };
 
-    let boot_value = match dep.boot {
-        deployment::BootMode::None => "禁用",
-        deployment::BootMode::Managed => "ABD 生成 (与外部保留核冲突)",
-        deployment::BootMode::External => "外部保留",
-    };
-
     let config_rows = vec![
         json!({
             "name": "共享内存区",
@@ -143,11 +105,6 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "name": "协议标识与版本",
             "value": format!("0x{SHARED_MEMORY_PROTOCOL:08X} (ABD2) · v1.0"),
             "detail": format!("偏移 0x1040 写入魔数; 版本 0x{SHARED_MEMORY_VERSION:08X} 与描述 \"{SHARED_MEMORY_DESCRIPTION}\" 写入 0x0080 / 0x4D00")
-        }),
-        json!({
-            "name": "核间分工",
-            "value": core_detail_value,
-            "detail": format!("主托管核运行 FOC 与共享内存传输; 通信副核保留给外部通信协议栈, 启动引导当前为\"{boot_value}\"")
         }),
         json!({
             "name": "缓存与同步",
@@ -188,8 +145,8 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
     };
 
     let g_id = "设备标识与协议区 (CM7 启动写入)";
-    let g_rx = "下行指令区 Rx (外部副核 → CM7)";
-    let g_tx = "上行反馈区 Tx (CM7 → 外部副核)";
+    let g_rx = "下行指令区 Rx (CM4 → CM7)";
+    let g_tx = "上行反馈区 Tx (CM7 → CM4)";
     let g_dbg = "调试邮箱避让区 (SRAM4 尾端, J-Link / SDO)";
 
     let memory_map_rows = vec![
@@ -495,7 +452,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             SHARED_MEMORY_BASE + 0x1044,
             "反馈序号",
             "u32 · 4 B",
-            "全序内存屏障后最后写入, 用于外部核检测新反馈帧",
+            "全序内存屏障后最后写入, 用于 CM4 检测新反馈帧",
         ),
         memory_row(
             g_tx,
@@ -587,8 +544,6 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
         "regionSummary": "28 KiB · SRAM4",
         "protocolMagic": format!("0x{SHARED_MEMORY_PROTOCOL:08X}"),
         "protocolTag": "ABD2 · v1.0",
-        "coreTopology": core_topology,
-        "coreSummary": core_summary,
         "pollRateText": poll_rate_text,
         "timeoutSummary": timeout_summary,
         "configRows": config_rows,
@@ -759,17 +714,28 @@ mod tests {
         assert_eq!(shm["enabled"], true);
         assert_eq!(shm["baseAddress"], "0x38000000");
         assert_eq!(shm["protocolMagic"], "0x41424432");
-        assert_eq!(shm["coreTopology"], "CM7 ↔ CM4");
+        assert!(shm.get("coreTopology").is_none());
         assert_eq!(shm["timeoutSummary"], "超时 100 ms");
         let config_rows = shm["configRows"].as_array().unwrap();
-        assert_eq!(config_rows.len(), 8);
+        assert_eq!(config_rows.len(), 7);
         assert!(!config_rows.iter().any(|r| r["name"] == "微秒计时器"));
+        assert!(!config_rows.iter().any(|r| r["name"] == "核间分工"));
         assert!(
             config_rows
                 .iter()
                 .any(|r| r["name"] == "调试邮箱避让" && r["value"] == "0x38007100 / 0x38007800")
         );
         let map_rows = shm["memoryMapRows"].as_array().unwrap();
+        assert!(
+            map_rows
+                .iter()
+                .any(|r| r["group"] == "下行指令区 Rx (CM4 → CM7)")
+        );
+        assert!(
+            map_rows
+                .iter()
+                .any(|r| r["group"] == "上行反馈区 Tx (CM7 → CM4)")
+        );
         assert!(
             map_rows
                 .iter()

@@ -1,3 +1,3 @@
-    VelocityObserverConfig velocity_observer;
-    VelocityControllerConfig velocity;
-    bool velocity_output_axis;
+VelocityObserverConfig velocity_observer;
+VelocityControllerConfig velocity;
+bool velocity_output_axis;

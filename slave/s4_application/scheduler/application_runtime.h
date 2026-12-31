@@ -16,8 +16,6 @@ bool application_runtime_init(CurrentTransport *current,
                               void (*temperature_poll)(void),
                               void (*communication_poll)(void));
 void application_runtime_accept_boot_handoff(const BootHandoff *handoff);
-BootReason application_runtime_boot_reason(void);
-uint32_t application_runtime_image_version(void);
 const struct DriveConfig *application_runtime_config(void);
 void application_runtime_poll(void);
 bool application_runtime_set_feedback_reader(CurrentFeedbackReader reader);

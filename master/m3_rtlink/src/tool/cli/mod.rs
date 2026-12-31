@@ -29,7 +29,7 @@ pub fn schema() -> Value {
             {"flag": "--transport <debugger|ethernet|can|serial>", "description": tr("Communication transport (auto-detected or from profile, default: debugger)", "通信传输层 (自动识别或读取 Profile, 默认: debugger)")},
             {"flag": "--protocol <ethercat|fsa_v3|fsa_v2|canfd|canopen>", "description": tr("Sub-protocol for Ethernet or CAN transports", "以太网或 CAN 传输层子协议")},
             {"flag": "--profile <profile.json>", "description": tr("External JSON device profile defining connection defaults, SDO dictionary, and TxPDO/RxPDO mappings", "外置 JSON 设备配置, 定义连接默认项, SDO 对象字典与 TxPDO/RxPDO 映射")},
-            {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en)", "命令行显示语言 (默认: en)")},
+            {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en, env: RTLINK_LANG)", "命令行显示语言 (默认: en, 环境变量: RTLINK_LANG)")},
             {"flag": "--json", "description": tr("Print pretty-formatted raw JSON on stdout", "在标准输出打印格式化 JSON")},
             {"flag": "--compact", "description": tr("Print single-line JSON on stdout", "在标准输出打印单行紧凑 JSON")},
             {"flag": "--no-color", "description": tr("Disable ANSI terminal colors", "禁用终端 ANSI 颜色")},
@@ -609,8 +609,13 @@ fn run_ota(
         None => 180,
     };
     let proto = match proto_opt.as_deref() {
-        Some(raw) => EthernetProtocol::try_parse(raw)
-            .ok_or_else(|| format!("未知以太网 OTA 协议 \"{raw}\". 可选: fsa_v3, fsa_v2"))?,
+        Some(raw) => EthernetProtocol::try_parse(raw).ok_or_else(|| {
+            if crate::tool::is_zh() {
+                format!("未知以太网 OTA 协议 \"{raw}\". 可选: fsa_v3, fsa_v2")
+            } else {
+                format!("Unknown Ethernet OTA protocol \"{raw}\". Expected: fsa_v3, fsa_v2")
+            }
+        })?,
         None => EthernetProtocol::FsaV3,
     };
     let mut report_cb = |phase: &str, done: usize, total: usize, detail: &str| {
@@ -665,10 +670,11 @@ fn run_ota(
                 "device": dev
             }))
         }
-        EthernetProtocol::Ethercat => Err(
-            "EtherCAT 从站固件升级请使用 `rtlink foe-ota --interface <nic> --slave <pos> --file <ota.bin>`"
-                .into(),
-        ),
+        EthernetProtocol::Ethercat => Err(crate::tool::tr(
+            "For EtherCAT slave firmware upgrade, use `rtlink foe-ota --interface <nic> --slave <pos> --file <ota.bin>`",
+            "EtherCAT 从站固件升级请使用 `rtlink foe-ota --interface <nic> --slave <pos> --file <ota.bin>`",
+        )
+        .into()),
     }
 }
 

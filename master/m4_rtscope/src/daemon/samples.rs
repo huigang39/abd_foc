@@ -218,6 +218,44 @@ impl RtscopeDaemonState {
         stride: usize,
         flat_rows: &[f64],
     ) -> Result<Value, String> {
+        if channels.is_none()
+            && channel_version == self.channel_version
+            && !self.ingest_channels.is_empty()
+            && self.cached_ingest_version == channel_version
+            && self.cached_ingest_cols.len() == self.ingest_channels.len()
+        {
+            if seq != 0 && self.ingest_seq != 0 && seq <= self.ingest_seq {
+                return Err("示波器采样序号未递增".into());
+            }
+            if seq != 0 {
+                self.ingest_seq = seq;
+            }
+            if stride < 2 || stride != self.cached_ingest_cols.len() + 1 {
+                return Err("示波器采样步长与通道数不匹配".into());
+            }
+            if self.paused || flat_rows.is_empty() {
+                return Ok(json!({
+                    "ok": true,
+                    "seq": self.sample_seq,
+                    "channelVersion": self.channel_version
+                }));
+            }
+            if !flat_rows.len().is_multiple_of(stride) {
+                return Err("示波器采样数据长度未按行对齐".into());
+            }
+            if self.samples.is_empty() {
+                self.ui_revision += 1;
+                self.sync_shm_channels();
+            }
+            let cols = std::mem::take(&mut self.cached_ingest_cols);
+            self.ingest_flat_batch(&cols, stride, flat_rows);
+            self.cached_ingest_cols = cols;
+            return Ok(json!({
+                "ok": true,
+                "seq": self.sample_seq,
+                "channelVersion": self.channel_version
+            }));
+        }
         let entries = channels.map(|list| {
             list.iter()
                 .map(|m| (m.name.clone(), (!m.unit.is_empty()).then(|| m.unit.clone())))
@@ -244,6 +282,8 @@ impl RtscopeDaemonState {
         }
         let cols = self.prepare_channels(&names);
         self.ingest_flat_batch(&cols, stride, flat_rows);
+        self.cached_ingest_version = self.channel_version;
+        self.cached_ingest_cols = cols;
         Ok(json!({
             "ok": true,
             "seq": self.sample_seq,
@@ -252,22 +292,28 @@ impl RtscopeDaemonState {
     }
 
     fn prepare_channels(&mut self, names: &[impl AsRef<str>]) -> Vec<usize> {
+        if self.channel_index.len() != self.channels.len() {
+            self.channel_index.clear();
+            self.channel_index.reserve(self.channels.len());
+            for (idx, name) in self.channels.iter().enumerate() {
+                self.channel_index.entry(name.clone()).or_insert(idx);
+            }
+        }
         let previous_count = self.channels.len();
-        let columns = names
-            .iter()
-            .map(|name| {
-                let name = name.as_ref();
-                let index = self
-                    .channels
-                    .iter()
-                    .position(|c| c == name)
-                    .unwrap_or_else(|| {
-                        self.channels.push(name.to_owned());
-                        self.channels.len() - 1
-                    });
-                index + 1
-            })
-            .collect();
+        let mut columns = Vec::with_capacity(names.len());
+        for name in names {
+            let name = name.as_ref();
+            let index = if let Some(&idx) = self.channel_index.get(name) {
+                idx
+            } else {
+                let idx = self.channels.len();
+                let owned = name.to_owned();
+                self.channels.push(owned.clone());
+                self.channel_index.insert(owned, idx);
+                idx
+            };
+            columns.push(index + 1);
+        }
         if previous_count != self.channels.len() {
             self.refresh_default_visible_channels();
             self.samples.ensure_channels(self.channels.len());

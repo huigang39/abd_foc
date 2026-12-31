@@ -722,10 +722,22 @@ pub(crate) fn render_sdo_curve(
         .unwrap_or(if is_torque { "0x1501" } else { "0x1601" })
         .to_owned();
     let device_pts = Rc::new(parse_sdo_curve_points(entry));
+    let init_pts = if offline {
+        (*device_pts).clone()
+    } else {
+        ctx.sdo_drafts
+            .with_untracked(|m| {
+                m.get(&sdo_key)
+                    .and_then(|v| parse_sdo_curve_points(&json!({"points": v})).into())
+                    .filter(|pts: &Vec<[f64; 2]>| !pts.is_empty() || m.contains_key(&sdo_key))
+            })
+            .unwrap_or_else(|| (*device_pts).clone())
+    };
     let staged_modified = !offline && entry["modified"] == true;
     let writable = !offline && entry["writable"] == true;
     let readonly = !writable || motor_enabled;
-    let draft = signal((*device_pts).clone());
+    let draft = signal(init_pts);
+    let entry_for_draft = entry.clone();
     let ctx = ctx.clone();
 
     dynamic(move || {
@@ -746,6 +758,14 @@ pub(crate) fn render_sdo_curve(
         } else {
             validate_stall_rows(&row_values)
         };
+        if writable {
+            if dirty && validation_err.is_none() {
+                let pts_json: Vec<Value> = rows.iter().map(|p| json!([p[0], p[1]])).collect();
+                ctx.set_sdo_draft(&entry_for_draft, Some(Value::Array(pts_json)));
+            } else {
+                ctx.set_sdo_draft(&entry_for_draft, None);
+            }
+        }
         let count_txt = format!("{} / {} 组数据点", rows.len(), max_points);
 
         let mut left = view()
@@ -762,7 +782,7 @@ pub(crate) fn render_sdo_curve(
             );
         if staged_modified {
             left = left.child(
-                text("已暂存")
+                text("已写入 RAM")
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pal::WARNING),
@@ -770,7 +790,7 @@ pub(crate) fn render_sdo_curve(
         }
         if dirty {
             left = left.child(
-                text("待应用")
+                text("待写入")
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pal::ACCENT_BLUE),
@@ -805,7 +825,7 @@ pub(crate) fn render_sdo_curve(
                     move || {
                         let pts_json: Vec<Value> =
                             pts_apply.iter().map(|p| json!([p[0], p[1]])).collect();
-                        crate::ui::state::sdo::SdoAction::Stage
+                        crate::ui::state::sdo::SdoAction::Write
                             .send(&c_apply, json!({"key": key_apply, "points": pts_json}));
                     },
                 ));

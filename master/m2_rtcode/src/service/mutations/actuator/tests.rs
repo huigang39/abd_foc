@@ -63,9 +63,9 @@ fn custom_board_maps_resources_without_a_platform_or_model_switch() {
 #[test]
 fn existing_presets_keep_their_gate_sensor_and_conversion_settings() {
     let board: Value =
-        serde_json::from_str(include_str!("../../../../catalog/boards/neo.json")).unwrap();
+        serde_json::from_str(include_str!("../../../../catalog/boards/fftai.json")).unwrap();
     let mut config = json!({
-        "target":{"mcu":"STM32H745IIK6","board":"NEO"},
+        "target":{"mcu":"STM32H745IIK6","board":"FFTAI"},
         "catalog":{"drivers":[{"id":"other"}]},
         "instances":{"hw-peripherals":{"parameters":board["driver"]["hardware"]["hw-peripherals"]}}
     });
@@ -104,13 +104,6 @@ fn existing_presets_keep_their_gate_sensor_and_conversion_settings() {
             "MC_TOR_SENSOR_KW",
             256000,
             "DRV8353S",
-        ),
-        (
-            include_str!("../../../../catalog/actuators/neo_125e.json"),
-            0.,
-            "none",
-            0,
-            "discrete",
         ),
     ] {
         let mut preset: Value = serde_json::from_str(raw).unwrap();
@@ -157,21 +150,17 @@ fn existing_presets_keep_their_gate_sensor_and_conversion_settings() {
         );
     }
 
-    let mut neo_45e: Value =
-        serde_json::from_str(include_str!("../../../../catalog/actuators/neo_45e.json")).unwrap();
-    apply(
-        &mut config,
-        0,
-        0,
-        neo_45e["asset"].take(),
-        std::slice::from_ref(&board),
-    )
-    .unwrap();
+    let neo_80e = board["variants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "neo_80e")
+        .unwrap()
+        .clone();
+    apply(&mut config, 0, 0, neo_80e, std::slice::from_ref(&board)).unwrap();
     let hw = &config["instances"]["hw-drivers"]["parameters"];
-    assert_eq!(hw["gateDriverSourceHighMa"], "100");
-    assert_eq!(hw["gateDriverSinkHighMa"], "300");
-    assert_eq!(hw["gateDriverSourceLowMa"], "100");
-    assert_eq!(hw["gateDriverSinkLowMa"], "300");
+    assert_eq!(hw["gateDriverModel"], "discrete");
+    assert_eq!(hw["torqueSensorModel"], "none");
     let motor_ntc = config["instances"]["hw-peripherals"]["parameters"]["resources"]
         .as_array()
         .unwrap()
@@ -179,17 +168,6 @@ fn existing_presets_keep_their_gate_sensor_and_conversion_settings() {
         .find(|r| r["id"] == "common-temperature")
         .unwrap();
     assert_eq!(motor_ntc["settings"]["dividerOhm"], 30000.0);
-
-    let mut neo_80e: Value =
-        serde_json::from_str(include_str!("../../../../catalog/actuators/neo_80e.json")).unwrap();
-    apply(
-        &mut config,
-        0,
-        0,
-        neo_80e["asset"].take(),
-        std::slice::from_ref(&board),
-    )
-    .unwrap();
     let drv = &config["catalog"]["drivers"][0];
     assert!((drv["busVoltageScale"].as_f64().unwrap() - 19.11466666666667).abs() < 1e-6);
     assert!((drv["terminalVoltageScale"].as_f64().unwrap() - 23.285139393939392).abs() < 1e-6);

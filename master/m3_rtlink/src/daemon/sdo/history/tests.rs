@@ -190,7 +190,7 @@ fn device_log_preserves_counters_and_decodes_events() {
     log.extend(record(0xF101, 3, &5u32.to_le_bytes()));
     log.extend(record(0xF201, 7, &fault_event_bytes(52_000, 0, 0)));
     log.extend(record(0xF202, 7, &fault_event_bytes(53_000, 1, 1)));
-    log.extend(record(0xF203, 7, &fault_event_bytes(250_000, 0x0603, 2)));
+    log.extend(record(0xF203, 7, &fault_event_bytes(250_000, 0xff43, 2)));
     log.extend(record(0xF204, 3, &5u32.to_le_bytes()));
     let report = replay(2, None, &log, false).unwrap();
     assert_eq!(report["rows"].as_array().unwrap().len(), 9);
@@ -209,7 +209,7 @@ fn device_log_preserves_counters_and_decodes_events() {
     assert_eq!(report["rows"][4]["label"], "操作失败 #3");
     assert_eq!(
         report["rows"][4]["value"],
-        "0.25 s · 0x0603 · 摩擦与齿槽辨识 · 电流或速度超过辨识限制"
+        "0.25 s · 0xFF43 · 摩擦与齿槽辨识 · 电流或速度超过辨识限制"
     );
     assert_eq!(report["rows"][5]["key"], "0xF204");
     assert_eq!(report["rows"][5]["label"], "力矩故障原因");
@@ -280,7 +280,7 @@ fn ordered_fault_events_decode_chronologically_with_timestamps() {
     });
     let mut log = record(0xF201, 7, &fault_event_bytes(52_000, 32, 0));
     log.extend(record(0xF202, 7, &fault_event_bytes(120_000, 36, 1)));
-    log.extend(record(0xF203, 7, &fault_event_bytes(250_000, 0x0603, 2)));
+    log.extend(record(0xF203, 7, &fault_event_bytes(250_000, 0xff43, 2)));
     log.extend(record(0xF204, 7, &fault_event_bytes(300_000, 0x5555, 2)));
     let report = replay_with_diagnostics(2, None, &log, false, &diag).unwrap();
     let rows = report["rows"].as_array().unwrap();
@@ -295,7 +295,7 @@ fn ordered_fault_events_decode_chronologically_with_timestamps() {
     assert_eq!(rows[2]["label"], "操作失败 #3");
     assert_eq!(
         rows[2]["value"],
-        "0.25 s · 0x0603 · 摩擦与齿槽辨识 · 电流或速度超过辨识限制"
+        "0.25 s · 0xFF43 · 摩擦与齿槽辨识 · 电流或速度超过辨识限制"
     );
     assert_eq!(rows[3]["key"], "0xF204");
     assert_eq!(rows[3]["label"], "操作失败 #4");

@@ -13,7 +13,6 @@ pub(super) struct TimingPaths {
 pub(super) enum TriggerMode {
     Stm32Hrtim,
     HpmPwmv2,
-    Psc3Tcpwm,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,7 +44,6 @@ impl Timing {
             TriggerMode::HpmPwmv2 => {
                 format!("谷底 V₀+{:.0} ns 触发 (PWMV2)", self.adc_trigger_offset_ns)
             }
-            TriggerMode::Psc3Tcpwm => "谷底 V₀ 触发 (TCPWM)".into(),
         }
     }
 
@@ -117,8 +115,6 @@ impl TimingPaths {
             .to_ascii_uppercase();
         let trigger_mode = if mcu.starts_with("HPM5E") {
             TriggerMode::HpmPwmv2
-        } else if mcu.starts_with("PSC3") {
-            TriggerMode::Psc3Tcpwm
         } else {
             TriggerMode::Stm32Hrtim
         };
@@ -133,7 +129,6 @@ impl TimingPaths {
                 (offset_ns, conv_us.clamp(0.4, 8.0))
             }
             TriggerMode::HpmPwmv2 => (5.0, 2.2),
-            TriggerMode::Psc3Tcpwm => (0.0, 0.8),
         };
         Timing {
             pwm_hz,
@@ -195,17 +190,7 @@ mod tests {
         let hpm = defaults.read(&dc);
         assert_eq!(hpm.trigger_mode, TriggerMode::HpmPwmv2);
         assert_eq!(hpm.adc_trigger_offset_ns, 5.0);
-
-        let psc_code = json!({
-            "project": {"board":{"power":{"pwmHz":50_000,"deadtimeNs":80}}},
-            "configuration": {"target": {"mcu": "PSC3M5"}}
-        });
-        dc.code = &psc_code;
-        let psc = defaults.read(&dc);
-        assert_eq!(psc.trigger_mode, TriggerMode::Psc3Tcpwm);
-        assert_eq!(psc.adc_trigger_offset_ns, 0.0);
-        assert_eq!(psc.carrier_v0_level(), 0.0);
-        for mode_timing in [timing, hpm, psc] {
+        for mode_timing in [timing, hpm] {
             let d = 0.72_f32;
             let u_rise = 0.5 * (1.0 - d);
             let u_fall = 0.5 * (1.0 + d);

@@ -88,10 +88,6 @@ pub mod configuration_validation {
         invalid.then(|| crate::tr!("configuration.invalid_value", field = title))
     }
 
-    pub fn equipment_fields(group: &str) -> Vec<Value> {
-        items(&catalog()["equipment"][group]).to_vec()
-    }
-
     fn check_field(
         result: &mut Vec<Issue>,
         module: &'static str,

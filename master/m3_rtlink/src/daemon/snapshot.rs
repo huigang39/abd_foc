@@ -9,6 +9,7 @@ impl RtlinkDaemonState {
     pub(super) fn build_feedback_state(&self) -> Value {
         json!({
             "connected": self.connected,
+            "zhifangConnected": self.bench.latest_zhifang_scope().is_some(),
             "deviceSessionId": self.device_session.as_ref().map(|s| s.id),
             "enabled": self.is_drive_enabled(),
             "feedbackFresh": self.connected && self.fresh_feedback(Instant::now()),

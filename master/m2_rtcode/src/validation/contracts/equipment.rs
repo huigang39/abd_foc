@@ -20,6 +20,7 @@ const MOTOR: &[&str] = &[
     "maxTemperatureC",
 ];
 const REDUCER: &[&str] = &[
+    "type",
     "ratio",
     "efficiency",
     "backlashArcmin",
@@ -151,7 +152,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
             (
                 "reducer",
                 REDUCER,
-                &["ratedOutputTorqueNm", "peakTorqueMargin"][..],
+                &["type", "ratedOutputTorqueNm", "peakTorqueMargin"][..],
             ),
         ] {
             super::super::shape::exact(&actuator[key], fields, key)?;
@@ -166,7 +167,7 @@ pub(super) fn check_shape(project: &Value) -> Result<(), String> {
                 &fields
                     .iter()
                     .copied()
-                    .filter(|field| *field != "ntcModel")
+                    .filter(|field| !matches!(*field, "ntcModel" | "type"))
                     .collect::<Vec<_>>(),
             )?;
         }
@@ -578,10 +579,9 @@ pub(super) fn validate_with_hardware(
         for module in &hw_modules {
             let mid = text(&module["id"]);
             for field in array(&module["params"]) {
-                if field["hidden"] == true
-                    || field
-                        .get("architectureOnly")
-                        .is_some_and(|v| *v != h["hw-platform"]["architecture"])
+                if field
+                    .get("architectureOnly")
+                    .is_some_and(|v| *v != h["hw-platform"]["architecture"])
                     || detailed && mid == "hw-platform" && field["group"] == "memory"
                     || mid == "hw-drivers"
                         && !crate::runtime_configuration::sensor_field_visible(field, &h[mid])
@@ -600,16 +600,6 @@ pub(super) fn validate_with_hardware(
                     );
                 }
             }
-        }
-        if h["hw-peripherals"]["resetOutputDisabled"] != true {
-            report(
-                &mut issues,
-                &format!("reset-{id}"),
-                "error",
-                "驱动器复位必须保持输出关闭",
-                "硬件配置需要保留复位门控约束",
-                id,
-            );
         }
         if !detailed {
             if positive(&driver["flashKiB"])

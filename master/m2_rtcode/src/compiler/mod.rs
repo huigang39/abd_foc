@@ -127,18 +127,9 @@ fn artifact(path: &Path, kind: &str, extra: Value) -> Result<Value, String> {
 }
 
 pub(crate) fn text(path: &Path) -> String {
-    let value = path.to_string_lossy();
-
-    #[cfg(windows)]
-    {
-        if let Some(unc) = value.strip_prefix(r"\\?\UNC\") {
-            return format!(r"\\{unc}");
-        }
-        if let Some(local) = value.strip_prefix(r"\\?\") {
-            return local.to_owned();
-        }
-    }
-    value.into_owned()
+    rt_shared::fs_util::strip_unc_prefix(path)
+        .to_string_lossy()
+        .into_owned()
 }
 pub fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

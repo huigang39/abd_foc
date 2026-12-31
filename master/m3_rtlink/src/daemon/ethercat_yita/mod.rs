@@ -4,6 +4,11 @@ pub(super) mod sdo;
 #[cfg(test)]
 mod tests;
 
+pub(super) use crate::daemon::ethercat_common::{
+    PdoSlot as YitaPdoSlot, build_pdo_slots as build_slots, read_bits_f32, read_bits_i64,
+    read_bits_u64, read_sdo_f32, read_sdo_i8, read_sdo_string, read_sdo_u16, read_sdo_u32,
+    readback_pdo_entries, try_assign_single_pdo, write_bits_u64,
+};
 use crate::daemon::motion::catalog::Catalog;
 use crate::ethercat;
 use serde_json::{Map, Value};
@@ -607,59 +612,6 @@ impl YitaDeviceInfo {
     }
 }
 
-fn read_sdo_string(
-    master: &mut ethercat::Master,
-    slave: u16,
-    index: u16,
-    sub: u8,
-) -> Option<String> {
-    let bytes = master.sdo_read(slave, index, sub).ok()?;
-    let end = bytes
-        .iter()
-        .position(|&b| b == 0 || b == 0xFF)
-        .unwrap_or(bytes.len());
-    let cleaned: String = String::from_utf8_lossy(&bytes[..end])
-        .chars()
-        .filter(|&c| c != '\u{FFFD}' && !c.is_control())
-        .collect();
-    let text = cleaned.trim().to_owned();
-    (!text.is_empty()).then_some(text)
-}
-
-fn read_sdo_u16(master: &mut ethercat::Master, slave: u16, index: u16, sub: u8) -> Option<u16> {
-    let bytes = master.sdo_read(slave, index, sub).ok()?;
-    (bytes.len() >= 2).then(|| u16::from_le_bytes([bytes[0], bytes[1]]))
-}
-
-pub(super) fn read_sdo_u32(
-    master: &mut ethercat::Master,
-    slave: u16,
-    index: u16,
-    sub: u8,
-) -> Option<u32> {
-    let bytes = master.sdo_read(slave, index, sub).ok()?;
-    Some(u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?))
-}
-
-fn read_sdo_f32(master: &mut ethercat::Master, slave: u16, index: u16, sub: u8) -> Option<f32> {
-    let bits = read_sdo_u32(master, slave, index, sub)?;
-    let val = f32::from_bits(bits);
-    val.is_finite().then_some(val)
-}
-
-fn read_sdo_i8(master: &mut ethercat::Master, slave: u16, index: u16, sub: u8) -> Option<i8> {
-    let bytes = master.sdo_read(slave, index, sub).ok()?;
-    bytes.first().map(|&b| b as i8)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct YitaPdoSlot {
-    pub(super) index: u16,
-    pub(super) subindex: u8,
-    pub(super) bit_offset: usize,
-    pub(super) bit_length: usize,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct YitaPdoLayout {
     pub(super) rx_slots: Vec<YitaPdoSlot>,
@@ -927,154 +879,6 @@ impl YitaPdoLayout {
             .map(f64::from)
             .or_else(|| out.output_velocity_rad_s.map(|w| w * ratio * (60.0 / TAU)));
         Some(out)
-    }
-}
-
-fn build_slots(raw: &[u32]) -> (Vec<YitaPdoSlot>, usize) {
-    let mut slots = Vec::with_capacity(raw.len());
-    let mut bit_offset = 0usize;
-    for &entry in raw {
-        let index = (entry >> 16) as u16;
-        let subindex = ((entry >> 8) & 0xFF) as u8;
-        let bit_length = (entry & 0xFF) as usize;
-        if bit_length == 0 {
-            continue;
-        }
-        slots.push(YitaPdoSlot {
-            index,
-            subindex,
-            bit_offset,
-            bit_length,
-        });
-        bit_offset += bit_length;
-    }
-    (slots, bit_offset)
-}
-
-fn sdo_write_count(
-    master: &mut ethercat::Master,
-    slave: u16,
-    index: u16,
-    count: u8,
-) -> Result<(), String> {
-    master
-        .sdo_write(slave, index, 0, &[count])
-        .or_else(|_| master.sdo_write(slave, index, 0, &u16::from(count).to_le_bytes()))
-}
-
-fn try_assign_single_pdo(
-    master: &mut ethercat::Master,
-    slave: u16,
-    assign_index: u16,
-    pdo_index: u16,
-) -> Result<(), String> {
-    sdo_write_count(master, slave, assign_index, 0)?;
-    master.sdo_write(slave, assign_index, 1, &pdo_index.to_le_bytes())?;
-    sdo_write_count(master, slave, assign_index, 1)
-}
-
-fn readback_pdo_entries(
-    master: &mut ethercat::Master,
-    slave: u16,
-    assign_index: u16,
-) -> Result<Vec<u32>, String> {
-    let count_bytes = master.sdo_read(slave, assign_index, 0)?;
-    let count = usize::from(*count_bytes.first().ok_or("PDO 分配表为空")?);
-    if count == 0 || count > 16 {
-        return Err(format!(
-            "PDO 分配表 0x{assign_index:04X} 条目数无效 ({count})"
-        ));
-    }
-    let mut entries = Vec::new();
-    for i in 1..=count {
-        let pdo_bytes = master.sdo_read(slave, assign_index, i as u8)?;
-        let pdo_idx = u16::from_le_bytes(
-            pdo_bytes
-                .get(..2)
-                .ok_or("PDO 分配表不完整")?
-                .try_into()
-                .unwrap(),
-        );
-        let map_count_bytes = master.sdo_read(slave, pdo_idx, 0)?;
-        let map_count = usize::from(*map_count_bytes.first().ok_or("PDO 映射表为空")?);
-        if map_count > 32 {
-            return Err(format!(
-                "PDO 映射表 0x{pdo_idx:04X} 条目数超限 ({map_count})"
-            ));
-        }
-        for sub in 1..=map_count {
-            let raw_bytes = master.sdo_read(slave, pdo_idx, sub as u8)?;
-            let val = u32::from_le_bytes(
-                raw_bytes
-                    .get(..4)
-                    .ok_or("PDO 映射项长度不足")?
-                    .try_into()
-                    .unwrap(),
-            );
-            entries.push(val);
-        }
-    }
-    Ok(entries)
-}
-
-fn read_bits_u64(data: &[u8], bit_offset: usize, bit_length: usize) -> Option<u64> {
-    if bit_length == 0
-        || bit_length > 64
-        || bit_offset
-            .checked_add(bit_length)
-            .is_none_or(|end| end > data.len() * 8)
-    {
-        return None;
-    }
-    if bit_offset.is_multiple_of(8) && bit_length.is_multiple_of(8) {
-        let start = bit_offset / 8;
-        let len = bit_length / 8;
-        let mut raw = [0u8; 8];
-        raw[..len].copy_from_slice(&data[start..start + len]);
-        return Some(u64::from_le_bytes(raw));
-    }
-    let mut out = 0u64;
-    for i in 0..bit_length {
-        let bit = bit_offset + i;
-        out |= u64::from((data[bit / 8] >> (bit % 8)) & 1) << i;
-    }
-    Some(out)
-}
-
-fn read_bits_i64(data: &[u8], bit_offset: usize, bit_length: usize) -> Option<i64> {
-    let raw = read_bits_u64(data, bit_offset, bit_length)?;
-    let shift = 64 - bit_length;
-    Some(((raw << shift) as i64) >> shift)
-}
-
-fn read_bits_f32(data: &[u8], bit_offset: usize, bit_length: usize) -> Option<f32> {
-    if bit_length != 32 {
-        return None;
-    }
-    let bits = read_bits_u64(data, bit_offset, 32)? as u32;
-    Some(f32::from_bits(bits))
-}
-
-fn write_bits_u64(data: &mut [u8], bit_offset: usize, bit_length: usize, val: u64) {
-    if bit_length == 0
-        || bit_length > 64
-        || bit_offset
-            .checked_add(bit_length)
-            .is_none_or(|end| end > data.len() * 8)
-    {
-        return;
-    }
-    if bit_offset.is_multiple_of(8) && bit_length.is_multiple_of(8) {
-        let start = bit_offset / 8;
-        let len = bit_length / 8;
-        let bytes = val.to_le_bytes();
-        data[start..start + len].copy_from_slice(&bytes[..len]);
-        return;
-    }
-    for i in 0..bit_length {
-        let bit = bit_offset + i;
-        let mask = 1u8 << (bit % 8);
-        data[bit / 8] = (data[bit / 8] & !mask) | ((((val >> i) & 1) as u8) << (bit % 8));
     }
 }
 

@@ -7,6 +7,7 @@ mod notifications;
 mod parameters;
 mod playback;
 mod project;
+mod remote_collab;
 mod samples;
 mod scope;
 pub mod sdo;
@@ -126,6 +127,15 @@ impl PianoKeyRouter {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingUnsavedAction {
+    Quit,
+    OpenWorkspace(String),
+    OpenPath(PathBuf),
+    OpenDialog,
+    NewProject,
+}
+
 #[derive(Clone)]
 pub struct StudioCtx {
     pub orch: SharedOrchestrator,
@@ -181,10 +191,14 @@ pub struct StudioCtx {
 
     pub active_job: Signal<Option<String>>,
     pub pending_edits: Signal<usize>,
+    pub(crate) deferred_project_edits:
+        Rc<RefCell<std::collections::VecDeque<project::DeferredProjectEdit>>>,
     pub connection_pending: Signal<bool>,
     pub(crate) auto_discover_busy: Rc<std::cell::Cell<bool>>,
     pub(crate) auto_discover_pending: Rc<std::cell::Cell<bool>>,
     pub sdo_pending: Signal<Option<String>>,
+    pub sdo_drafts: Signal<BTreeMap<String, Value>>,
+    pub sdo_draft_reset_rev: Signal<u64>,
     pub connection_prompt: Signal<Option<Value>>,
     pub(crate) job_reply: Rc<RefCell<Option<std::sync::mpsc::Sender<Value>>>>,
     pub job_progress: Signal<Option<JobProgress>>,
@@ -197,7 +211,7 @@ pub struct StudioCtx {
     pub fault_expanded: Signal<std::collections::BTreeSet<String>>,
     pub motion_input_mode: Signal<String>,
     pub motion_wave_channel: Signal<String>,
-    pub show_exit_modal: Signal<bool>,
+    pub pending_unsaved_action: Signal<Option<PendingUnsavedAction>>,
     pub show_connection_settings: Signal<bool>,
     pub show_remote_collab: Signal<bool>,
     pub show_components: Signal<bool>,
@@ -226,6 +240,7 @@ pub struct StudioCtx {
     pub(crate) active_recording: Rc<RefCell<Option<crate::ui::shell::capture::ActiveRecording>>>,
     pub(crate) pending_captures: Signal<BTreeMap<u64, crate::ui::shell::capture::PendingCapture>>,
     pub(crate) next_capture_id: Rc<RefCell<u64>>,
+    pub(crate) remote_collab_sync: Rc<RefCell<remote_collab::RemoteCollabSyncState>>,
 }
 
 impl StudioCtx {
@@ -298,10 +313,13 @@ impl StudioCtx {
             piano_keys: PianoKeyRouter::new(),
             active_job: signal(None),
             pending_edits: signal(0),
+            deferred_project_edits: Default::default(),
             connection_pending: signal(false),
             auto_discover_busy: Default::default(),
             auto_discover_pending: Default::default(),
             sdo_pending: signal(None),
+            sdo_drafts: signal(BTreeMap::new()),
+            sdo_draft_reset_rev: signal(0),
             connection_prompt: signal(None),
             job_reply: Default::default(),
             job_progress: signal(None),
@@ -314,7 +332,7 @@ impl StudioCtx {
             fault_expanded: signal(std::collections::BTreeSet::new()),
             motion_input_mode: signal("manual".into()),
             motion_wave_channel: signal("target".into()),
-            show_exit_modal: signal(false),
+            pending_unsaved_action: signal(None),
             show_connection_settings: signal(false),
             show_remote_collab: signal(false),
             show_components: signal(false),
@@ -342,6 +360,7 @@ impl StudioCtx {
             active_recording: Rc::new(RefCell::new(None)),
             pending_captures: signal(BTreeMap::new()),
             next_capture_id: Rc::new(RefCell::new(0)),
+            remote_collab_sync: Default::default(),
         };
         provide_context(ctx.clone());
         ctx
@@ -386,7 +405,7 @@ impl StudioCtx {
     }
 
     pub fn has_blocking_modal(&self) -> bool {
-        self.show_exit_modal.get_untracked()
+        self.pending_unsaved_action.get_untracked().is_some()
             || self.show_components.get_untracked()
             || self.show_updates.get_untracked()
             || self.show_developer_prompt.get_untracked()

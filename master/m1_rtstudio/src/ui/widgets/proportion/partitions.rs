@@ -74,8 +74,8 @@ fn legend_item(seg: &Value, title: &str, size: f64, color: AdaptiveColor) -> Any
 fn is_storage_legend_segment(seg: &Value, title: &str) -> bool {
     matches!(
         seg["region"].as_str(),
-        Some("parameters" | "motion-calibration" | "fault-records")
-    ) || matches!(title, "参数区" | "校准区" | "日志区" | "故障日志区")
+        Some("parameters" | "calibration" | "logs")
+    ) || matches!(title, "参数区" | "校准区" | "日志区")
 }
 
 fn legend_row(

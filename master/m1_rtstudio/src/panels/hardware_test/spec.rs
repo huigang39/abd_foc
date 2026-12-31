@@ -480,8 +480,6 @@ pub struct CharacteristicDefaults {
     pub max_inverter_temp_c: f64,
     #[serde(default = "default_char_min_bus_v")]
     pub min_bus_voltage_v: f64,
-    #[serde(default = "default_ripple_sample_points")]
-    pub ripple_sample_points: usize,
     #[serde(default = "default_transient_window_ms")]
     pub transient_window_ms: u64,
     #[serde(default = "default_collision_threshold_pct")]
@@ -560,9 +558,6 @@ fn default_char_max_inv_temp_c() -> f64 {
 fn default_char_min_bus_v() -> f64 {
     16.0
 }
-fn default_ripple_sample_points() -> usize {
-    160
-}
 fn default_transient_window_ms() -> u64 {
     1500
 }
@@ -604,7 +599,6 @@ impl Default for CharacteristicDefaults {
             max_motor_temp_c: default_char_max_motor_temp_c(),
             max_inverter_temp_c: default_char_max_inv_temp_c(),
             min_bus_voltage_v: default_char_min_bus_v(),
-            ripple_sample_points: default_ripple_sample_points(),
             transient_window_ms: default_transient_window_ms(),
             collision_threshold_pct: default_collision_threshold_pct(),
             bandwidth_max_hz: default_bandwidth_max_hz(),
@@ -684,8 +678,6 @@ pub struct ActuatorNominalSpec {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SuiteDefaults {
-    #[serde(default = "default_sample_hz")]
-    pub sample_hz: f64,
     #[serde(default = "default_min_sample_hz")]
     pub min_sample_hz: f64,
     #[serde(default = "default_min_bus_v")]
@@ -730,8 +722,6 @@ pub struct SuiteDefaults {
     pub max_clock_drift_pct: f64,
     #[serde(default = "default_max_mode_switch_jump_rad")]
     pub max_mode_switch_jump_rad: f64,
-    #[serde(default = "default_min_scope_frames")]
-    pub min_scope_frames: u64,
     #[serde(default = "default_sdo_test_key")]
     pub sdo_test_key: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -749,9 +739,6 @@ impl SuiteDefaults {
     }
 }
 
-fn default_sample_hz() -> f64 {
-    200.0
-}
 fn default_min_sample_hz() -> f64 {
     20.0
 }
@@ -818,9 +805,6 @@ fn default_max_clock_drift_pct() -> f64 {
 fn default_max_mode_switch_jump_rad() -> f64 {
     0.02
 }
-fn default_min_scope_frames() -> u64 {
-    10
-}
 fn default_sdo_test_key() -> String {
     "sdo.3102".into()
 }
@@ -828,7 +812,6 @@ fn default_sdo_test_key() -> String {
 impl Default for SuiteDefaults {
     fn default() -> Self {
         Self {
-            sample_hz: default_sample_hz(),
             min_sample_hz: default_min_sample_hz(),
             min_bus_v: default_min_bus_v(),
             max_bus_v: default_max_bus_v(),
@@ -851,7 +834,6 @@ impl Default for SuiteDefaults {
             max_isr_budget_pct: default_max_isr_budget_pct(),
             max_clock_drift_pct: default_max_clock_drift_pct(),
             max_mode_switch_jump_rad: default_max_mode_switch_jump_rad(),
-            min_scope_frames: default_min_scope_frames(),
             sdo_test_key: default_sdo_test_key(),
             case_durations_s: BTreeMap::new(),
         }
@@ -1289,12 +1271,6 @@ fn check_single_config_predicate(code: &Value, token: &str) -> bool {
             }
             module_has_enabled_child(code, "algo-observer", "smo")
         }
-        "obs:torque_dob" => {
-            if code["configuration"]["instances"]["algo-observer"].is_null() {
-                return false;
-            }
-            module_has_enabled_child(code, "algo-observer", "torque_dob")
-        }
         "sched:sound" => {
             if let Some(arr) = code["optionalScheduleTasks"].as_array() {
                 return arr.iter().any(|v| v.as_str() == Some("sound"));
@@ -1543,7 +1519,7 @@ mod tests {
                     "hw-drivers": {"parameters": {"encoderCapability": "present", "outputEncoderCapability": "present", "torqueCapability": "present"}},
                     "algo-current": {"parameters": {"angleSource": "encoder"}},
                     "algo-control": {"parameters": {"controlLoops": ["torque", "velocity", "position", "pd"]}},
-                    "algo-observer": {"parameters": {"children": [{"type": "torque_dob", "enabled": true}, {"type": "flux", "enabled": true}]}},
+                    "algo-observer": {"parameters": {"children": [{"type": "flux", "enabled": true}]}},
                     "algo-filter": {"parameters": {"children": [{"type": "temperature_low_pass", "enabled": true}, {"type": "load_torque_low_pass", "enabled": true}]}},
                     "algo-compensator": {"parameters": {"children": [{"type": "friction", "enabled": true}]}},
                     "app-state": {"parameters": {"cia402Modes": ["pp", "pv", "pt", "csp", "csv", "cst", "pd", "asc", "hm"]}},

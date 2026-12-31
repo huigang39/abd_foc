@@ -199,6 +199,7 @@ impl ProjectService {
                 let view = self.profile_view();
                 Ok(crate::rtscope_profile::build_rtscope_profile(&view))
             }
+            "project.sdo_template" => self.sdo_template(params),
             "test.contracts" => {
                 crate::commands::contracts::export_contracts(&self.root, Some(&self.configuration))
             }

@@ -513,7 +513,8 @@ void encoder_service(uint32_t now_us) {
 PLATFORM_RAMFUNC void encoder_control_step(uint32_t now_us) {
     if (!uart_ready || calibration_owned)
         return;
-    atomic_store_explicit(&sync_driven, true, memory_order_release);
+    if (!atomic_load_explicit(&sync_driven, memory_order_relaxed))
+        atomic_store_explicit(&sync_driven, true, memory_order_release);
     const uint32_t interrupt_state = platform_irq_save();
     uart_service(uart_instance, now_us);
     if (uart_failed(uart_instance)) {

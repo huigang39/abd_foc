@@ -4,13 +4,7 @@ use crate::{model::active_equipment, runtime_configuration::observer_uses_model_
 pub(super) fn calibration_enabled(project: &Value, procedure: &str) -> bool {
     let params = parameters(project, "algo-calibration");
     let compiled = array(&params["procedures"]);
-    let allowed = params
-        .get("enabledProcedures")
-        .map(array)
-        .unwrap_or(compiled);
-    running(project, "algo-calibration")
-        && compiled.iter().any(|value| value == procedure)
-        && allowed.iter().any(|value| value == procedure)
+    running(project, "algo-calibration") && compiled.iter().any(|value| value == procedure)
 }
 fn capability(
     project: &Value,
@@ -64,7 +58,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                     "neo-pwm-frequency",
                     "error",
                     "PWM 频率无效",
-                    "NEO 的 PWM 频率不能超过 100 kHz, 且应整除 200 MHz",
+                    "FFTAI 的 PWM 频率不能超过 100 kHz, 且应整除 200 MHz",
                     "hw-peripherals",
                     "pwmHz",
                 ));
@@ -95,9 +89,9 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
         ("hw-peripherals", "pwmHz"),
         ("hw-platform", "flashKiB"),
         ("hw-platform", "eraseKiB"),
-        ("app-sdo", "motionCalibrationKiB"),
+        ("app-sdo", "calibrationKiB"),
         ("app-sdo", "parametersKiB"),
-        ("app-sdo", "runtimeRecordsKiB"),
+        ("app-sdo", "logsKiB"),
     ] {
         if explicit_memory && ["hw-platform", "app-sdo"].contains(&id) {
             continue;
@@ -123,23 +117,7 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
     let motion = parameters(project, "algo-control");
     issues.extend(array(&super::foc_capabilities(project)["issues"]).to_vec());
     let supported = crate::generator::modules::motion_supported_modes(project);
-    let active = &motion["activeMode"];
-    let explicit_modes = parameters(project, "app-state")["stateMachine"] == "cia402"
-        && !array(&parameters(project, "app-state")["cia402Modes"]).is_empty();
-    if !explicit_modes && known(active) && !supported.contains(active) {
-        issues.push(issue(
-            "active-mode-support",
-            "error",
-            "当前模式未被支持",
-            "请添加该模式对应的控制环, 或选择已配置环路支持的模式",
-            "algo-control",
-            "activeMode",
-        ));
-    }
-    if supported.contains(&json!("calibration"))
-        && active != "calibration"
-        && !enabled(project, "algo-calibration")
-    {
+    if supported.contains(&json!("calibration")) && !enabled(project, "algo-calibration") {
         issues.push(issue(
             "calibration-module-required",
             "error",
@@ -148,27 +126,6 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "algo-calibration",
             "",
         ));
-    }
-    if motion["commandSource"] == "communication" {
-        if !enabled(project, "app-communication") {
-            issues.push(issue(
-                "communication-module-required",
-                "error",
-                "通信命令依赖通信模块",
-                "当前命令来源为通信, 但通信协议模块已关闭",
-                "app-communication",
-                "",
-            ));
-        } else if !running(project, "app-communication") {
-            issues.push(issue(
-                "communication-runtime-required",
-                "error",
-                "通信命令需要运行通信模块",
-                "通信模块虽已编译包含, 但其运行开关关闭",
-                "app-communication",
-                "",
-            ));
-        }
     }
     let angle = &parameters(project, "algo-current")["angleSource"];
     if angle == "encoder" {
@@ -325,21 +282,11 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
             "dutyMin",
         ));
     }
-    if value("hw-peripherals", "resetOutputDisabled") != true {
-        issues.push(issue(
-            "reset-output",
-            "error",
-            "必须保持复位默认关断",
-            "在配置, 必要校准与状态许可完成前, 不允许自动输出",
-            "hw-peripherals",
-            "resetOutputDisabled",
-        ));
-    }
     if !explicit_memory {
         let sizes = [
-            ("app-sdo", "motionCalibrationKiB"),
+            ("app-sdo", "calibrationKiB"),
             ("app-sdo", "parametersKiB"),
-            ("app-sdo", "runtimeRecordsKiB"),
+            ("app-sdo", "logsKiB"),
             ("hw-platform", "firmwareReserveKiB"),
         ];
         if let Some(erase) = value("hw-platform", "eraseKiB")
@@ -392,16 +339,6 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 "",
             ));
         }
-    }
-    if motion["positionFeedback"] == "output_encoder" {
-        capability(
-            project,
-            &mut issues,
-            "outputEncoderCapability",
-            "输出轴编码器",
-            "algo-control",
-            "positionFeedback",
-        );
     }
     if motion["positionFullClosedLoop"] == true {
         capability(
@@ -503,47 +440,6 @@ fn current_loop(project: &Value, issues: &mut Vec<Value>) {
 fn calibration(project: &Value, issues: &mut Vec<Value>) {
     let params = parameters(project, "algo-calibration");
     let compiled = array(&params["procedures"]);
-    let allowed = params
-        .get("enabledProcedures")
-        .map(array)
-        .unwrap_or(compiled);
-    let cat = catalog();
-    let options = array(&cat["modules"])
-        .iter()
-        .find(|m| m["id"] == "algo-calibration")
-        .and_then(|m| {
-            array(&m["params"])
-                .iter()
-                .find(|p| p["key"] == "procedures")
-        })
-        .map(|p| array(&p["options"]))
-        .unwrap_or(&[]);
-    let unavailable = allowed
-        .iter()
-        .filter(|p| !compiled.contains(p))
-        .map(|p| {
-            options
-                .iter()
-                .find(|o| o["value"] == *p)
-                .map(|o| text(&o["label"]))
-                .unwrap_or(text(p))
-        })
-        .collect::<Vec<_>>();
-    if !unavailable.is_empty() {
-        let quoted = unavailable
-            .iter()
-            .map(|name| format!("\"{name}\""))
-            .collect::<Vec<_>>()
-            .join(", ");
-        issues.push(issue(
-            "calibration-runtime-not-compiled",
-            "error",
-            "保存的校准选项不一致",
-            format!("{quoted}尚未添加. 请重新添加对应校准项"),
-            "algo-calibration",
-            "enabledProcedures",
-        ));
-    }
     if enabled(project, "algo-calibration") {
         for drive in array(&metadata()["calibrationDrives"])
             .iter()
@@ -553,7 +449,11 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
             let title = text(&drive["title"]);
             let source_key = text(&drive["sourceKey"]);
             let current_key = text(&drive["currentKey"]);
-            let source = text(&params[source_key]);
+            let source = if source_key.is_empty() {
+                "forced"
+            } else {
+                text(&params[source_key])
+            };
             if source == "forced" {
                 let current = &params[current_key];
                 if current.is_null() {
@@ -602,30 +502,6 @@ fn calibration(project: &Value, issues: &mut Vec<Value>) {
             }
         }
     }
-    if parameters(project, "algo-control")["activeMode"] == "calibration" {
-        if !running(project, "algo-calibration") {
-            issues.push(issue(
-                "calibration-runtime-disabled",
-                "error",
-                "校准管理当前不能运行",
-                "当前选择了校准模式, 请添加需要的校准项; 已保存为停用的项目需移除后重新添加",
-                "algo-calibration",
-                "",
-            ));
-        } else if !allowed
-            .iter()
-            .any(|p| calibration_enabled(project, text(p)))
-        {
-            issues.push(issue(
-                "calibration-no-runtime-procedures",
-                "error",
-                "校准模式没有可运行项目",
-                "请添加需要的校准项; 已保存为停用的项目需移除后重新添加",
-                "algo-calibration",
-                "enabledProcedures",
-            ));
-        }
-    }
 }
 fn compensation(project: &Value, issues: &mut Vec<Value>) {
     if !running(project, "algo-compensator")
@@ -662,7 +538,7 @@ fn comms(project: &Value, issues: &mut Vec<Value>) {
     let foc_jlink = project["build"]["firmwareTarget"] == "foc-v1"
         && crate::configuration::canonical_mcu(project["target"]["mcu"].as_str().unwrap_or(""))
             == "STM32H745"
-        && project["target"]["board"] == "NEO"
+        && project["target"]["board"] == "FFTAI"
         && project["operation"]["transport"] == "jlink";
     if buses.is_empty() && !foc_jlink {
         add(
@@ -945,12 +821,10 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
         ));
     }
     let driver = crate::model::active_equipment(project, "drivers");
-    let safety_parameters = parameters(project, "app-fault");
-    let required = |key: &str, kind: &str| {
-        safety_parameters[key] == true
-            || array(&project["design"]["faults"])
-                .iter()
-                .any(|fault| fault["detection"]["kind"] == kind)
+    let has_fault = |kind: &str| {
+        array(&project["design"]["faults"])
+            .iter()
+            .any(|fault| fault["detection"]["kind"] == kind)
     };
     let voltage_valid = driver["busVoltageMinV"]
         .as_f64()
@@ -958,7 +832,7 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
         .is_some_and(|(min, max)| min >= 0.0 && max > min);
     if ["bus_undervoltage", "bus_overvoltage"]
         .iter()
-        .any(|kind| required("busVoltageProtectionEnabled", kind))
+        .any(|kind| has_fault(kind))
         && !voltage_valid
     {
         issues.push(issue(
@@ -970,9 +844,7 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
             "",
         ));
     }
-    if required("phaseCurrentProtectionEnabled", "phase_current")
-        && !positive(&driver["maxCurrentA"])
-    {
+    if has_fault("phase_current") && !positive(&driver["maxCurrentA"]) {
         issues.push(issue(
             "safety-driver-current",
             "pending",
@@ -1016,18 +888,7 @@ fn validate_faults(project: &Value, issues: &mut Vec<Value>) {
                 for field in array(&preset["fields"]) {
                     let key = text(&field["key"]);
                     let value = &detection[key];
-                    if field["type"] == "select" {
-                        if !array(&parameters(project, "hw-peripherals")["tripPaths"])
-                            .iter()
-                            .any(|path| {
-                                path["id"] == *value
-                                    && path["compiled"] != false
-                                    && path["enabled"] != false
-                            })
-                        {
-                            add(key,if known(value){"error"}else{"pending"},"栅极驱动故障输入待绑定","请选择已配置且有效的硬件保护路径; 添加故障项不会自动配置或启用该路径".into());
-                        }
-                    } else if !value.is_null()
+                    if !value.is_null()
                         && matches!(
                             key,
                             "motorTimeoutMs"

@@ -54,6 +54,66 @@ impl ProjectService {
         self.sync_local_daemons();
     }
 
+    pub(super) fn sdo_template(&self, params: &Value) -> Result<Value, String> {
+        let explicit_path = params["path"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        let stem = params["stem"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let target_path = if let Some(path) = explicit_path {
+            path
+        } else if let Some(stem) = stem {
+            self.discover_workspace_projects()
+                .into_iter()
+                .find(|row| {
+                    row["value"]
+                        .as_str()
+                        .is_some_and(|v| v.eq_ignore_ascii_case(stem))
+                        || row["label"]
+                            .as_str()
+                            .is_some_and(|v| v.eq_ignore_ascii_case(stem))
+                })
+                .and_then(|row| row["path"].as_str().map(PathBuf::from))
+                .ok_or_else(|| format!("找不到预设工程 {stem}"))?
+        } else {
+            return Err("请选择预设模板工程".into());
+        };
+        let resolved = paths::resolve_project_file(&target_path);
+        let bytes = std::fs::read(&resolved).map_err(|e| format!("读取模板工程失败: {e}"))?;
+        let parsed: Value =
+            serde_json::from_slice(&bytes).map_err(|e| format!("解析模板工程失败: {e}"))?;
+        if !crate::project_schema::is_v1(&parsed) {
+            return Err("模板工程格式无效".into());
+        }
+        let expanded = crate::project_schema::expand_project(&parsed);
+        let view = crate::build_view(&expanded);
+        let entries = rtlink_profile::runtime_preview(&view);
+        let name = parsed["name"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| resolved.file_stem().and_then(|s| s.to_str()))
+            .unwrap_or("template")
+            .to_owned();
+        let mcu = expanded["target"]["mcu"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let board = expanded["target"]["board"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        Ok(json!({
+            "name": name,
+            "mcu": mcu,
+            "board": board,
+            "entries": entries
+        }))
+    }
+
     pub(super) fn reset_project(&mut self) {
         self.project_path = None;
         self.configuration = crate::Project::reference_new().configuration_document();

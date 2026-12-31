@@ -9,22 +9,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const FAST_SET_SERVO_ON: u8 = 0x01;
 pub const FAST_SET_SERVO_OFF: u8 = 0x02;
-pub const FAST_SET_CLEAR_FAULT: u8 = 0x03;
-pub const FAST_SET_POSITION_MODE: u8 = 0x04;
-pub const FAST_SET_VELOCITY_MODE: u8 = 0x05;
-pub const FAST_SET_TORQUE_MODE: u8 = 0x06;
-pub const FAST_SET_CURRENT_MODE: u8 = 0x07;
-pub const FAST_SET_PD_MODE: u8 = 0x09;
 
 pub const FAST_SET_POSITION_CONTROL: u8 = 0x0A;
 pub const FAST_SET_VELOCITY_CONTROL: u8 = 0x0B;
-pub const FAST_SET_TORQUE_CONTROL: u8 = 0x0C;
 pub const FAST_SET_CURRENT_CONTROL: u8 = 0x0D;
 pub const FAST_SET_PD_CONTROL: u8 = 0x0E;
 
-pub const FAST_GET_PVC: u8 = 0x1A;
 pub const FAST_GET_ERROR: u8 = 0x1B;
 pub const FAST_GET_PID_PARAM: u8 = 0x1C;
 pub const FAST_GET_PVCT: u8 = 0x1D;
@@ -37,13 +28,11 @@ pub const FAST_ACK_SERVO_OFF: u8 = 0x52;
 pub const FAST_ACK_CLEAR_FAULT: u8 = 0x53;
 pub const FAST_ACK_POSITION_MODE: u8 = 0x54;
 pub const FAST_ACK_VELOCITY_MODE: u8 = 0x55;
-pub const FAST_ACK_TORQUE_MODE: u8 = 0x56;
 pub const FAST_ACK_CURRENT_MODE: u8 = 0x57;
 pub const FAST_ACK_PD_MODE: u8 = 0x59;
 
 pub const FAST_ACK_POSITION_CONTROL: u8 = 0x5A;
 pub const FAST_ACK_VELOCITY_CONTROL: u8 = 0x5B;
-pub const FAST_ACK_TORQUE_CONTROL: u8 = 0x5C;
 pub const FAST_ACK_CURRENT_CONTROL: u8 = 0x5D;
 pub const FAST_ACK_PD_CONTROL: u8 = 0x5E;
 pub const FAST_ACK_PID_PARAM_IMM: u8 = 0x60;
@@ -54,9 +43,7 @@ pub const SUBS_TAG_VELOCITY: u8 = 0x03;
 pub const SUBS_TAG_CURRENT: u8 = 0x04;
 pub const SUBS_TAG_TORQUE: u8 = 0x05;
 pub const SUBS_TAG_CNT: u8 = 0x06;
-pub const SUBS_TAG_ERRCODE: u8 = 0x07;
 
-pub const V2_MODE_NONE: u8 = 0x00;
 pub const V2_MODE_POSITION: u8 = 0x01;
 pub const V2_MODE_VELOCITY: u8 = 0x03;
 pub const V2_MODE_CURRENT: u8 = 0x04;

@@ -86,7 +86,6 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
         match trq_vendor.to_ascii_lowercase().as_str() {
             "kunwei" => 3,
             "sanmuhe" => 2,
-            "xinghui" => 4,
             "landian" => 1,
             _ => 0,
         }
@@ -263,12 +262,7 @@ pub(super) fn build_diagnostics_descriptor(project: &Value, parameters_addr: &st
 
 #[test]
 fn torque_diagnostics_follow_firmware_model_ids() {
-    for (id, key, name) in [
-        (1, "LD", "蓝点"),
-        (2, "SMH", "三木禾"),
-        (3, "KW", "坤维"),
-        (4, "XH", "星汇"),
-    ] {
+    for (id, key, name) in [(1, "LD", "蓝点"), (2, "SMH", "三木禾"), (3, "KW", "坤维")] {
         let project = json!({"actuator":{"sensors":{"torqueSensor":{
             "torqueCapability":"present","torqueSensorModel":format!("MC_TOR_SENSOR_{key}")
         }}}});

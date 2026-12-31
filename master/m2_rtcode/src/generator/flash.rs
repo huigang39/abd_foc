@@ -190,8 +190,8 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
     }
     for (id, param) in [
         ("parameters", "parametersKiB"),
-        ("motion-calibration", "motionCalibrationKiB"),
-        ("fault-records", "runtimeRecordsKiB"),
+        ("calibration", "calibrationKiB"),
+        ("logs", "logsKiB"),
     ] {
         let p = &memory["placements"][id];
         if text(&p["bankId"]).is_empty() && array(&p["sectorIds"]).is_empty() {
@@ -222,7 +222,7 @@ pub fn resolve(project: &Value) -> Result<Value, String> {
         let end = start + app["maxBytes"].as_u64().ok_or("缺少应用层容量")?;
         if start >= vector || vector + VECTOR_SLOT_BYTES >= end {
             return Err(format!(
-                "NEO 的应用层需跨越外部引导向量表 0x{vector:08X}, 请选择扇区 3–4"
+                "FFTAI 的应用层需跨越外部引导向量表 0x{vector:08X}, 请选择扇区 3–4"
             ));
         }
         result["cm7"]["bootVectorAddress"] = json!(vector);
@@ -597,8 +597,8 @@ pub fn header(layout: &Value) -> String {
         ("CM7", &layout["cm7"]),
         ("CM4", &layout["cm4"]),
         ("SDO", &layout["backup"]["parameters"]),
-        ("CALIBRATION", &layout["backup"]["motion-calibration"]),
-        ("LOG", &layout["backup"]["fault-records"]),
+        ("CALIBRATION", &layout["backup"]["calibration"]),
+        ("LOG", &layout["backup"]["logs"]),
     ] {
         let address = value["address"].as_u64().unwrap_or(0);
         let bytes = value["maxBytes"].as_u64().unwrap_or(0);

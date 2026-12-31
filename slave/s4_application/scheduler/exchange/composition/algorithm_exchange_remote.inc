@@ -20,8 +20,11 @@ bool algorithm_filter_step(const TorqueFilterConfig *config,
     *output = 0;
     if (!config || !state)
         return false;
-    const TorqueFilterRequest request = {
-        .config = *config, .state = *state, .value = value, .motor_velocity = motor_velocity, .dt = dt};
+    const TorqueFilterRequest request = {.config = *config,
+                                         .state = *state,
+                                         .value = value,
+                                         .motor_velocity = motor_velocity,
+                                         .dt = dt};
     TorqueFilterResponse response;
     if (core_call_invoke(&algorithm_client,
                          TORQUE_PROCESS_FILTER,
@@ -76,17 +79,24 @@ bool algorithm_dob_step(const TorqueDobConfig *config,
     return true;
 }
 
-bool algorithm_friction_step(
-    const FrictionConfig *config, FrictionState *state, float velocity,
-    float reference, bool reference_valid, float dt, float *output) {
+bool algorithm_friction_step(const FrictionConfig *config,
+                             FrictionState *state,
+                             float velocity,
+                             float reference,
+                             bool reference_valid,
+                             float dt,
+                             float *output) {
     if (!output)
         return false;
     *output = 0;
     if (!config || !state)
         return false;
-    const TorqueFrictionRequest request = {
-        .config = *config, .state = *state, .velocity = velocity, .dt = dt,
-        .reference = reference, .reference_valid = reference_valid};
+    const TorqueFrictionRequest request = {.config = *config,
+                                           .state = *state,
+                                           .velocity = velocity,
+                                           .dt = dt,
+                                           .reference = reference,
+                                           .reference_valid = reference_valid};
     TorqueFrictionResponse response;
     if (core_call_invoke(&algorithm_client,
                          TORQUE_PROCESS_FRICTION,

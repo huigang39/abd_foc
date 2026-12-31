@@ -152,31 +152,7 @@ else
     done
 fi
 
-python3 - "$REPO_ROOT" "$RES_DIR" <<'PY'
-import shutil
-import sys
-from pathlib import Path
-
-repo = Path(sys.argv[1])
-res_dir = Path(sys.argv[2])
-
-for base in (repo / "master/m2_rtcode/catalog", repo / "master/shared/catalog"):
-    for src in base.rglob("*.json"):
-        rel = src.relative_to(base)
-        dst = res_dir / "catalog" / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
-shutil.copy2(repo / "master/workbench/ui.json", res_dir / "catalog/ui.json")
-
-for proj_dir in sorted((repo / "projects").iterdir()):
-    if not proj_dir.is_dir():
-        continue
-    src = proj_dir / f"{proj_dir.name}.rtcode.json"
-    if src.is_file():
-        dst = res_dir / "catalog/projects" / proj_dir.name / src.name
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
-PY
+python3 "$REPO_ROOT/master/packaging/public_components.py" --stage-catalog "$REPO_ROOT" "$RES_DIR"
 
 if [ -n "$COMPONENTS_MANIFEST" ] && [ -f "$COMPONENTS_MANIFEST" ]; then
     mkdir -p "$RES_DIR/catalog"

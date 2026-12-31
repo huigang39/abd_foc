@@ -4,7 +4,7 @@ use crate::transport::{
 };
 use rt_shared::terminal::{
     options::{find_option, required_option},
-    tr,
+    tr, tr_format,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -45,7 +45,10 @@ fn records(args: &[String]) -> Result<Value, String> {
     let output_dir = find_option(args, "--output-dir").map(std::path::PathBuf::from);
     let number = |name: &str| {
         find_option(args, name)
-            .map(|s| s.parse::<i64>().map_err(|_| format!("编号无效 {s}")))
+            .map(|s| {
+                s.parse::<i64>()
+                    .map_err(|_| tr_format!("Invalid ID {}", "编号无效 {}", s))
+            })
             .transpose()
     };
     crate::daemon::recordings_to(
@@ -60,9 +63,11 @@ fn records(args: &[String]) -> Result<Value, String> {
 
 fn daemon_call(shm_path: &Path, action: &str, params: Value) -> Result<Value, String> {
     let client = rt_shared::shm::ShmCommandClient::open(shm_path).map_err(|e| {
-        format!(
-            "无法连接本地 rtlink 共享内存服务 ({}): {e}",
-            shm_path.display()
+        tr_format!(
+            "Cannot connect to local rtlink shared-memory service ({}): {}",
+            "无法连接本地 rtlink 共享内存服务 ({}): {}",
+            shm_path.display(),
+            e
         )
     })?;
     client.call_action(action, &params, Duration::from_secs(5))
@@ -79,8 +84,10 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
     let reset_mask = u32::from(reset_profiling) | (u32::from(clear_events) << 1);
     let domain = find_option(args, "--domain").unwrap_or_else(|| "all".to_owned());
     if !matches!(domain.as_str(), "all" | "isr" | "foreground") {
-        return Err(format!(
-            "不支持的事件域 {domain}, 请使用 all, isr 或 foreground"
+        return Err(tr_format!(
+            "Unsupported event domain {}, expected all, isr, or foreground",
+            "不支持的事件域 {}, 请使用 all, isr 或 foreground",
+            domain
         ));
     }
 
@@ -126,7 +133,11 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
             ..Default::default()
         },
         None => {
-            return Err("请指定 --profile <profile.json>, --shm <daemon_shm> 或 --virtual".into());
+            return Err(tr(
+                "Specify --profile <profile.json>, --shm <daemon_shm>, or --virtual",
+                "请指定 --profile <profile.json>, --shm <daemon_shm> 或 --virtual",
+            )
+            .into());
         }
     };
 
@@ -150,10 +161,13 @@ fn diagnostics(args: &[String]) -> Result<Value, String> {
         )?
     } else {
         let probe = match find_option(args, "--probe").or_else(|| find_option(args, "--serial")) {
-            Some(s) => Some(
-                s.parse::<u32>()
-                    .map_err(|_| format!("探针序列号无效: {s}"))?,
-            ),
+            Some(s) => Some(s.parse::<u32>().map_err(|_| {
+                tr_format!(
+                    "Invalid debugger serial number: {}",
+                    "探针序列号无效: {}",
+                    s
+                )
+            })?),
             None => profile.connection.probe,
         };
         let device = find_option(args, "--device")
@@ -265,11 +279,19 @@ fn remote_cmd(args: &[String]) -> Result<Value, String> {
             let ticket = find_option(args, "--ticket")
                 .or_else(|| find_option(args, "--code"))
                 .or_else(|| args.get(2).filter(|s| !s.starts_with('-')).cloned())
-                .ok_or_else(|| "请通过 --ticket 传入 rtlink1: 连接码或 6 位联调短码".to_owned())?;
+                .ok_or_else(|| {
+                    tr(
+                        "Pass an rtlink1: connection ticket or 6-digit session code via --ticket",
+                        "请通过 --ticket 传入 rtlink1: 连接码或 6 位联调短码",
+                    )
+                    .to_owned()
+                })?;
             let client = rt_shared::shm::ShmCommandClient::open(&shm_path).map_err(|e| {
-                format!(
-                    "无法连接本地 rtlink 共享内存服务 ({}): {e}",
-                    shm_path.display()
+                tr_format!(
+                    "Cannot connect to local rtlink shared-memory service ({}): {}",
+                    "无法连接本地 rtlink 共享内存服务 ({}): {}",
+                    shm_path.display(),
+                    e
                 )
             })?;
             client.call_action(
@@ -286,8 +308,10 @@ fn remote_cmd(args: &[String]) -> Result<Value, String> {
         "takeover" => daemon_call(&shm_path, "remote.takeover_stop", json!({})),
         "leave" => daemon_call(&shm_path, "remote.leave", json!({})),
         "stop" => daemon_call(&shm_path, "remote.stop", json!({})),
-        other => Err(format!(
-            "不支持的 remote 子命令 {other}, 可选: status, host, join, takeover, leave, stop, cloud-list"
+        other => Err(tr_format!(
+            "Unknown remote subcommand {}. Expected: status, host, join, takeover, leave, stop, cloud-list",
+            "不支持的 remote 子命令 {}, 可选: status, host, join, takeover, leave, stop, cloud-list",
+            other
         )),
     }
 }
@@ -297,10 +321,13 @@ fn sound(args: &[String]) -> Result<Value, String> {
         Some(p) => rt_shared::sound::MidiSong::load_file(Path::new(&p))?,
         None => rt_shared::sound::MidiSong::default(),
     };
-    let track = song
-        .tracks
-        .first()
-        .ok_or_else(|| "MIDI 文件中无可用轨道".to_owned())?;
+    let track = song.tracks.first().ok_or_else(|| {
+        tr(
+            "No playable track found in MIDI file",
+            "MIDI 文件中无可用轨道",
+        )
+        .to_owned()
+    })?;
     Ok(json!({
         "title": format!("{} · {}", song.name, track.title),
         "durationS": track.duration_s,

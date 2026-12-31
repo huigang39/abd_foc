@@ -345,8 +345,9 @@ mod tests {
 
         let flash = crate::generator::hpm_board::flash(&project).unwrap();
         assert_eq!(flash["bootloader"]["loader"]["address"], 0x8000_0000u64);
-        assert_eq!(flash["bootloader"]["journalA"]["address"], 0x8000_8000u64);
-        assert_eq!(flash["bootloader"]["journalB"]["address"], 0x8000_9000u64);
+        assert_eq!(flash["bootloader"]["loader"]["maxBytes"], 24 * 1024);
+        assert_eq!(flash["bootloader"]["journalA"]["address"], 0x8000_6000u64);
+        assert_eq!(flash["bootloader"]["journalB"]["address"], 0x8000_7000u64);
 
         let out = std::env::temp_dir().join(format!("abd-hpm-boot-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&out);

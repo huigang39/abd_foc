@@ -160,21 +160,11 @@ void torque_sensor_service(uint32_t now) {
     (void)now;
 }
 
-TorqueSensorSnapshot torque_sensor_sample(uint32_t now) {
-    (void)now;
-    return (TorqueSensorSnapshot){0};
-}
-
 TorqueSensorSnapshot torque_sensor_sample_and_take_errors(uint32_t now, uint32_t *errors) {
     (void)now;
     if (errors)
         *errors = 0u;
     return (TorqueSensorSnapshot){0};
-}
-
-uint32_t torque_sensor_take_errors(uint32_t now) {
-    (void)now;
-    return 0u;
 }
 
 DriverStatistics torque_sensor_statistics(uint32_t now) {

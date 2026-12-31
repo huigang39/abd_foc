@@ -24,7 +24,7 @@ typedef struct {
     int8_t direction;
     bool initialized, have_angle, configuration_valid;
     float model_decay, model_response, correction_scale, filter_weight, velocity_weight;
-    float pll_kp, pll_ki;
+    float pll_kp, pll_ki, inverse_dt;
     uint32_t coefficients_period_us;
     SlidingModeObserverConfig configuration;
 } SlidingModeObserverState;

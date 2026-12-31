@@ -291,7 +291,7 @@ mod tests {
             pdo_collapsed: vec!["输出轴".into()],
             sdo_layer: Some("应用层".into()),
             sdo_group: Some("保护".into()),
-            fault_expanded: vec!["0x0304".into()],
+            fault_expanded: vec!["0x8110".into()],
             motion_input_mode: Some("waveform".into()),
             motion_wave_channel: Some("torqueFf".into()),
         };

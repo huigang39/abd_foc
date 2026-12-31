@@ -13,15 +13,6 @@ pub(super) fn build_dependency(params: &Value) -> Result<String, String> {
             .filter(|s| !s.is_empty())
             .ok_or("请选择目录或 ZIP 文件")?,
     );
-    match params["op"].as_str() {
-        Some("set_codebase") => return install_component("codebase", source, None),
-        Some("set_sdk") => {
-            if let Some(id) = params["platformId"].as_str().filter(|s| !s.is_empty()) {
-                return install_component(id, source, None);
-            }
-        }
-        _ => {}
-    }
     let installed = install_detected(source, |_| Ok(None))?;
     Ok(format!("已导入 {}", super::updates::label(&installed)))
 }
@@ -56,7 +47,7 @@ pub(super) fn component_version(
             ..recorded.unwrap_or_default()
         });
     }
-    if recorded.is_some() || matches!(id, "stm32h7" | "hpm5e" | "psc3") {
+    if recorded.is_some() || matches!(id, "stm32h7" | "hpm5e") {
         return recorded;
     }
     let label = if id == "codebase" {

@@ -28,7 +28,7 @@ static uint64_t elapsed_add(uint64_t value, uint32_t elapsed) {
 }
 
 static bool writable(const SdoService *sdo) {
-    const SdoStore *store = &sdo->fault_store;
+    const SdoStore *store = &sdo->log_store;
     return store->available && !store->readonly && !store->failed;
 }
 
@@ -107,7 +107,7 @@ static void sync_events(SdoService *sdo) {
 }
 
 static bool enqueue(SdoService *sdo, uint32_t kind) {
-    if (!sdo->fault_store.available)
+    if (!sdo->log_store.available)
         return false;
     if (sdo->backup_log_count == SDO_LOG_QUEUE) {
         sdo->backup_log_dropped = increment(sdo->backup_log_dropped);
@@ -136,7 +136,7 @@ static bool enqueue(SdoService *sdo, uint32_t kind) {
 }
 
 void sdo_log_init(SdoService *sdo) {
-    SdoStore *store = &sdo->fault_store;
+    SdoStore *store = &sdo->log_store;
     if (store->tag != UINT32_MAX && store->tag != LOG_TAG)
         store->readonly = true;
     sdo->backup_powered_us = saved(store, 0xF302u, 8);
@@ -203,7 +203,7 @@ bool sdo_prepare_power(SdoService *sdo, bool requested, bool idle) {
     sdo->backup_log_requested = requested;
     if (!writable(sdo)) {
         sdo->backup_log_preparing = false;
-        if (sdo->fault_store.available)
+        if (sdo->log_store.available)
             sdo->backup_error = 2;
         return true;
     }
@@ -213,7 +213,7 @@ bool sdo_prepare_power(SdoService *sdo, bool requested, bool idle) {
             (void)enqueue(sdo, LOG_DISABLE);
         return true;
     }
-    if (sdo->backup_log_armed && !sdo->fault_store.phase) {
+    if (sdo->backup_log_armed && !sdo->log_store.phase) {
         sdo->backup_log_preparing = false;
         return true;
     }
@@ -273,7 +273,7 @@ static bool append_event(SdoRecordWriter *writer, uint32_t id, const SdoLogFault
 
 static void completed(SdoService *sdo) {
     sdo->backup_log_writing = false;
-    sdo->backup_log_armed = (sdo->fault_store.flags & LOG_ARMED) != 0;
+    sdo->backup_log_armed = (sdo->log_store.flags & LOG_ARMED) != 0;
     if (!sdo->backup_log_count)
         return;
     sdo->backup_log_saved_us = sdo->backup_log_queue[sdo->backup_log_head].uptime_us;
@@ -288,7 +288,7 @@ static void completed(SdoService *sdo) {
 void sdo_log_poll(SdoService *sdo) {
     if (!sdo->backup_log_writing)
         return;
-    const int result = sdo_store_poll(&sdo->fault_store);
+    const int result = sdo_store_poll(&sdo->log_store);
     if (!result)
         return;
     sdo->backup_error = result < 0 ? 2u : 0u;
@@ -297,7 +297,7 @@ void sdo_log_poll(SdoService *sdo) {
                         (uint8_t)EVENT_STORE_FAULT_LOG,
                         sdo->diagnostics[1],
                         (uint32_t)(result > 0 ? 1u : 0u) | ((uint32_t)EVENT_STORE_FAULT_LOG << 8),
-                        sdo->fault_store.written_bytes);
+                        sdo->log_store.written_bytes);
     if (result > 0) {
         completed(sdo);
     } else {
@@ -333,14 +333,14 @@ void sdo_log_service(SdoService *sdo, bool disabled) {
     const bool armed =
         sdo->backup_log_requested && (sdo->backup_log_armed || entry->kind == LOG_PREPARE);
     if (!valid || !sdo_store_begin_tagged(
-                      &sdo->fault_store, sdo->buffer, length, LOG_TAG, 0, armed ? LOG_ARMED : 0)) {
+                      &sdo->log_store, sdo->buffer, length, LOG_TAG, 0, armed ? LOG_ARMED : 0)) {
         sdo->backup_error = 2;
         sdo->backup_log_preparing = false;
-        sdo->fault_store.failed = true;
+        sdo->log_store.failed = true;
         sdo->backup_time_gaps = increment(sdo->backup_time_gaps);
         return;
     }
     sdo->backup_log_writing = true;
-    if (!sdo->fault_store.phase)
+    if (!sdo->log_store.phase)
         completed(sdo);
 }

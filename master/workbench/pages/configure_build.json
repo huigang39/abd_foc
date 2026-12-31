@@ -501,15 +501,18 @@
               "options": [
                 {
                   "value": "overwrite_parameters",
-                  "label": "覆盖参数区"
+                  "label": "覆盖参数区",
+                  "tooltip": "烧录固件时一并写入当前工程的运行参数初始值"
                 },
                 {
                   "value": "clear_calibration",
-                  "label": "清空校准区"
+                  "label": "清空校准区",
+                  "tooltip": "擦除设备 Flash 中已保存的编码器校准与摩擦辨识数据"
                 },
                 {
                   "value": "clear_logs",
-                  "label": "清空日志区"
+                  "label": "清空日志区",
+                  "tooltip": "擦除设备 Flash 中已保存的历史故障与运行事件记录"
                 }
               ],
               "onChange": {

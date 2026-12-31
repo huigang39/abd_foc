@@ -193,12 +193,24 @@ impl RtlinkDaemonState {
             tr.notes.len().hash(&mut h);
             tr.drum_hits.len().hash(&mut h);
         }
-        self.rxpdo_values
-            .get("mode")
-            .and_then(as_f64)
-            .unwrap_or(9.0)
-            .to_bits()
-            .hash(&mut h);
+        for tune_key in [
+            "mode",
+            "pd_kp",
+            "pd_kd",
+            "velocity_kp",
+            "velocity_ki",
+            "position_kp",
+            "torque_kt",
+            "torque_ks",
+            "torque_kv",
+            "torque_limit",
+        ] {
+            self.rxpdo_values
+                .get(tune_key)
+                .and_then(as_f64)
+                .map(f64::to_bits)
+                .hash(&mut h);
+        }
         self.elf_symbols.len().hash(&mut h);
         let cal_mask = if self.connected {
             self.txpdo_values

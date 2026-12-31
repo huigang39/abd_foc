@@ -24,9 +24,9 @@ fn classify_sdo_entry(
         "app-scheduler" => ("应用", "调度器".into(), None),
         "app-state" => ("应用", "状态机".into(), None),
         "algo-control" => {
-            let sec = if key.starts_with("position") && key != "positionFeedback" {
+            let sec = if key.starts_with("position") {
                 Some("位置环")
-            } else if key.starts_with("velocity") && key != "velocityFeedback" {
+            } else if key.starts_with("velocity") && !key.starts_with("velocityFeedback") {
                 Some("速度环")
             } else if key.starts_with("torque") {
                 Some("力矩环")
@@ -47,6 +47,8 @@ fn classify_sdo_entry(
                 Some("摩擦与齿槽辨识")
             } else if key.starts_with("harmonicReducerTorqueRipple") {
                 Some("谐波减速机力矩倍频辨识")
+            } else if key.starts_with("torqueZero") {
+                Some("力矩传感器零位校准")
             } else {
                 None
             };
@@ -66,8 +68,6 @@ fn disambiguate_sdo_label(mod_id: &str, key: &str, raw_lbl: &str) -> String {
             "outputEncoderCountsPerRev" => return "外圈每圈计数".into(),
             "motorEncoderModel" => return "内圈器件型号".into(),
             "outputEncoderModel" => return "外圈器件型号".into(),
-            "motorEncoderDirection" => return "内圈方向处理".into(),
-            "outputEncoderDirection" => return "外圈方向处理".into(),
             _ => {}
         }
     }
@@ -116,7 +116,12 @@ pub(super) fn build_entries(
             let required = module["required"].as_bool().unwrap_or(false);
             let mod_enabled = project["instances"][mod_id]["enabled"]
                 .as_bool()
-                .unwrap_or(required);
+                .unwrap_or(required)
+                || (mod_id == "algo-calibration"
+                    && crate::deployment::calibration_faults::procedure_enabled(
+                        project,
+                        "torque_zero",
+                    ));
             if !mod_enabled {
                 continue;
             }
@@ -283,9 +288,6 @@ pub(super) fn build_entries(
                         let (_, canon_group, _) = classify_sdo_entry(mod_id, "", group_title);
                         if let Some(fields) = c_def["fields"].as_array() {
                             for (f_idx, field) in fields.iter().enumerate() {
-                                if field["hidden"] == true {
-                                    continue;
-                                }
                                 let f_key = field["key"].as_str().unwrap_or("");
                                 if f_key.is_empty() {
                                     continue;
@@ -359,33 +361,6 @@ pub(super) fn build_entries(
                                     entry_obj["exclusiveMin"] = json!(true);
                                 }
                                 sdo_entries.push(entry_obj);
-                                if mod_id == "algo-observer"
-                                    && kind == "torque_dob"
-                                    && f_key == "gain"
-                                {
-                                    let slew_offset = sdo_offset;
-                                    sdo_offset += 4;
-                                    sdo_entries.push(json!({
-                                        "id": "algo-observer.torque_dob.slewNmS",
-                                        "name": "slewNmS",
-                                        "label": "变化率限幅",
-                                        "layer": "算法",
-                                        "group": canon_group,
-                                        "section": card_title,
-                                        "type": "f32",
-                                        "unit": "N·m/s",
-                                        "min": 0.0,
-                                        "max": 1000.0,
-                                        "writable": true,
-                                        "defaultValue": 0.0,
-                                        "options": {},
-                                        "binding": {
-                                            "symbol": "g_sdo.algo_observer.torque_dob.slewNmS",
-                                            "mailboxOffset": 512 + slew_offset,
-                                            "index": 0x6203u16
-                                        }
-                                    }));
-                                }
                             }
                         }
                     }
@@ -393,6 +368,9 @@ pub(super) fn build_entries(
                 continue;
             }
 
+            if matches!(mod_id, "app-communication" | "app-fault") {
+                continue;
+            }
             if let Some(params) = module["params"].as_array() {
                 for (param_idx, param) in params.iter().enumerate() {
                     if !crate::project::runtime_configuration::parameter_visible(
@@ -406,7 +384,7 @@ pub(super) fn build_entries(
                     }
                     if mod_id == "hw-drivers" {
                         let keep_in_sdo = match key {
-                            "torqueSensorGain" | "torqueSensorRangeNm" | "torqueSensorScale" => {
+                            "torqueSensorGain" | "torqueSensorRangeNm" => {
                                 inst_params["torqueCapability"].as_str() == Some("present")
                             }
                             "gateDriverSourceHighMa"
@@ -425,22 +403,42 @@ pub(super) fn build_entries(
                         }
                     }
                     if mod_id == "algo-control" {
-                        if key.starts_with("torque") && !control_loops.contains(&"torque") {
-                            continue;
-                        }
-                        if key.starts_with("velocity")
-                            && key != "velocityFeedback"
+                        if key.starts_with("velocityFeedback") {
+                            if !foc.is_some_and(|f| f["velocityEnabled"] == true) {
+                                continue;
+                            }
+                        } else if key.starts_with("torque") {
+                            if !control_loops.contains(&"torque") {
+                                continue;
+                            }
+                            if matches!(
+                                key,
+                                "torqueKt"
+                                    | "torqueKs"
+                                    | "torqueKv"
+                                    | "torqueSlewNmS"
+                                    | "torqueReferenceCutoffHz"
+                                    | "torqueMeasurementCutoffHz"
+                                    | "torqueRateCutoffHz"
+                                    | "torqueVelocityCutoffHz"
+                                    | "torqueOutputVelocityCutoffHz"
+                                    | "torqueDobGain"
+                                    | "torqueDobCutoffHz"
+                                    | "torqueDobSlewNmS"
+                                    | "torqueDobLimitNm"
+                            ) && inst_params["torqueClosedLoop"] != true
+                            {
+                                continue;
+                            }
+                        } else if key.starts_with("velocity")
                             && !control_loops.contains(&"velocity")
                         {
                             continue;
-                        }
-                        if key.starts_with("position")
-                            && key != "positionFeedback"
+                        } else if key.starts_with("position")
                             && !control_loops.contains(&"position")
                         {
                             continue;
-                        }
-                        if key.starts_with("pd") && !control_loops.contains(&"pd") {
+                        } else if key.starts_with("pd") && !control_loops.contains(&"pd") {
                             continue;
                         }
                     }
@@ -467,6 +465,11 @@ pub(super) fn build_entries(
                             cal_procs.contains(&"friction") && comp_on("friction")
                         } else if key.starts_with("harmonicReducerTorqueRipple") {
                             cal_procs.contains(&"harmonic_reducer_torque_ripple")
+                        } else if key.starts_with("torqueZero") {
+                            crate::deployment::calibration_faults::procedure_enabled(
+                                project,
+                                "torque_zero",
+                            )
                         } else {
                             false
                         };
@@ -663,7 +666,7 @@ pub(super) fn build_entries(
             "相电阻",
             "电机参数",
             "f32",
-            "Ω",
+            "mΩ",
             Some(0.0),
             true,
         ),
@@ -674,7 +677,7 @@ pub(super) fn build_entries(
             "d 轴电感 Ld",
             "电机参数",
             "f32",
-            "H",
+            "μH",
             Some(0.0),
             true,
         ),
@@ -685,7 +688,7 @@ pub(super) fn build_entries(
             "q 轴电感 Lq",
             "电机参数",
             "f32",
-            "H",
+            "μH",
             Some(0.0),
             true,
         ),
@@ -790,7 +793,29 @@ pub(super) fn build_entries(
         ),
     ] {
         let def_val = match act.pointer(ptr).filter(|v| !v.is_null()).cloned() {
-            Some(v) => v,
+            Some(v) => match idx {
+                0x1102 => v
+                    .as_f64()
+                    .map(|n| {
+                        json!(
+                            format!("{:.12e}", n * 1_000.0)
+                                .parse::<f64>()
+                                .unwrap_or(n * 1_000.0)
+                        )
+                    })
+                    .unwrap_or(v),
+                0x1103 | 0x1104 => v
+                    .as_f64()
+                    .map(|n| {
+                        json!(
+                            format!("{:.12e}", n * 1_000_000.0)
+                                .parse::<f64>()
+                                .unwrap_or(n * 1_000_000.0)
+                        )
+                    })
+                    .unwrap_or(v),
+                _ => v,
+            },
             None if matches!(idx, 0x1106 | 0x1202 | 0x1203) => json!(0.0),
             None => continue,
         };
@@ -874,31 +899,7 @@ pub(super) fn build_entries(
             true,
         ),
         (
-            0x2106u16,
-            "board.adcBits",
-            "/adcBits",
-            Some("adcBits"),
-            "ADC 有效位数",
-            "电流采样",
-            "i32",
-            "bit",
-            Some(1.0),
-            false,
-        ),
-        (
             0x2201u16,
-            "board.busVoltageV",
-            "/busVoltageV",
-            Some("busVoltageV"),
-            "母线标称电压",
-            "电压采样",
-            "f32",
-            "V",
-            Some(0.0),
-            true,
-        ),
-        (
-            0x2202u16,
             "board.busVoltageScale",
             "/busVoltageScale",
             None,
@@ -910,7 +911,7 @@ pub(super) fn build_entries(
             true,
         ),
         (
-            0x2203u16,
+            0x2202u16,
             "board.terminalVoltageScale",
             "/terminalVoltageScale",
             None,
@@ -929,8 +930,8 @@ pub(super) fn build_entries(
             "PWM 载波频率",
             "PWM",
             "f32",
-            "Hz",
-            Some(1000.0),
+            "kHz",
+            Some(1.0),
             false,
         ),
         (
@@ -953,8 +954,16 @@ pub(super) fn build_entries(
             .or_else(|| {
                 periph_key.and_then(|pk| hw_periph.get(pk).filter(|v| !v.is_null()).cloned())
             });
-        let Some(def_val) = def_opt else {
+        let Some(raw_def) = def_opt else {
             continue;
+        };
+        let def_val = if idx == 0x2401 {
+            raw_def
+                .as_f64()
+                .map(|hz| json!((hz / 1000.0 * 1e6).round() / 1e6))
+                .unwrap_or(raw_def)
+        } else {
+            raw_def
         };
         let cur_offset = sdo_offset;
         sdo_offset += 4;
@@ -1014,7 +1023,7 @@ pub(super) fn build_entries(
             "binding": {
                 "symbol": "g_sdo.board.adcOffsetDurationMs",
                 "mailboxOffset": 512 + cur_offset,
-                "index": 0x210Bu16
+                "index": 0x2107u16
             }
         }));
     }
@@ -1128,6 +1137,12 @@ fn bind_entries(entries: Vec<Value>, preview: Vec<Value>) -> Vec<Value> {
                 "binding": {}
             })
         });
+        if entry["min"].is_null() && !row["min"].is_null() {
+            entry["min"] = row["min"].clone();
+        }
+        if entry["max"].is_null() && !row["max"].is_null() {
+            entry["max"] = row["max"].clone();
+        }
         entry["label"] = row["label"].clone();
         entry["binding"]["index"] = json!(format!("0x{index:04X}:0x00"));
         sorted.insert(index, entry);

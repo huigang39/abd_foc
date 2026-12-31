@@ -290,12 +290,11 @@ pub fn compact_project(raw_internal: &Value) -> Value {
             let keep_keys: &[&str] = if enabled {
                 &[
                     "controlLoops",
+                    "velocityFeedbackMethod",
                     "stateMachine",
                     "cia402Modes",
                     "method",
                     "bandwidthHz",
-                    "enabledProcedures",
-                    "faultAction",
                 ]
             } else {
                 &[]

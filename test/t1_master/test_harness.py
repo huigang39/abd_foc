@@ -243,7 +243,7 @@ class HilAcceptanceTests(unittest.TestCase):
         }
 
     def test_feedback_rejects_faults_and_overlimits(self) -> None:
-        board = hil_smoke.BOARD_PROFILES["neo"]
+        board = hil_smoke.BOARD_PROFILES["fftai"]
         state = self.make_state()
         tx = acceptance.check_feedback(state, board, 11, enabled=False)
         self.assertEqual(tx["bus_voltage_v"], 48.0)

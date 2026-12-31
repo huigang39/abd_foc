@@ -5,8 +5,15 @@ impl RtlinkDaemonState {
         self.jog_deadline = None;
         self.pp_setpoint.reset();
         self.reset_motion_session();
+        let default_target = if self.motion_mode() == -124 {
+            100.0
+        } else {
+            0.0
+        };
         self.rxpdo_values.insert("controlword".into(), json!(6));
-        for key in ["target", "velocity_ff", "torque_ff", "id_target"] {
+        self.rxpdo_values
+            .insert("target".into(), json!(default_target));
+        for key in ["velocity_ff", "torque_ff", "id_target"] {
             self.rxpdo_values.insert(key.into(), json!(0.0));
         }
         self.waveform_running = false;
@@ -68,6 +75,14 @@ impl RtlinkDaemonState {
                 Err(e) => return Err(e),
             };
             writes.insert("rxpdo.target".into(), json!(target));
+        } else if mode == -124 {
+            let cur = self
+                .rxpdo_values
+                .get("target")
+                .and_then(as_f64)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(100.0);
+            writes.insert("rxpdo.target".into(), json!(cur.clamp(0.0, 100.0)));
         } else {
             writes.insert("rxpdo.target".into(), json!(0.0));
         }

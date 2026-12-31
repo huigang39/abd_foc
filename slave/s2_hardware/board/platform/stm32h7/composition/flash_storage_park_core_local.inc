@@ -1,2 +1,2 @@
-    (void)park_started;
-    return true;
+(void)park_started;
+return true;

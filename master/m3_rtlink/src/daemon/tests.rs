@@ -636,10 +636,10 @@ fn calibration_changes_the_stop_action_without_faking_the_drive_status() {
 fn reloading_same_connected_profile_keeps_live_parameters_and_diagnostics() {
     let mut s = RtlinkDaemonState::new(Some(&yita_rtlink_path()), None);
     s.connected = true;
-    s.sdo.entries = Some(vec![json!({"id": "sdo.1102", "value": 0.15})]);
+    s.sdo.entries = Some(vec![json!({"id": "sdo.1102", "value": 150.0})]);
     let mut frame = rt_shared::model::status::DiagnosticFrame::default();
     frame.storage.insert(
-        "motion-calibration".into(),
+        "calibration".into(),
         rt_shared::model::status::StorageUsage {
             address: 0x080C_0000,
             capacity_bytes: 0x2_0000,
@@ -652,7 +652,7 @@ fn reloading_same_connected_profile_keeps_live_parameters_and_diagnostics() {
     let same = s.profile.clone();
     s.apply_profile(same, None);
     assert!(s.sdo.entries.is_some());
-    assert!(s.diagnostics.storage_readonly("motion-calibration"));
+    assert!(s.diagnostics.storage_readonly("calibration"));
 
     assert!(s.start_workflow("electrical_zero", None).is_err());
     s.workflow_states
@@ -663,7 +663,7 @@ fn reloading_same_connected_profile_keeps_live_parameters_and_diagnostics() {
     other.name = "OTHER_PROJECT".into();
     s.apply_profile(other, None);
     assert!(s.sdo.entries.is_none());
-    assert!(!s.diagnostics.storage_readonly("motion-calibration"));
+    assert!(!s.diagnostics.storage_readonly("calibration"));
 }
 
 #[test]

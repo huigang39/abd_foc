@@ -600,12 +600,13 @@ DriveCommand host_command(HostState *host_state,
     const uint32_t grace_us = host_poll_grace_us(host_state, mailbox, drive_config);
     uint8_t expired_active = expire_owner(host_state, now, drive_config, previous, grace_us);
     if (!host_state->last_commit && !host_state->owner)
-        host_state->mode = drive_config->default_pd_mode          ? -128
-                           : drive_config->default_velocity_mode  ? 9
-                           : (drive_config->supported_modes & 1u) ? 10
-                           : (drive_config->supported_modes & 2u) ? 9
-                           : (drive_config->supported_modes & 4u) ? -128
-                                                                  : 0;
+        host_state->mode = drive_config->default_pd_mode                                ? -128
+                           : drive_config->default_velocity_mode                        ? 9
+                           : (drive_config->supported_modes & (1u << CONTROL_MODE_ASC)) ? -124
+                           : (drive_config->supported_modes & 1u)                       ? 10
+                           : (drive_config->supported_modes & 2u)                       ? 9
+                           : (drive_config->supported_modes & 4u)                       ? -128
+                                                                                        : 0;
     if (!host_state->last_commit && !host_state->owner) {
         if (drive_config->default_mode &&
             mode_supported((int8_t)drive_config->default_mode, drive_config))

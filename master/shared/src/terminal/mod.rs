@@ -252,14 +252,28 @@ pub fn help_text(v: &Value, plain: bool) -> String {
     ] {
         let _ = writeln!(out, "\n{a}{title}{b}");
         let list = v[key].as_array().map(Vec::as_slice).unwrap_or_default();
-        for entry in list {
-            let mut name = entry[field].as_str().unwrap_or("").to_owned();
-            if matches!(name.as_str(), "gui" | "tui") {
-                name = format!("{name}, --{name}");
-            }
+        let names: Vec<String> = list
+            .iter()
+            .map(|entry| {
+                let mut name = entry[field].as_str().unwrap_or("").to_owned();
+                if matches!(name.as_str(), "gui" | "tui") {
+                    name = format!("{name}, --{name}");
+                }
+                name
+            })
+            .collect();
+        let col_w = names
+            .iter()
+            .map(|n| format::display_width(n))
+            .max()
+            .unwrap_or(24)
+            .clamp(24, 44);
+        for (entry, name) in list.iter().zip(&names) {
+            let pad = col_w.saturating_sub(format::display_width(name));
             let _ = writeln!(
                 out,
-                "  {name:24} {}",
+                "  {name}{}  {}",
+                " ".repeat(pad),
                 entry["description"].as_str().unwrap_or("")
             );
             if key == "commands" && list.len() == 1 {
@@ -276,10 +290,12 @@ pub fn help_text(v: &Value, plain: bool) -> String {
                     entry["name"].as_str().unwrap_or("")
                 );
                 for cmd in entry["subcommands"].as_array().into_iter().flatten() {
+                    let sub_name = cmd["name"].as_str().unwrap_or("");
+                    let sub_pad = 22usize.saturating_sub(format::display_width(sub_name));
                     let _ = writeln!(
                         out,
-                        "    {:22} {}",
-                        cmd["name"].as_str().unwrap_or(""),
+                        "    {sub_name}{}  {}",
+                        " ".repeat(sub_pad),
                         cmd["description"].as_str().unwrap_or("")
                     );
                 }

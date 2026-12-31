@@ -280,6 +280,65 @@ impl Composition {
         self.expand(relative, &mut BTreeSet::new())
     }
 
+    fn brace_delta(line: &str) -> isize {
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        let mut delta = 0isize;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'"' | b'\'' => {
+                    let quote = bytes[i];
+                    i += 1;
+                    while i < bytes.len() {
+                        if bytes[i] == b'\\' {
+                            i += 2;
+                            continue;
+                        }
+                        if bytes[i] == quote {
+                            i += 1;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+                b'{' => delta += 1,
+                b'}' => delta -= 1,
+                _ => {}
+            }
+            i += 1;
+        }
+        delta
+    }
+
+    fn indent_fragment(expanded: &str, depth: usize) -> String {
+        if depth == 0 {
+            return expanded.to_owned();
+        }
+        let min_indent = expanded
+            .lines()
+            .filter(|l| {
+                let t = l.trim_start();
+                !t.is_empty() && !t.starts_with('#')
+            })
+            .map(|l| l.len() - l.trim_start().len())
+            .min();
+        if min_indent != Some(0) {
+            return expanded.to_owned();
+        }
+        let prefix = "    ".repeat(depth);
+        let mut out = String::with_capacity(expanded.len() + prefix.len() * 4);
+        for line in expanded.lines() {
+            let trimmed = line.trim_start();
+            if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                out.push_str(&prefix);
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        out
+    }
+
     fn expand(&self, relative: &str, active: &mut BTreeSet<String>) -> Result<String, String> {
         if active.len() >= 64 || !active.insert(relative.into()) {
             return Err(crate::terminal::tr_format!(
@@ -290,6 +349,7 @@ impl Composition {
         let source = std::fs::read_to_string(self.path(relative)?).map_err(|e| e.to_string())?;
         let parent = Path::new(relative).parent().unwrap();
         let mut output = String::new();
+        let mut depth = 0usize;
         for line in source.lines() {
             if let Some(include) = line
                 .trim()
@@ -301,7 +361,12 @@ impl Composition {
                 let key = parent.join(include).to_string_lossy().replace('\\', "/");
                 if let Some(paths) = self.slots.get(&key) {
                     for fragment in paths {
-                        output.push_str(&self.expand(fragment, active)?);
+                        let expanded = self.expand(fragment, active)?;
+                        let indent_depth = depth;
+                        for frag_line in expanded.lines() {
+                            depth = depth.saturating_add_signed(Self::brace_delta(frag_line));
+                        }
+                        output.push_str(&Self::indent_fragment(&expanded, indent_depth));
                     }
                     continue;
                 }
@@ -316,6 +381,7 @@ impl Composition {
             }
             output.push_str(line);
             output.push('\n');
+            depth = depth.saturating_add_signed(Self::brace_delta(line));
         }
         active.remove(relative);
         Ok(output)

@@ -29,6 +29,7 @@ use crate::ui::{
     },
     data_bind::DataContext,
     renderer::render_workspace,
+    state::PendingUnsavedAction,
     state::{
         PianoKeyRouter, ScopeSampleBuffer, StudioCtx, ToastItem, collect_layout_panels,
         initial_workspace_states_for_mode, layout_has_panel,
@@ -253,10 +254,13 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         piano_keys: PianoKeyRouter::new(),
         active_job: signal(None),
         pending_edits: signal(0),
+        deferred_project_edits: Default::default(),
         connection_pending: signal(false),
         auto_discover_busy: Default::default(),
         auto_discover_pending: Default::default(),
         sdo_pending: signal(None),
+        sdo_drafts: signal(BTreeMap::new()),
+        sdo_draft_reset_rev: signal(0),
         connection_prompt: signal(
             matches!(
                 cfg.initial_open_menu.as_deref(),
@@ -275,7 +279,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         fault_expanded: signal(init_fault_expanded),
         motion_input_mode: signal(init_motion_input_mode),
         motion_wave_channel: signal(init_motion_wave_channel),
-        show_exit_modal: signal(false),
+        pending_unsaved_action: signal(None),
         show_connection_settings: signal(matches!(
             cfg.initial_open_menu.as_deref(),
             Some("connection-settings" | "connection")
@@ -307,10 +311,12 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         active_recording: Rc::new(RefCell::new(None)),
         pending_captures: signal(BTreeMap::new()),
         next_capture_id: Rc::new(RefCell::new(0)),
+        remote_collab_sync: Default::default(),
     };
     provide_context(ctx.clone());
 
     ctx.bind_workflow_scopes();
+    ctx.bind_remote_collab();
     (crate::ui::extension::current().bind)(&ctx);
     {
         let c_save = ctx.clone();
@@ -588,7 +594,9 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
             close_ctx.push_toast("warning", "请等待当前任务完成后再退出", "");
         } else if close_ctx.has_unsaved_changes() {
             desktop::cancel_quit_request();
-            close_ctx.show_exit_modal.set(true);
+            close_ctx
+                .pending_unsaved_action
+                .set(Some(PendingUnsavedAction::Quit));
         } else {
             close_ctx.shutdown_and_quit();
         }
@@ -662,7 +670,9 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
                 if close_w.active_job.get_untracked().is_some() {
                     close_w.push_toast("warning", "请等待当前任务完成后再退出", "");
                 } else if close_w.has_unsaved_changes() {
-                    close_w.show_exit_modal.set(true);
+                    close_w
+                        .pending_unsaved_action
+                        .set(Some(PendingUnsavedAction::Quit));
                 } else {
                     close_w.shutdown_and_quit();
                 }

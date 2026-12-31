@@ -60,7 +60,9 @@ static void wrapped_angles_and_duplicate_sample(void) {
     frame->output_angle_rad = 6.28f;
     sample(&drive);
     assert(drive.torque.valid && drive.torque.sample_dt == 0.00025f);
-    assert(drive.torque.motor_velocity > 1 && drive.torque.motor_velocity < 1.2f);
+    assert(drive.torque.kv_motor_velocity > 1 && drive.torque.kv_motor_velocity < 1.2f);
+    assert(drive.torque.kv_output_velocity == drive.torque.kv_motor_velocity);
+    assert(drive.torque.motor_velocity > 1.6f && drive.torque.motor_velocity < 1.8f);
     assert(drive.torque.output_velocity == drive.torque.motor_velocity);
     assert(frame->load_torque_nm == 2);
     frame->raw_load_torque_nm = 4;
@@ -96,25 +98,81 @@ static void sensorless_transition_and_limits(void) {
     float current;
     assert(torque_control_effort(&drive, 20, 0.00025f, &current));
     assert(current == 2 && drive.torque.controller.limited);
-    drive.config.torque.vibration_damping.gain = 1;
-    drive.torque.damping_nm = NAN;
-    assert(!torque_control_effort(&drive, 1, 0.00025f, &current));
 }
 
 static void reporting_filter_is_independent(void) {
     DriveState drive = fixture();
-    drive.config.torque.harmonic_reducer_torque_harmonic.gain = 1;
+    drive.config.torque.filter.cutoff_hz = 10.0f;
+    drive.config.torque.filter.tracking_q = 5.0f;
+    drive.config.torque.filter.motor_orders[0] = 2.0f;
+    drive.sample.frame.raw_load_torque_nm = 2.0f;
     sample(&drive);
+    drive.sample.frame.raw_load_torque_nm = 4.0f;
     sample(&drive);
-    assert(drive.torque.valid && drive.torque.report_harmonics.ready);
-    drive.torque.report_harmonics.weight[0] = 0.125f;
+    assert(drive.torque.valid);
+    assert(drive.torque.controller.measured_nm > drive.sample.frame.load_torque_nm);
+    drive.config.torque.filter.cutoff_hz = 0.0f;
+    drive.config.torque.filter.motor_orders[0] = 0.0f;
+    torque_filter_reset(&drive.torque.report_filter);
+    torque_controller_reset(&drive.torque.controller);
+    drive.sample.frame.raw_load_torque_nm = 2.0f;
     sample(&drive);
-    assert(drive.torque.controller.measured_nm == 2);
-    assert(drive.sample.frame.load_torque_nm == 1.875f);
-    drive.config.torque.harmonic_reducer_torque_harmonic.gain = 0;
-    sample(&drive);
-    assert(!drive.torque.report_harmonics.ready);
     assert(drive.torque.controller.measured_nm == drive.sample.frame.load_torque_nm);
+}
+
+static void closed_loop_notches_second_harmonic_in_feedback_and_relative_velocity(void) {
+    DriveState drive = fixture();
+    drive.config.ratio = 51.0f;
+    drive.config.torque.sensor_gain = 1.0f;
+    drive.config.torque.zero_nm = 0.0f;
+    drive.config.torque.controller.enabled = true;
+    drive.config.torque.controller.kt = 1.0f;
+    drive.config.torque.controller.kv = 30.0f;
+    drive.config.torque.controller.measurement_cutoff_hz = 200.0f;
+    drive.config.torque.controller.slew_nm_s = 0.0f;
+    drive.config.torque.filter.cutoff_hz = 20.0f;
+    drive.config.torque.filter.tracking_q = 5.0f;
+    drive.config.torque.filter.motor_orders[0] = 2.0f;
+    drive.config.torque.filter.motor_orders[1] = 4.0f;
+    drive.config.torque.dob.gain = 0.0f;
+    drive.config.torque.friction.gain = 0.0f;
+    drive.config.torque.cogging.gain = 0.0f;
+    drive.output_direction_ready = true;
+    drive.output_encoder_direction = 1.0f;
+    drive.sample.frame.output_valid = true;
+    drive.torque.observer_motor_valid = true;
+    drive.torque.observer_output_valid = true;
+
+    const float motor_vel = 72.0f;
+    const float dt = 0.001f;
+    float max_measured_ripple = 0.0f;
+    float max_current_ripple = 0.0f;
+    for (unsigned step = 0; step < 600u; ++step) {
+        const float theta = motor_vel * (float)step * dt;
+        const float s2 = sinf(2.0f * theta);
+        const float c2 = cosf(2.0f * theta);
+        drive.torque.observer_motor_velocity = motor_vel;
+        drive.torque.observer_output_velocity = motor_vel / 51.0f;
+        drive.sample.frame.motor_angle_rad = theta;
+        drive.sample.frame.output_angle_rad = theta / 51.0f - 0.0005f * c2;
+        drive.sample.frame.raw_load_torque_nm = 0.2f * s2;
+        drive.sample.frame.load_torque_sample_us += 1000u;
+        drive.sample.frame.motor_sample_us = drive.sample.frame.load_torque_sample_us;
+        drive.sample.frame.load_torque_valid = true;
+        ++drive.sample.frame.load_torque_sequence;
+        torque_control_sample(&drive, dt);
+        if (step == 0u)
+            continue;
+        float iq = 0.0f;
+        assert(torque_control_effort(&drive, 0.0f, dt, &iq));
+        if (step >= 350u) {
+            max_measured_ripple =
+                fmaxf(max_measured_ripple, fabsf(drive.torque.controller.measured_nm));
+            max_current_ripple = fmaxf(max_current_ripple, fabsf(iq));
+        }
+    }
+    assert(max_measured_ripple < 0.02f);
+    assert(max_current_ripple < 0.05f);
 }
 
 static void residual_reporting(void) {
@@ -361,37 +419,6 @@ static void open_loop_soft_limit_and_damping_clamp(void) {
     assert(fabsf(iq - 6.0f) < 1e-6f && !drive.torque.controller.limited);
     drive.config.torque.controller.limit_nm = -1.0f;
     assert(!torque_control_effort(&drive, 1.0f, 0.001f, &iq));
-
-    drive = fixture();
-    drive.config.torque.controller.enabled = true;
-    drive.config.torque.controller.kv = 0;
-    drive.config.torque.controller.limit_nm = 4.0f;
-    drive.config.torque.vibration_damping.gain = 1.0f;
-    sample(&drive);
-    sample(&drive);
-    drive.torque.damping_nm = 3.0f;
-    assert(torque_control_effort(&drive, 3.0f, 0.001f, &iq));
-    assert(fabsf(iq - 2.0f) < 1e-6f && drive.torque.controller.limited);
-
-    drive = fixture();
-    drive.config.torque.controller.enabled = false;
-    drive.config.torque.controller.kv = 0;
-    drive.config.torque.controller.limit_nm = 4.0f;
-    drive.config.torque.vibration_damping.gain = 1.0f;
-    drive.config.torque.vibration_damping.highpass_hz = 1.0f;
-    drive.config.torque.vibration_damping.lowpass_hz = 55.0f;
-    drive.config.torque.vibration_damping.limit_nm = 8.0f;
-    sample(&drive);
-    sample(&drive);
-    assert(drive.torque.valid);
-    drive.torque.damping_nm = -1.5f;
-    assert(torque_control_effort(&drive, 3.0f, 0.001f, &iq));
-    assert(fabsf(iq - 0.75f) < 1e-6f && !drive.torque.controller.limited);
-    drive.torque.damping_nm = 3.0f;
-    assert(torque_control_effort(&drive, 3.0f, 0.001f, &iq));
-    assert(fabsf(iq - 2.0f) < 1e-6f && drive.torque.controller.limited);
-    drive.torque.damping_nm = NAN;
-    assert(!torque_control_effort(&drive, 1.0f, 0.001f, &iq));
 }
 
 static void bumpless_closed_loop_toggle(void) {
@@ -457,11 +484,42 @@ static void bumpless_closed_loop_toggle(void) {
            drive.torque.transition_offset_nm == 0.0f);
 }
 
+static void kv_cutoff_decoupled_from_general_motion_velocity(void) {
+    DriveState a = fixture();
+    DriveState b = fixture();
+    a.config.torque.velocity_cutoff_hz = 10.0f;
+    b.config.torque.velocity_cutoff_hz = 180.0f;
+    a.sample.frame.motor_angle_rad = b.sample.frame.motor_angle_rad = 0.0f;
+    a.sample.frame.output_angle_rad = b.sample.frame.output_angle_rad = 0.0f;
+    sample(&a);
+    sample(&b);
+    a.sample.frame.motor_angle_rad = b.sample.frame.motor_angle_rad = 0.02f;
+    sample(&a);
+    sample(&b);
+    assert(fabsf(a.torque.motor_velocity - b.torque.motor_velocity) < 1e-6f);
+    assert(b.torque.kv_motor_velocity > a.torque.kv_motor_velocity * 5.0f);
+
+    a.torque.observer_motor_valid = true;
+    a.torque.observer_motor_velocity = 12.5f;
+    a.sample.frame.motor_angle_rad = 0.04f;
+    sample(&a);
+    assert(fabsf(a.torque.motor_velocity - 12.5f) < 1e-6f);
+    assert(a.torque.kv_motor_velocity < 5.0f);
+
+    TorqueControlConfig open_loop_cfg = a.config.torque;
+    open_loop_cfg.controller.configured = false;
+    open_loop_cfg.controller.enabled = false;
+    open_loop_cfg.velocity_cutoff_hz = 0.0f;
+    assert(torque_control_validate(&open_loop_cfg));
+}
+
 int main(void) {
     assert(torque_control_validate(&project_config.torque));
     wrapped_angles_and_duplicate_sample();
+    kv_cutoff_decoupled_from_general_motion_velocity();
     sensorless_transition_and_limits();
     reporting_filter_is_independent();
+    closed_loop_notches_second_harmonic_in_feedback_and_relative_velocity();
     residual_reporting();
     maxwell_reversals();
     calibrated_report_does_not_change_current(-2, false);

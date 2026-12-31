@@ -2,7 +2,9 @@ use crate::ui::{
     canvas_plot::{CurvePattern, ScopeCurve, ScopePlot, paint_scope_plot},
     shell::render_workbench,
     spectrum_math::{FFT_SIZES, WindowFft},
-    state::{MAX_CLIENT_SCOPE_ROWS, PositionView, ScopeSampleBuffer, StudioCtx},
+    state::{
+        MAX_CLIENT_SCOPE_ROWS, PendingUnsavedAction, PositionView, ScopeSampleBuffer, StudioCtx,
+    },
 };
 use nsh_core::{
     ApproxTextEngine, Core, EventKind, EventPayload, MountItem, NodeId, PressEvent, element::Root,
@@ -426,14 +428,15 @@ fn sdo_500_pdo_64_log_1000_telemetry_and_extreme_viewport_sweep() {
             ctx.sdo_search.set(search.into());
             ctx.sdo_group.set(group.into());
             ctx.pdo_group.set(pdo_group.into());
-            ctx.show_exit_modal.set(idx == 4);
+            ctx.pending_unsaved_action
+                .set((idx == 4).then_some(PendingUnsavedAction::Quit));
             ctx.scope_gen.set((idx + 1) as u64);
             ctx.pdo_gen.set((idx + 1) as u64);
         });
         assert!(core.measure(driver).is_some());
     }
     run_step(&mut core, driver, |ctx| {
-        ctx.show_exit_modal.set(false);
+        ctx.pending_unsaved_action.set(None);
         set_color_scheme(Appearance::Light);
     });
 }

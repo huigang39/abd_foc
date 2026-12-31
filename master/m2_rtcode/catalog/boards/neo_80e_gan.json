@@ -1,9 +1,9 @@
 {
   "id": "neo_80e_gan",
   "name": "NEO_80E_GaN",
+  "manufacturer": "FFTAI",
   "projectDefaults": {
     "compiler": "armclang",
-    "dutyMin": 0.04,
     "communication": {
       "replace": [
         "",
@@ -82,7 +82,6 @@
           "torqueSensorInterface": "rs485",
           "torqueSensorResource": "ld-uart",
           "torqueSensorBitrate": 256000,
-          "torqueSensorTiming": "periodic",
           "torqueSensorUnit": "nm",
           "torqueSensorGain": 1.0
         },
@@ -113,7 +112,6 @@
           "torqueSensorInterface": "rs485",
           "torqueSensorResource": "kw-uart",
           "torqueSensorBitrate": 256000,
-          "torqueSensorTiming": "periodic",
           "torqueSensorUnit": "nm",
           "torqueSensorGain": -1.0
         },
@@ -144,7 +142,6 @@
           "torqueSensorInterface": "rs485",
           "torqueSensorResource": "smh-uart",
           "torqueSensorBitrate": 2500000,
-          "torqueSensorTiming": "periodic",
           "torqueSensorUnit": "nm",
           "torqueSensorGain": -1.0
         },
@@ -179,14 +176,14 @@
         ],
         "budgetKiB": null
       },
-      "motion-calibration": {
+      "calibration": {
         "bankId": "internal-flash-1",
         "sectorIds": [
           "bank1-sector6"
         ],
         "budgetKiB": null
       },
-      "fault-records": {
+      "logs": {
         "bankId": "internal-flash-1",
         "sectorIds": [
           "bank1-sector7"
@@ -220,7 +217,7 @@
     "name": "NEO_80E_GaN",
     "vendor": "st",
     "mcu": "STM32H745",
-    "board": "NEO",
+    "board": "FFTAI",
     "busVoltageV": 48,
     "busVoltageMinV": 24.0,
     "busVoltageMaxV": 60.0,
@@ -490,10 +487,7 @@
         "currentLoopDivider": 1,
         "adcBits": 14,
         "adcClockHz": null,
-        "deadtimeNs": 100,
-        "hardwareTripCapability": "absent",
-        "tripPaths": [],
-        "resetOutputDisabled": true
+        "deadtimeNs": 100
       },
       "hw-drivers": {
         "encoderCapability": "present",
@@ -531,7 +525,6 @@
         "motorEncoderAngleDomain": "mechanical",
         "encoderBits": 17,
         "motorEncoderCountsPerRev": 131072,
-        "motorEncoderDirection": "calibration",
         "motorEncoderTiming": "fast",
         "motorEncoderRateHz": 20000,
         "motorEncoderTimeoutUs": 250,
@@ -575,7 +568,6 @@
         "outputEncoderAngleDomain": "mechanical",
         "outputEncoderBits": 19,
         "outputEncoderCountsPerRev": 524288,
-        "outputEncoderDirection": "positive",
         "outputEncoderTiming": "fast",
         "outputEncoderRateHz": 20000,
         "outputEncoderTimeoutUs": 250,
@@ -588,11 +580,8 @@
         "torqueSensorModel": "none",
         "torqueSensorInterface": "unselected",
         "torqueSensorResource": "",
-        "torqueSensorCommands": [],
         "torqueSensorUnit": "nm",
         "torqueSensorRangeNm": null,
-        "torqueSensorScale": null,
-        "torqueSensorTiming": "periodic",
         "torqueSensorBitrate": null,
         "gateDriverCapability": "present",
         "gateDriverModel": "discrete",
@@ -604,11 +593,6 @@
         "gateDriverSinkLowMa": "unselected",
         "gateDriverInterface": "unselected",
         "gateDriverResource": "",
-        "gateDriverCommands": [],
-        "gateDriverTimeoutUs": null,
-        "gateDriverBitrate": null,
-        "hallCapability": "unconfirmed",
-        "customDrivers": [],
         "torqueSensorGain": -1
       }
     },

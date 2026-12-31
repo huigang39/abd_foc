@@ -575,18 +575,5 @@ mod tests {
             closed_after_nav.get(),
             "clicking open_panel header action should close connection settings popover"
         );
-
-        run_step(
-            &mut core,
-            Box::new(|ctx| {
-                ctx.execute_action(
-                    &json!({"action": "open_panel", "workspace": "operate", "panel": "op::connection"}),
-                    Value::Null,
-                    None,
-                );
-            }),
-        );
-        let reopened = core.commit().expect("reopened via legacy open_panel");
-        assert!(has_text(&reopened.items, "调试器连接设置"));
     }
 }

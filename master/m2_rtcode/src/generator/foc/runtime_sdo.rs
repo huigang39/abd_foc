@@ -1,6 +1,17 @@
 use serde_json::{Value, json};
 use std::fmt::Write;
 
+const MILLIOHM_PER_OHM: f64 = 1_000.0;
+const MICROHENRY_PER_HENRY: f64 = 1_000_000.0;
+const OHM_PER_KILOOHM: f64 = 1_000.0;
+
+fn clean_scaled_float(value: f64) -> f64 {
+    if !value.is_finite() {
+        return value;
+    }
+    format!("{value:.12e}").parse::<f64>().unwrap_or(value)
+}
+
 #[derive(Clone, Copy)]
 enum Encoding {
     Float,
@@ -9,6 +20,9 @@ enum Encoding {
     Uint8,
     Milliseconds,
     Seconds,
+    Milliohm,
+    Kiloohm,
+    Microhenry,
     FrequencyHz,
     Squared,
     Degrees,
@@ -35,17 +49,15 @@ fn is_reboot_field(id: u32) -> bool {
         0x1101
             | 0x110B
             | 0x1201
-            | 0x1301
-            | 0x1302
+            | 0x1301..=0x1304
             | 0x1401
             | 0x1402
-            | 0x2106..=0x2109
-            | 0x2202..=0x2207
-            | 0x2301..=0x2303
-            | 0x2401..=0x2409
+            | 0x2201..=0x2202
+            | 0x2301..=0x2302
+            | 0x2401..=0x2402
             | 0x2501..=0x2508
-            | 0x2601..=0x2604
-            | 0x2701..=0x2704
+            | 0x2601
+            | 0x2701
             | 0xA201..=0xA206
             | 0xA301..=0xA306
             | 0xB101
@@ -86,6 +98,9 @@ fn push_field(
         match encoding {
             Milliseconds => value *= 0.001,
             Seconds => value *= 1e-6,
+            Milliohm => value = clean_scaled_float(value * MILLIOHM_PER_OHM),
+            Kiloohm => value = clean_scaled_float(value / OHM_PER_KILOOHM),
+            Microhenry => value = clean_scaled_float(value * MICROHENRY_PER_HENRY),
             FrequencyHz => {
                 if value <= 0.0 {
                     return;
@@ -168,19 +183,50 @@ fn fields(values: &Value) -> Vec<Field> {
         65535.,
         Integer,
     );
-    for (id, path, label, unit) in [
-        (0x1102, "current.resistance_ohm", "相电阻", "Ω"),
-        (0x1103, "current.inductance_d_h", "d 轴电感 Ld", "H"),
-        (0x1104, "current.inductance_q_h", "q 轴电感 Lq", "H"),
-        (0x1105, "current.flux_wb", "永磁磁链", "Wb"),
-    ] {
-        if id != 0x1105
-            || config["current"]["flux_wb"]
-                .as_f64()
-                .is_some_and(|n| n > 0.)
-        {
-            add(id, path, "电机参数", label, unit, 1e-10, 1e6, Float);
-        }
+    add(
+        0x1102,
+        "current.resistance_ohm",
+        "电机参数",
+        "相电阻",
+        "mΩ",
+        1e-7,
+        1e9,
+        Milliohm,
+    );
+    add(
+        0x1103,
+        "current.inductance_d_h",
+        "电机参数",
+        "d 轴电感 Ld",
+        "μH",
+        1e-4,
+        1e12,
+        Microhenry,
+    );
+    add(
+        0x1104,
+        "current.inductance_q_h",
+        "电机参数",
+        "q 轴电感 Lq",
+        "μH",
+        1e-4,
+        1e12,
+        Microhenry,
+    );
+    if config["current"]["flux_wb"]
+        .as_f64()
+        .is_some_and(|n| n > 0.)
+    {
+        add(
+            0x1105,
+            "current.flux_wb",
+            "电机参数",
+            "永磁磁链",
+            "Wb",
+            1e-10,
+            1e6,
+            Float,
+        );
     }
     add(
         0x1106,
@@ -216,8 +262,6 @@ fn fields(values: &Value) -> Vec<Field> {
         add(id, path, "减速器参数", label, "N·m", 0., 1e6, Float);
     }
     let hpm = config["board_hardware_profile"].as_u64() == Some(1);
-    let (pin_min, pin_max) = if hpm { (32., 223.) } else { (16., 143.) };
-    let (adc_min, adc_max) = if hpm { (32., 4063.) } else { (16., 5007.) };
     add(
         0x2101,
         "board_rated_current_a",
@@ -229,27 +273,7 @@ fn fields(values: &Value) -> Vec<Field> {
         Float,
     );
     add(
-        0x2106,
-        "board_adc_bits",
-        "电流采样",
-        "ADC 有效位数",
-        "bit",
-        if hpm { 16. } else { 8. },
-        16.,
-        Integer,
-    );
-    add(
         0x2201,
-        "board_bus_nominal_v",
-        "电压采样",
-        "母线标称电压",
-        "V",
-        0.1,
-        1000.,
-        Float,
-    );
-    add(
-        0x2202,
         "board_bus_scale",
         "电压采样",
         "母线电压转换系数",
@@ -263,7 +287,7 @@ fn fields(values: &Value) -> Vec<Field> {
         .is_some_and(|v| v > 0.)
     {
         add(
-            0x2203,
+            0x2202,
             "board_terminal_scale",
             "电压采样",
             "端电压转换系数",
@@ -283,16 +307,31 @@ fn fields(values: &Value) -> Vec<Field> {
         4.,
         Integer,
     );
+    if config["motor_ntc_divider_ohm"]
+        .as_f64()
+        .is_some_and(|v| v >= 1.0)
+    {
+        add(
+            0x2302,
+            "motor_ntc_divider_ohm",
+            "温度采样",
+            "电机 NTC 分压电阻",
+            "kΩ",
+            0.001,
+            1000.,
+            Kiloohm,
+        );
+    }
     if let Some(pwm_hz) = config["board_pwm_hz"].as_f64().filter(|v| *v > 0.) {
         add_custom(
             0x2401,
             "PWM",
             "PWM 载波频率",
-            "Hz",
-            pwm_hz,
-            10000.,
-            if hpm { 40000. } else { 100000. },
-            CustomInteger,
+            "kHz",
+            clean_scaled_float(pwm_hz / 1000.0),
+            10.,
+            if hpm { 40. } else { 100. },
+            CustomFloat,
             true,
         );
     }
@@ -309,94 +348,6 @@ fn fields(values: &Value) -> Vec<Field> {
             true,
         );
     }
-    if config["board_pwm_pins"][0].as_u64().unwrap_or(0) > 0 {
-        if let Some(timer) = config["board_pwm_timer"].as_f64() {
-            add_custom(
-                0x2403,
-                "PWM",
-                "定时器",
-                "",
-                timer,
-                0.,
-                if hpm { 0. } else { 8. },
-                CustomInteger,
-                true,
-            );
-        }
-        for (idx, label) in [
-            "U相上桥",
-            "U相下桥",
-            "V相上桥",
-            "V相下桥",
-            "W相上桥",
-            "W相下桥",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            add(
-                0x2404 + idx as u32,
-                &format!("board_pwm_pins[{idx}]"),
-                "PWM",
-                label,
-                "",
-                pin_min,
-                pin_max,
-                Integer,
-            );
-        }
-    }
-    let adc_specs: [(u32, usize, &str, &str); 6] = if hpm {
-        [
-            (0x2107, 0, "电流采样", "U 相电流 ADC0"),
-            (0x2108, 1, "电流采样", "V 相电流 ADC1"),
-            (0x2109, 2, "电流采样", "W 相电流 ADC0"),
-            (0x2204, 3, "电压采样", "母线电压 ADC1"),
-            (0x2302, 4, "温度采样", "驱动板温度 ADC0"),
-            (0x2303, 5, "温度采样", "电机温度 ADC1"),
-        ]
-    } else {
-        [
-            (0x2107, 0, "电流采样", "U相电流 ADC1"),
-            (0x2108, 1, "电流采样", "V相电流 ADC2"),
-            (0x2109, 2, "电流采样", "W相电流 ADC3"),
-            (0x2204, 3, "电压采样", "母线电压 ADC3"),
-            (0x2302, 4, "温度采样", "驱动板温度 ADC2"),
-            (0x2303, 5, "温度采样", "电机温度 UV 相 ADC1"),
-        ]
-    };
-    for (id, idx, group, label) in adc_specs {
-        if config["board_adc_pins"][idx].as_u64().unwrap_or(0) > 0 {
-            add(
-                id,
-                &format!("board_adc_pins[{idx}]"),
-                group,
-                label,
-                "",
-                adc_min,
-                adc_max,
-                Integer,
-            );
-        }
-    }
-    for (id, idx, label) in [
-        (0x2205, 0usize, "U相端电压 ADC3"),
-        (0x2206, 1, "V相端电压 ADC1"),
-        (0x2207, 2, "W相端电压 ADC2"),
-    ] {
-        if config["board_terminal_adc_pins"][idx].as_u64().unwrap_or(0) > 0 {
-            add(
-                id,
-                &format!("board_terminal_adc_pins[{idx}]"),
-                "电压采样",
-                label,
-                "",
-                adc_min,
-                adc_max,
-                Integer,
-            );
-        }
-    }
     if config["gate_driver_configurable"] == true {
         if let Some(model) = config["gate_driver_model"].as_f64() {
             add_custom(
@@ -411,45 +362,77 @@ fn fields(values: &Value) -> Vec<Field> {
                 true,
             );
         }
-        add(
-            0x2502,
-            "gate_driver_enable_pin",
-            "栅极驱动器",
-            "使能引脚",
-            "",
-            pin_min,
-            pin_max,
-            Integer,
-        );
-        add(
-            0x2503,
-            "gate_driver_enable_level",
-            "栅极驱动器",
-            "有效电平",
-            "",
-            0.,
-            1.,
-            Integer,
-        );
-        if config["gate_driver_spi_instance"].as_u64().unwrap_or(0) > 0 {
+        if !hpm {
             add(
-                0x2504,
-                "gate_driver_spi_instance",
+                0x2502,
+                "gate_driver_source_high_ma",
                 "栅极驱动器",
-                "通信接口",
-                "",
-                2.,
-                2.,
+                "高边开通电流",
+                "mA",
+                50.,
+                1000.,
                 Integer,
             );
-            for (id, path, label) in [
-                (0x2505, "gate_driver_spi_sck", "SPI2 SCK"),
-                (0x2506, "gate_driver_spi_nss", "SPI2 NSS"),
-                (0x2507, "gate_driver_spi_mosi", "SPI2 MOSI"),
-                (0x2508, "gate_driver_spi_miso", "SPI2 MISO"),
-            ] {
-                add(id, path, "栅极驱动器", label, "", pin_min, pin_max, Integer);
-            }
+            add(
+                0x2503,
+                "gate_driver_sink_high_ma",
+                "栅极驱动器",
+                "高边关断电流",
+                "mA",
+                100.,
+                2000.,
+                Integer,
+            );
+            add(
+                0x2504,
+                "gate_driver_source_low_ma",
+                "栅极驱动器",
+                "低边开通电流",
+                "mA",
+                50.,
+                1000.,
+                Integer,
+            );
+            add(
+                0x2505,
+                "gate_driver_sink_low_ma",
+                "栅极驱动器",
+                "低边关断电流",
+                "mA",
+                100.,
+                2000.,
+                Integer,
+            );
+            add(
+                0x2506,
+                "gate_driver_deadtime_ns",
+                "栅极驱动器",
+                "栅极死区",
+                "ns",
+                50.,
+                400.,
+                Integer,
+            );
+            add(
+                0x2507,
+                "gate_driver_vds_mv",
+                "栅极驱动器",
+                "过流压降",
+                "mV",
+                60.,
+                2000.,
+                Integer,
+            );
+            add(
+                0x2508,
+                "gate_driver_deglitch_us",
+                "栅极驱动器",
+                "过流消隐时间",
+                "μs",
+                1.,
+                8.,
+                Integer,
+            );
         }
     }
     if config["encoder_uart_tx"].as_u64().unwrap_or(0) > 0
@@ -462,16 +445,9 @@ fn fields(values: &Value) -> Vec<Field> {
             "通信接口",
             "",
             if hpm { 0. } else { 2. },
-            if hpm { 4. } else { 2. },
+            if hpm { 4. } else { 3. },
             Integer,
         );
-        for (id, path, label) in [
-            (0x2602, "encoder_uart_tx", "TX"),
-            (0x2603, "encoder_uart_rx", "RX"),
-            (0x2604, "encoder_uart_de", "DE"),
-        ] {
-            add(id, path, "编码器", label, "", pin_min, pin_max, Integer);
-        }
     }
     if config["torque_uart_instance"].as_u64().unwrap_or(0) > 0 {
         add(
@@ -480,17 +456,10 @@ fn fields(values: &Value) -> Vec<Field> {
             "力矩传感器",
             "通信接口",
             "",
-            3.,
+            2.,
             3.,
             Integer,
         );
-        for (id, path, label) in [
-            (0x2702, "torque_uart_tx", "TX"),
-            (0x2703, "torque_uart_rx", "RX"),
-            (0x2704, "torque_uart_de", "DE"),
-        ] {
-            add(id, path, "力矩传感器", label, "", 16., 143., Integer);
-        }
     }
     let has_fault = |kind: &str| {
         crate::firmware_policy::fault_mask(kind).is_some_and(|mask| flags & u64::from(mask) != 0)
@@ -579,6 +548,30 @@ fn fields(values: &Value) -> Vec<Field> {
         6250000.,
         Integer,
     );
+    if config["encoder_motor_bits"].as_u64().unwrap_or(0) > 0 {
+        add(
+            0x1303,
+            "encoder_motor_bits",
+            "编码器",
+            "电机轴位数",
+            "bit",
+            1.,
+            24.,
+            Integer,
+        );
+    }
+    if config["encoder_output_bits"].as_u64().unwrap_or(0) > 0 {
+        add(
+            0x1304,
+            "encoder_output_bits",
+            "编码器",
+            "输出轴位数",
+            "bit",
+            1.,
+            24.,
+            Integer,
+        );
+    }
     add(
         0x1401,
         "torque_sensor_model",
@@ -586,7 +579,7 @@ fn fields(values: &Value) -> Vec<Field> {
         "力矩传感器型号",
         "",
         1.,
-        4.,
+        rt_shared::model::status::TORQUE_SENSOR_MODELS.len() as f64,
         Integer,
     );
     add(
@@ -621,7 +614,7 @@ fn fields(values: &Value) -> Vec<Field> {
     }
     if pp || mode(7) {
         add(
-            0x4502,
+            0x4501,
             "loop_dividers.position",
             "位置环",
             "速度环分频系数",
@@ -1088,6 +1081,9 @@ pub(super) fn header(values: &Value) -> Result<String, String> {
             Encoding::Integer | Encoding::Uint8 => format!("(float)config->{}", f.path),
             Encoding::Milliseconds => format!("(float)config->{} * 0.001f", f.path),
             Encoding::Seconds => format!("(float)config->{} * 1.0e-6f", f.path),
+            Encoding::Milliohm => format!("config->{} * 1000.0f", f.path),
+            Encoding::Kiloohm => format!("config->{} * 1.0e-3f", f.path),
+            Encoding::Microhenry => format!("config->{} * 1000000.0f", f.path),
             Encoding::FrequencyHz => {
                 format!(
                     "config->{} ? 1000000.0f / (float)config->{} : 0.0f",
@@ -1112,6 +1108,9 @@ pub(super) fn header(values: &Value) -> Result<String, String> {
             Encoding::Uint8 => "(uint8_t)roundf(value)".to_owned(),
             Encoding::Milliseconds => "(uint32_t)roundf(value * 1000.0f)".to_owned(),
             Encoding::Seconds => "(uint32_t)roundf(value * 1000000.0f)".to_owned(),
+            Encoding::Milliohm => "value * 1.0e-3f".to_owned(),
+            Encoding::Kiloohm => "value * 1000.0f".to_owned(),
+            Encoding::Microhenry => "value * 1.0e-6f".to_owned(),
             Encoding::FrequencyHz => "(uint32_t)roundf(1000000.0f / value)".to_owned(),
             Encoding::Squared => "(double)value * (double)value".to_owned(),
             Encoding::Degrees => "value * 0.017453292519943295f".to_owned(),

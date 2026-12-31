@@ -1,11 +1,8 @@
 #include "detection_limits.h"
 #include "fault_bits.h"
 #include "friction_temperature.h"
+#include "math_constants.h"
 #include <math.h>
-
-static float clamp(float x, float lo, float hi) {
-    return fminf(hi, fmaxf(lo, x));
-}
 
 static float slew(float from, float to, float step) {
     return fabsf(to - from) <= step ? to : from + copysignf(step, to - from);
@@ -14,16 +11,17 @@ static float slew(float from, float to, float step) {
 void friction_heat_start(FrictionThermal *t, const FrictionHeatInput *h, bool topup) {
     const float target = friction_target(t->index);
     const float gap = target - h->motor_c;
-    t->heater = (FrictionHeater){.topup = topup,
-                                 .final = !t->index || topup || gap <= 1,
-                                 .cruise = fminf(topup ? .35f : 1, .5f * h->velocity_limit),
-                                 .direction = topup && (t->reheats & 1u) ? -1 : 1,
-                                 .vector_limit = fminf(h->imax, h->rated),
-                                 .filtered = h->motor_c,
-                                 .initial = h->motor_c,
-                                 .margin_start = h->motor_c,
-                                 .extra = t->heater.extra,
-                                 .integral_w = clamp(.4f * h->imax, 12, 32) * clamp(gap / 5, 0, 1)};
+    t->heater =
+        (FrictionHeater){.topup = topup,
+                         .final = !t->index || topup || gap <= 1,
+                         .cruise = fminf(topup ? .35f : 1, .5f * h->velocity_limit),
+                         .direction = topup && (t->reheats & 1u) ? -1 : 1,
+                         .vector_limit = fminf(h->imax, h->rated),
+                         .filtered = h->motor_c,
+                         .initial = h->motor_c,
+                         .margin_start = h->motor_c,
+                         .extra = t->heater.extra,
+                         .integral_w = clamp_f32(.4f * h->imax, 12, 32) * clamp_f32(gap / 5, 0, 1)};
     t->phase = topup ? FT_REHEAT : FT_WARM;
 }
 
@@ -89,15 +87,16 @@ static void heat_power(FrictionThermal *t,
                        bool driving) {
     FrictionHeater *s = &t->heater;
     const float target = friction_target(t->index), gap = target - h->motor_c;
-    const float copper = 1.5f * h->resistance * clamp(1 + .00393f * (h->motor_c - 25), .85f, 1.35f);
-    const float base = clamp(.85f * h->imax, 20, 68);
+    const float copper =
+        1.5f * h->resistance * clamp_f32(1 + .00393f * (h->motor_c - 25), .85f, 1.35f);
+    const float base = clamp_f32(.85f * h->imax, 20, 68);
     const float automatic = fminf(22, fminf(.45f * h->imax, sqrtf(base / (1.5f * h->resistance))));
     const float configured = h->heat_limit > 0 ? fminf(automatic, h->heat_limit) : automatic;
     const float stop = h->trip_board_c - 1;
     const float high = fminf(target + 14 + s->extra, stop);
-    const float factor = clamp((stop - h->board_c - 1) / 8, 0, 1);
+    const float factor = clamp_f32((stop - h->board_c - 1) / 8, 0, 1);
     const float board =
-        configured * fminf(factor, target < 60 ? 1 : clamp((high - h->board_c) / 4, 0, 1));
+        configured * fminf(factor, target < 60 ? 1 : clamp_f32((high - h->board_c) / 4, 0, 1));
     const float vector = .90f * s->vector_limit;
     s->limit_a = fminf(board, sqrtf(fmaxf(0, vector * vector - s->iq * s->iq)));
     if (h->modulation > .82f)
@@ -109,13 +108,13 @@ static void heat_power(FrictionThermal *t,
         s->limit_a >= .75f * automatic) {
         s->effective_us += us;
         if (s->filtered >= s->initial + .6f && s->rate > .02f) {
-            s->lag_target = clamp((s->effective_us * 1e-6f - 8) / 8, 0, 1);
+            s->lag_target = clamp_f32((s->effective_us * 1e-6f - 8) / 8, 0, 1);
             s->lag_ready = true;
         }
     }
     s->lag = slew(s->lag, s->lag_target, .5f * dt);
     const float max_w = copper * s->limit_a * s->limit_a;
-    const float min_w = s->topup ? fminf(max_w, clamp(.08f * h->imax, 3, 8)) : 0;
+    const float min_w = s->topup ? fminf(max_w, clamp_f32(.08f * h->imax, 3, 8)) : 0;
     if (!s->final && (s->soaking || t->budget_us >= 1080000000u ||
                       hold_balanced(s, gap, (max_w - s->integral_w) / base, us))) {
         s->final = true;
@@ -124,17 +123,18 @@ static void heat_power(FrictionThermal *t,
     }
     const float r0 = h->heat_rate > 0 ? h->heat_rate : .2f;
     const float taper = s->final ? 5 - .4f * s->lag : 5;
-    s->reference_rate = r0 * (s->topup ? clamp(gap / 1.5f, .35f, 1)
-                                       : clamp((s->final ? gap : gap - 2) / taper, -1, 1));
+    s->reference_rate = r0 * (s->topup ? clamp_f32(gap / 1.5f, .35f, 1)
+                                       : clamp_f32((s->final ? gap : gap - 2) / taper, -1, 1));
     const float error_w = (s->reference_rate - s->rate) * base / r0;
     const bool closed = s->stage_us >= 4000000u;
     if (closed && driving && fabsf(s->reference) >= .8f * s->cruise)
         s->integral_w += (.025f - .002f * s->lag) * error_w * dt;
-    s->integral_w = clamp(s->integral_w, min_w, max_w);
-    s->power_w =
-        driving && gap > -1
-            ? clamp(s->integral_w + (closed ? (.25f - .08f * s->lag) * error_w : 0), min_w, max_w)
-            : 0;
+    s->integral_w = clamp_f32(s->integral_w, min_w, max_w);
+    s->power_w = driving && gap > -1
+                     ? clamp_f32(s->integral_w + (closed ? (.25f - .08f * s->lag) * error_w : 0),
+                                 min_w,
+                                 max_w)
+                     : 0;
     const float goal = fminf(s->limit_a, sqrtf(s->power_w / copper));
     s->id = slew(s->id, goal, (goal < s->id ? 5 : s->topup ? 2.5f : 4) * dt);
 }
@@ -144,7 +144,7 @@ uint8_t friction_heat_run(FrictionThermal *t,
                           const FrictionHeatInput *h,
                           uint32_t us) {
     FrictionHeater *s = &t->heater;
-    const float dt = clamp(us * 1e-6f, .0002f, .010f);
+    const float dt = clamp_f32(us * 1e-6f, .0002f, .010f);
     const float velocity = in->velocity_rad_s, target = friction_target(t->index);
     const bool stop = t->phase == FT_STOP || t->phase == FT_INTERRUPT;
     s->stage_us += us;
@@ -169,8 +169,8 @@ uint8_t friction_heat_run(FrictionThermal *t,
         const float prop = (low ? 1.4f : .6f) * error;
         const float next = s->velocity_integral + (low ? 4 : 2) * error * dt;
         if (!(fabsf(next + prop) > limit && (next + prop) * error > 0))
-            s->velocity_integral = clamp(next, -limit, limit);
-        s->iq = clamp(prop + s->velocity_integral, -limit, limit);
+            s->velocity_integral = clamp_f32(next, -limit, limit);
+        s->iq = clamp_f32(prop + s->velocity_integral, -limit, limit);
     }
     if (stop) {
         s->id = slew(s->id, 0, 5 * dt);

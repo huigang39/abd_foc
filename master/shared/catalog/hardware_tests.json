@@ -3,7 +3,6 @@
   "schemaVersion": 2,
   "title": "ABD-FOC 发版测试 · 特性测试 · 出厂测试统一清单",
   "defaults": {
-    "sampleHz": 200.0,
     "minSampleHz": 20.0,
     "minBusV": 18.0,
     "maxBusV": 62.0,
@@ -26,7 +25,6 @@
     "maxIsrBudgetPct": 75.0,
     "maxClockDriftPct": 3.0,
     "maxModeSwitchJumpRad": 0.02,
-    "minScopeFrames": 10,
     "sdoTestKey": "sdo.3102"
   },
   "groups": [
@@ -457,6 +455,24 @@
       ]
     },
     {
+      "id": "ctrl_torque_dob",
+      "group": "algo-control",
+      "title": "力矩环负载扰动观测 (DOB)",
+      "suites": ["release"],
+      "mode": "manual",
+      "requiresConnected": true,
+      "requiresHardware": ["torque_sensor"],
+      "requiresConfig": ["loop:torque"],
+      "configPage": "algo-control",
+      "configHint": "控制环未勾选启用力矩环",
+      "optional": true,
+      "simCase": false,
+      "summary": "负载约束与轻施外力下观察力矩环 DOB 扰动补偿效果, 确认静态无发散零漂, 外力极性正确且受 DOB 力矩限幅约束.",
+      "instructions": [
+        "在力矩环中调节 DOB 增益与截止频率, 轻施正反外力确认扰动抑制方向正确且受 DOB 力矩限幅保护."
+      ]
+    },
+    {
       "id": "ctrl_outer_sysid",
       "group": "algo-control",
       "title": "速度环/位置环频响扫频",
@@ -592,23 +608,6 @@
       ]
     },
     {
-      "id": "obs_torque_dob",
-      "group": "algo-observer",
-      "title": "负载力矩扰动观测器 (torque_dob)",
-      "suites": ["release"],
-      "mode": "manual",
-      "requiresConnected": true,
-      "requiresConfig": ["obs:torque_dob"],
-      "configPage": "algo-observer",
-      "configHint": "观测器未启用负载力矩扰动观测器",
-      "optional": true,
-      "simCase": false,
-      "summary": "空载与轻施外力下观察扰动转矩观测通道, 确认静态无发散零漂, 外力极性正确且受 limitNm 约束.",
-      "instructions": [
-        "打开示波器观察扰动观测输出, 空载确认无漂移, 轻施正反外力确认估计方向正确."
-      ]
-    },
-    {
       "id": "comp_friction",
       "group": "algo-compensator",
       "title": "摩擦前馈补偿极性与过零平滑",
@@ -658,23 +657,6 @@
       "summary": "整圈低速运转核验谐波减速机力矩倍频前馈抑制效果与限幅安全.",
       "instructions": [
         "整圈匀速运行对比开启谐波减速机力矩倍频补偿前后输出力矩波动, 确认谐波脉动有效衰减."
-      ]
-    },
-    {
-      "id": "comp_vibration_damping",
-      "group": "algo-compensator",
-      "title": "振动抑制阻尼补偿稳定性",
-      "suites": ["release"],
-      "mode": "manual",
-      "requiresConnected": true,
-      "requiresConfig": ["comp:vibration_damping"],
-      "configPage": "algo-compensator",
-      "configHint": "补偿器未启用振动抑制补偿",
-      "optional": true,
-      "simCase": false,
-      "summary": "阶跃急停与悬停时核验带通振动抑制对残余抖动的衰减效果, 不引发高频电流啸叫.",
-      "instructions": [
-        "执行阶跃启停对比振动抑制开启前后残余振荡收敛速度, 确认无高频噪声放大."
       ]
     },
     {
@@ -734,14 +716,14 @@
     {
       "id": "flt_harmonic_reducer_torque_notch",
       "group": "algo-filter",
-      "title": "谐波减速机力矩电机倍频动态陷波器",
+      "title": "谐波减速机力矩倍频动态陷波器",
       "suites": ["release"],
       "mode": "manual",
       "requiresConnected": true,
       "requiresHardware": ["torque_sensor"],
       "requiresConfig": ["filter:harmonic_reducer_load_torque_motor_velocity_notch"],
       "configPage": "algo-filter",
-      "configHint": "滤波器未启用谐波减速机力矩动态陷波器",
+      "configHint": "滤波器未启用谐波减速机力矩倍频动态陷波器",
       "optional": true,
       "simCase": false,
       "summary": "不同转速下观察示波器力矩 FFT 频谱, 确认谐波减速机倍频谐波幅值衰减且全速段无动态陷波自激.",
@@ -799,7 +781,7 @@
       "configHint": "校准页未勾选启用摩擦与齿槽辨识",
       "optional": true,
       "simCase": false,
-      "summary": "执行单温或多温档摩擦及齿槽扫描辨识, 审阅速度-电流拟合曲线单调合理后确认写入.",
+      "summary": "执行单温或多温档摩擦与齿槽辨识, 审阅速度-电流拟合曲线单调合理后确认写入.",
       "instructions": [
         "空载选择辨识温档并启动辨识, 等待双向多速阶跃扫描进入待确认阶段.",
         "审阅静摩擦与粘滞曲线合理无异常毛刺后点击确认写入."
@@ -817,7 +799,7 @@
       "configHint": "当前工程未启用摩擦与齿槽补偿与摩擦与齿槽辨识",
       "optional": true,
       "simCase": false,
-      "summary": "执行正反向整圈极低速齿槽扫描, 确认 512 点零均值齿槽补偿表合成且完成位 (bit 12) 置位.",
+      "summary": "执行正反向整圈极低速齿槽辨识, 确认 512 点零均值齿槽补偿表合成且完成位 (bit 12) 置位.",
       "instructions": [
         "空载启动齿槽独立辨识, 等待正反向整圈扫描完成后确认写入并核对完成标志."
       ]
@@ -1286,7 +1268,7 @@
       "optional": false,
       "simCase": true,
       "durationS": 0.8,
-      "summary": "遍历读取参数区, 校准区与故障日志区三块 Flash 分区磨损均衡槽位, 要求 invalid == 0 (零 CRC 损坏) 且非只读降级.",
+      "summary": "遍历读取参数区, 校准区与日志区三块 Flash 分区磨损均衡槽位, 要求 invalid == 0 (零 CRC 损坏) 且非只读降级.",
       "instructions": [
         "调用 sdo.history 读取三块独立 Flash 存储分区的历史记录链与槽位健康度."
       ]
@@ -1350,7 +1332,6 @@
     "maxMotorTempC": 105.0,
     "maxInverterTempC": 85.0,
     "minBusVoltageV": 16.0,
-    "rippleSamplePoints": 160,
     "transientWindowMs": 1500,
     "collisionThresholdPct": 20.0,
     "bandwidthMaxHz": 120.0,

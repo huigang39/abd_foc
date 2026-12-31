@@ -117,21 +117,6 @@ fn integer(value: f64, path: &str, max: f64, errors: &mut Vec<Value>) -> u32 {
         value as u32
     }
 }
-fn boolean(value: &Value, path: &str, errors: &mut Vec<Value>) -> bool {
-    match value.as_bool() {
-        Some(value) => value,
-        None => {
-            errors.push(problem(
-                path,
-                crate::terminal::tr_format!(
-                    "Set {path} to true or false",
-                    "{path} 必须明确设置开关"
-                ),
-            ));
-            false
-        }
-    }
-}
 pub fn direct_fault_supported(project: &Value, fault: &Value) -> bool {
     is_target(project)
         && (crate::firmware_policy::fault_mask(text(&fault["detection"]["kind"])).is_some()
@@ -701,7 +686,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
     } else {
         0u32
     };
-    let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"deadtime_compensation":deadtime_compensation,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty,"method":modulation_method},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":boolean(&fault_parameters["busVoltageProtectionEnabled"],"app-fault.busVoltageProtectionEnabled",&mut errors),"phase_current_protection_enabled":boolean(&fault_parameters["phaseCurrentProtectionEnabled"],"app-fault.phaseCurrentProtectionEnabled",&mut errors),"angle_source":if source=="encoder"{1}else{2}});
+    let mut config = json!({"current":{"kp_d":kp_d,"kp_q":kp_q,"ki":ki,"current_limit_a":limit,"feedforward":feedforward,"deadtime_compensation":deadtime_compensation,"resistance_ohm":resistance,"inductance_d_h":ld,"inductance_q_h":lq,"flux_wb":flux},"modulation":{"duty_min":duty_min,"duty_max":max_duty,"method":modulation_method},"adc_current_scale_a":scales,"adc_offset_tolerance":tolerance,"offset_samples":offset_samples,"sample_period_us":sample_period,"current_divider":divider,"bus_min_v":bus_min,"bus_max_v":bus_max,"pole_pairs":pole_pairs,"ratio":ratio,"calibration_current_a":calibration_current,"bus_protection_enabled":false,"phase_current_protection_enabled":false,"angle_source":if source=="encoder"{1}else{2}});
     let deadtime_ns = params("hw-peripherals")["deadtimeNs"]
         .as_f64()
         .unwrap_or(0.0);
@@ -831,20 +816,51 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 config[field] = driver[key].clone();
             }
         }
-        if backend == crate::platforms::Backend::Stm32h7
-            && crate::generator::gate_driver::is_drv8353(project)
-        {
-            config["board_gain_fixed"] = json!(true);
-        }
         config["motor_ntc_model"] = json!(
             adapter["parameters"]["temperature_models"][1]
                 .as_u64()
                 .unwrap_or(0) as u32
         );
+        if let Some(divider) = adapter["parameters"]["temperature_divider_ohm"][1]
+            .as_f64()
+            .filter(|v| v.is_finite() && *v >= 1.0)
+        {
+            config["motor_ntc_divider_ohm"] = json!(divider);
+        }
         if params("hw-drivers")["encoderCapability"] == "present"
             && adapter["encoderBaud"].as_u64().unwrap_or(0) > 0
         {
             config["encoder_baud"] = adapter["encoderBaud"].clone();
+            let bits_from_counts = |counts: u64| -> Option<u32> {
+                (counts >= 2 && counts.is_power_of_two())
+                    .then(|| counts.trailing_zeros())
+                    .filter(|b| (1..=24).contains(b))
+            };
+            if let Some(bits) = params("hw-drivers")["encoderBits"]
+                .as_u64()
+                .filter(|b| (1..=24).contains(b))
+                .map(|b| b as u32)
+                .or_else(|| {
+                    adapter["encoder"]["motor_counts_per_rev"]
+                        .as_u64()
+                        .and_then(bits_from_counts)
+                })
+            {
+                config["encoder_motor_bits"] = json!(bits);
+            }
+            if adapter["encoder"]["output_offset"].as_u64().unwrap_or(0) > 0
+                && let Some(bits) = params("hw-drivers")["outputEncoderBits"]
+                    .as_u64()
+                    .filter(|b| (1..=24).contains(b))
+                    .map(|b| b as u32)
+                    .or_else(|| {
+                        adapter["encoder"]["output_counts_per_rev"]
+                            .as_u64()
+                            .and_then(bits_from_counts)
+                    })
+            {
+                config["encoder_output_bits"] = json!(bits);
+            }
             for key in [
                 "motor_fresh_timeout_us",
                 "output_fresh_timeout_us",
@@ -858,7 +874,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             config["torque_sensor_baud"] = sensor["uart"]["baud"].clone();
             config["torque_fresh_us"] = sensor["sensor"]["fresh_us"].clone();
             config["torque_checksum_us"] = sensor["sensor"]["checksum_failure_us"].clone();
-            if matches!(sensor["sensor"]["model"].as_u64(), Some(1..=4)) {
+            if matches!(sensor["sensor"]["model"].as_u64(), Some(1..=3)) {
                 config["torque_sensor_model"] = sensor["sensor"]["model"].clone();
             }
         }
@@ -1014,10 +1030,60 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                 config["gate_driver_spi_nss"] = json!(nss);
                 config["gate_driver_spi_mosi"] = json!(mosi);
                 config["gate_driver_spi_miso"] = json!(miso);
+                config["gate_driver_source_high_ma"] =
+                    json!(crate::generator::gate_driver::parameter_u32(
+                        drv_p,
+                        "gateDriverSourceHighMa",
+                        crate::generator::gate_driver::DEFAULT_SOURCE_HIGH_MA
+                    ));
+                config["gate_driver_sink_high_ma"] =
+                    json!(crate::generator::gate_driver::parameter_u32(
+                        drv_p,
+                        "gateDriverSinkHighMa",
+                        crate::generator::gate_driver::DEFAULT_SINK_HIGH_MA
+                    ));
+                config["gate_driver_source_low_ma"] =
+                    json!(crate::generator::gate_driver::parameter_u32(
+                        drv_p,
+                        "gateDriverSourceLowMa",
+                        crate::generator::gate_driver::DEFAULT_SOURCE_LOW_MA
+                    ));
+                config["gate_driver_sink_low_ma"] =
+                    json!(crate::generator::gate_driver::parameter_u32(
+                        drv_p,
+                        "gateDriverSinkLowMa",
+                        crate::generator::gate_driver::DEFAULT_SINK_LOW_MA
+                    ));
+                config["gate_driver_deadtime_ns"] =
+                    json!(crate::generator::gate_driver::parameter_u32(
+                        drv_p,
+                        "gateDriverDeadtimeNs",
+                        crate::generator::gate_driver::DEFAULT_DEADTIME_NS
+                    ));
+                config["gate_driver_vds_mv"] = json!(crate::generator::gate_driver::parameter_u32(
+                    drv_p,
+                    "gateDriverVdsMv",
+                    crate::generator::gate_driver::DEFAULT_VDS_MV
+                ));
+                config["gate_driver_deglitch_us"] =
+                    json!(crate::generator::gate_driver::parameter_u32(
+                        drv_p,
+                        "gateDriverDeglitchUs",
+                        crate::generator::gate_driver::DEFAULT_DEGLITCH_US
+                    ));
             }
             let resources_list = array(&params("hw-peripherals")["resources"]);
+            let enc_res_id = text(&drv_p["motorEncoderResource"]);
             if drv_p["encoderCapability"] == "present"
-                && let Some(uart) = resources_list.iter().find(|r| r["instance"] == "USART2")
+                && let Some(uart) = resources_list.iter().find(|r| {
+                    (!enc_res_id.is_empty() && r["id"] == enc_res_id)
+                        || (enc_res_id.is_empty() && r["instance"] == "USART2")
+                })
+                && let Some(inst) = match uart["instance"].as_str() {
+                    Some("USART2") => Some(2u32),
+                    Some("USART3") => Some(3u32),
+                    _ => None,
+                }
                 && let (Some(tx), Some(rx), Some(de)) = (
                     uart["pins"]["TX"]
                         .as_str()
@@ -1030,7 +1096,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                         .and_then(crate::neo_pins::encode_pin),
                 )
             {
-                config["encoder_uart_instance"] = json!(2u32);
+                config["encoder_uart_instance"] = json!(inst);
                 config["encoder_uart_tx"] = json!(tx);
                 config["encoder_uart_rx"] = json!(rx);
                 config["encoder_uart_de"] = json!(de);
@@ -1089,7 +1155,11 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
         config["board_rated_current_a"] = driver["ratedCurrentA"].clone();
     }
     config["board_peak_current_a"] = json!(driver_limit);
-    config["torque"] = crate::generator::foc_torque_control::configuration(project, &mut errors);
+    config["torque"] = crate::generator::foc_torque_control::configuration(
+        project,
+        config["current"]["current_limit_a"].as_f64().unwrap_or(0.0),
+        &mut errors,
+    );
     let has_output_encoder = project["instances"]["hw-drivers"]["enabled"] == true
         && project["instances"]["hw-drivers"]["runtimeEnabled"] != false
         && params("hw-drivers")["outputEncoderCapability"] == "present";
@@ -1579,9 +1649,9 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
                         | "temperature_low_pass"
                 ) | (
                     "algo-compensator",
-                    "friction"
+                    "current_calibration"
+                        | "friction"
                         | "harmonic_reducer_torque_harmonic"
-                        | "vibration_damping"
                         | "torque_thermal_gradient"
                 )
             ) {
@@ -1628,8 +1698,7 @@ pub(crate) fn configuration(project: &Value) -> Result<Value, Vec<Value>> {
             .iter()
             .filter(|child| child["compiled"] == true)
         {
-            if child["type"] != "torque_dob"
-                && child["type"] != "flux"
+            if child["type"] != "flux"
                 && child["type"] != "smo"
                 && (!velocity || child["type"] != capabilities["velocity"]["functionId"])
             {
@@ -1737,6 +1806,8 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "motor_ntc_model"
                     | "encoder_model"
                     | "encoder_baud"
+                    | "encoder_motor_bits"
+                    | "encoder_output_bits"
                     | "torque_sensor_model"
                     | "torque_sensor_baud"
                     | "tx_port"
@@ -1794,8 +1865,6 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "motor_fresh_timeout_us"
                     | "output_fresh_timeout_us"
                     | "startup_delay_us"
-                    | "motor_temperature_filter_us"
-                    | "inverter_temperature_filter_us"
                     | "overvelocity_duration_us"
                     | "oscillation_cycles"
                     | "oscillation_window_us"
@@ -1820,6 +1889,13 @@ pub(crate) fn c_value_at(value: &Value, key: &str, depth: usize) -> Result<Strin
                     | "gate_driver_spi_nss"
                     | "gate_driver_spi_mosi"
                     | "gate_driver_spi_miso"
+                    | "gate_driver_source_high_ma"
+                    | "gate_driver_sink_high_ma"
+                    | "gate_driver_source_low_ma"
+                    | "gate_driver_sink_low_ma"
+                    | "gate_driver_deadtime_ns"
+                    | "gate_driver_vds_mv"
+                    | "gate_driver_deglitch_us"
                     | "encoder_uart_instance"
                     | "encoder_uart_tx"
                     | "encoder_uart_rx"
@@ -1921,7 +1997,7 @@ fn module_optimization<'a>(project: &'a Value, module: &str) -> &'a str {
 #[test]
 fn layered_neo_only_sizes_the_default_armclang_sdo_module() {
     let mut project = json!({
-        "target": {"board":"NEO","mcu":"STM32H745"},
+        "target": {"board":"FFTAI","mcu":"STM32H745"},
         "memory": {"placementMode":"layers"},
         "build": {"compiler":"armclang","optimization":"O2","lto":false}
     });
@@ -2110,8 +2186,6 @@ pub(crate) fn write_project_with_inspection(
         text(&device["id"])
     } else if torque_model.contains("kw") {
         "kw"
-    } else if torque_model.contains("xh") {
-        "xh"
     } else if torque_model.contains("ld") {
         "ld"
     } else if torque_model.contains("smh") {
@@ -2120,7 +2194,7 @@ pub(crate) fn write_project_with_inspection(
         "torque-none"
     };
     let torque_vendors = if values["config"]["torque_sensor_model"].is_number() {
-        vec!["ld", "smh", "kw", "xh"]
+        vec!["ld", "smh", "kw"]
     } else {
         vec![torque_vendor]
     };
@@ -2173,6 +2247,7 @@ pub(crate) fn write_project_with_inspection(
             "algorithm-remote" => components.algorithm_remote,
             "canfd" => board_ready && canfd && platform.is_some_and(|p| p.supports("canfd")),
             "board-common" => board_ready,
+            "host-test" => false,
             "" => true,
             feature => {
                 board_ready

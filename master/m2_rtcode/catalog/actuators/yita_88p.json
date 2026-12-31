@@ -24,6 +24,7 @@
       "ntcModel": "B3900_100K"
     },
     "reducer": {
+      "type": "planetary",
       "ratio": 19.8744,
       "efficiency": null,
       "backlashArcmin": null,

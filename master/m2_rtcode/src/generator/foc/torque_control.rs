@@ -89,32 +89,57 @@ pub fn configure_harmonic_reducer_torque_ripple(
     Ok(())
 }
 
-pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), String> {
-    let calibration = &project["instances"]["algo-calibration"];
-    let params = &calibration["parameters"];
-    let enabled = crate::deployment::calibration_faults::procedure_enabled(project, "friction");
+fn clamp_to_rated_current(config: &Value, mut current: f64) -> f64 {
+    for key in ["board_rated_current_a", "actuator_rated_current_a"] {
+        if let Some(rated) = config[key].as_f64().filter(|v| v.is_finite() && *v > 0.0) {
+            current = current.min(rated);
+        }
+    }
+    current
+}
+
+fn friction_cogging_context(project: &Value, config: &Value) -> (bool, bool, f64, f64) {
     let compensators = &project["instances"]["algo-compensator"];
     let configured = compensators["enabled"] == true
         && array(&compensators["parameters"]["children"])
             .iter()
             .any(|child| child["compiled"] == true && child["type"] == "friction");
+    let has_angle = config["angle_source"] == 1
+        || (config["angle_source"] == 2
+            && config["sensorless"]["source"].as_u64().unwrap_or(0) != 0
+            && config["sensorless"]["startup"].as_u64().unwrap_or(0) == 1);
+    let actuator = crate::actuator::selected(project);
+    let kt_scale = if crate::actuator::torque_calibrated(project) {
+        crate::actuator::output_torque_per_amp(actuator)
+            .filter(|v| v.is_finite() && *v > 0.05)
+            .unwrap_or(3.0)
+    } else {
+        1.0
+    };
+    let raw_kp = config["torque"]["zero"]["velocity_kp"]
+        .as_f64()
+        .unwrap_or(3.0);
+    let raw_ki = config["torque"]["zero"]["velocity_ki"]
+        .as_f64()
+        .unwrap_or(1.2);
+    (
+        configured,
+        has_angle,
+        (raw_kp / kt_scale).clamp(0.05, 200.0),
+        (raw_ki / kt_scale).clamp(0.0, 200.0),
+    )
+}
+
+pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), String> {
+    let params = &project["instances"]["algo-calibration"]["parameters"];
+    let enabled = crate::deployment::calibration_faults::procedure_enabled(project, "friction");
+    let (configured, has_angle, velocity_kp, velocity_ki) =
+        friction_cogging_context(project, config);
     config["friction_configured"] = json!(configured);
     config["friction_identification_enabled"] = json!(enabled);
     let limit = config["current"]["current_limit_a"].as_f64().unwrap_or(0.);
     let max_velocity = crate::model::max_output_velocity_rad_s(project)?;
-    let mut current = limit;
-    if let Some(board_rated) = config["board_rated_current_a"]
-        .as_f64()
-        .filter(|v| v.is_finite() && *v > 0.0)
-    {
-        current = current.min(board_rated);
-    }
-    if let Some(actuator_rated) = config["actuator_rated_current_a"]
-        .as_f64()
-        .filter(|v| v.is_finite() && *v > 0.0)
-    {
-        current = current.min(actuator_rated);
-    }
+    let current = clamp_to_rated_current(config, limit);
     let velocity = params["frictionVelocityRadS"]
         .as_f64()
         .unwrap_or(5.0f64.min(max_velocity));
@@ -126,10 +151,7 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
         "lugre" => 2u32,
         _ => return Err("请选择有效的摩擦辨识模型".into()),
     };
-    let sensorless_hfi = config["angle_source"] == 2
-        && config["sensorless"]["source"].as_u64().unwrap_or(0) != 0
-        && config["sensorless"]["startup"].as_u64().unwrap_or(0) == 1;
-    if enabled && (!configured || (config["angle_source"] != 1 && !sensorless_hfi)) {
+    if enabled && (!configured || !has_angle) {
         return Err("摩擦与齿槽辨识需要摩擦与齿槽补偿器, 以及电机编码器或高频注入无感控制".into());
     }
     if enabled
@@ -149,26 +171,11 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
     {
         return Err("摩擦与齿槽辨识电流, 速度, 预热参数或校准任务频率超出执行范围".into());
     }
-    let actuator = crate::actuator::selected(project);
-    let kt_scale = if crate::actuator::torque_calibrated(project) {
-        crate::actuator::output_torque_per_amp(actuator)
-            .filter(|v| v.is_finite() && *v > 0.05)
-            .unwrap_or(3.0)
-    } else {
-        1.0
-    };
-    let raw_kp = config["torque"]["zero"]["velocity_kp"]
-        .as_f64()
-        .unwrap_or(3.0);
-    let raw_ki = config["torque"]["zero"]["velocity_ki"]
-        .as_f64()
-        .unwrap_or(1.2);
     config["friction_heat_limit_a"] = json!(heat_limit);
     config["friction_heat_rate"] = json!(heat_rate);
     config["friction_identification"] = json!({
         "current_a":current, "velocity_rad_s":velocity, "acceleration_rad_s2":0.5,
-        "velocity_kp":(raw_kp / kt_scale).clamp(0.05, 200.0),
-        "velocity_ki":(raw_ki / kt_scale).clamp(0.0, 200.0),
+        "velocity_kp":velocity_kp, "velocity_ki":velocity_ki,
         "residual_a":0.15, "settle_us":1500000, "sample_us":2000000, "timeout_us":600000000,
         "model":model
     });
@@ -176,13 +183,9 @@ pub fn configure_friction(project: &Value, config: &mut Value) -> Result<(), Str
 }
 
 pub fn configure_cogging(project: &Value, config: &mut Value) -> Result<(), String> {
-    let calibration = &project["instances"]["algo-calibration"];
-    let params = &calibration["parameters"];
-    let compensators = &project["instances"]["algo-compensator"];
-    let configured = compensators["enabled"] == true
-        && array(&compensators["parameters"]["children"])
-            .iter()
-            .any(|child| child["compiled"] == true && child["type"] == "friction");
+    let params = &project["instances"]["algo-calibration"]["parameters"];
+    let (configured, has_angle, velocity_kp, velocity_ki) =
+        friction_cogging_context(project, config);
     let enabled =
         configured && crate::deployment::calibration_faults::procedure_enabled(project, "friction");
     config["cogging_configured"] = json!(configured);
@@ -192,19 +195,7 @@ pub fn configure_cogging(project: &Value, config: &mut Value) -> Result<(), Stri
         .as_f64()
         .filter(|v| *v >= 1.0)
         .unwrap_or(1.0);
-    let mut default_current = 2.0f64.min(limit);
-    if let Some(board_rated) = config["board_rated_current_a"]
-        .as_f64()
-        .filter(|v| v.is_finite() && *v > 0.0)
-    {
-        default_current = default_current.min(board_rated);
-    }
-    if let Some(actuator_rated) = config["actuator_rated_current_a"]
-        .as_f64()
-        .filter(|v| v.is_finite() && *v > 0.0)
-    {
-        default_current = default_current.min(actuator_rated);
-    }
+    let default_current = clamp_to_rated_current(config, 2.0f64.min(limit));
     let current = params["coggingCurrentA"]
         .as_f64()
         .unwrap_or(default_current);
@@ -217,10 +208,7 @@ pub fn configure_cogging(project: &Value, config: &mut Value) -> Result<(), Stri
     } else {
         base_velocity
     };
-    let sensorless_hfi = config["angle_source"] == 2
-        && config["sensorless"]["source"].as_u64().unwrap_or(0) != 0
-        && config["sensorless"]["startup"].as_u64().unwrap_or(0) == 1;
-    if enabled && (config["angle_source"] != 1 && !sensorless_hfi) {
+    if enabled && !has_angle {
         return Err("摩擦与齿槽辨识需要摩擦与齿槽补偿器, 以及电机编码器或高频注入无感控制".into());
     }
     if enabled
@@ -232,29 +220,14 @@ pub fn configure_cogging(project: &Value, config: &mut Value) -> Result<(), Stri
             || velocity > max_velocity
             || config["task_period_us"][2].as_u64().unwrap_or(u64::MAX) > 20000)
     {
-        return Err("齿槽扫描电流, 速度或校准任务频率超出执行范围".into());
+        return Err("齿槽辨识电流, 速度或校准任务频率超出执行范围".into());
     }
-    let actuator = crate::actuator::selected(project);
-    let kt_scale = if crate::actuator::torque_calibrated(project) {
-        crate::actuator::output_torque_per_amp(actuator)
-            .filter(|v| v.is_finite() && *v > 0.05)
-            .unwrap_or(3.0)
-    } else {
-        1.0
-    };
-    let raw_kp = config["torque"]["zero"]["velocity_kp"]
-        .as_f64()
-        .unwrap_or(3.0);
-    let raw_ki = config["torque"]["zero"]["velocity_ki"]
-        .as_f64()
-        .unwrap_or(1.2);
     let accel = (velocity * 2.0).clamp(0.2, 10.0);
     let residual_a = (current * 0.45).max(0.2);
     config["cogging_identification"] = json!({
         "current_a":current, "velocity_rad_s":velocity, "acceleration_rad_s2":accel,
         "ratio":ratio, "residual_a":residual_a,
-        "velocity_kp":(raw_kp / kt_scale).clamp(0.05, 200.0),
-        "velocity_ki":(raw_ki / kt_scale).clamp(0.0, 200.0),
+        "velocity_kp":velocity_kp, "velocity_ki":velocity_ki,
         "settle_us":800000, "timeout_us":600000000
     });
     Ok(())
@@ -286,7 +259,7 @@ fn number(
     }
 }
 
-pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
+pub fn configuration(project: &Value, current_limit_a: f64, issues: &mut Vec<Value>) -> Value {
     let sensors = &project["instances"]["hw-drivers"]["parameters"];
     let motion = &project["instances"]["algo-control"];
     let p = &motion["parameters"];
@@ -372,22 +345,30 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
             issues,
         )
     });
-    let velocity_cutoff = number(
-        &p["torqueVelocityCutoffHz"],
-        100.,
-        1.,
-        200.,
-        "algo-control.torqueVelocityCutoffHz",
-        issues,
-    );
-    let output_velocity_cutoff = number(
-        &p["torqueOutputVelocityCutoffHz"],
-        0.,
-        0.,
-        200.,
-        "algo-control.torqueOutputVelocityCutoffHz",
-        issues,
-    );
+    let velocity_cutoff = if controller {
+        number(
+            &p["torqueVelocityCutoffHz"],
+            100.,
+            1.,
+            200.,
+            "algo-control.torqueVelocityCutoffHz",
+            issues,
+        )
+    } else {
+        100.
+    };
+    let output_velocity_cutoff = if controller {
+        number(
+            &p["torqueOutputVelocityCutoffHz"],
+            0.,
+            0.,
+            200.,
+            "algo-control.torqueOutputVelocityCutoffHz",
+            issues,
+        )
+    } else {
+        0.
+    };
     let tracking_q = tracking.map_or(1., |f| {
         number(
             &f["q"],
@@ -509,54 +490,67 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         "static_negative_a":read_child(friction,"staticNegativeA",0.,0.,1e6,"algo-compensator.friction.staticNegativeA"),
         "stribeck_rad_s":read_child(friction,"stribeckRadS",0.,0.,1e6,"algo-compensator.friction.stribeckRadS"),
         "sigma0_a_rad":0., "sigma1_a_s_rad":0.});
-    let dob = child(project, "algo-observer", "torque_dob");
-    let dob_gain = read_child(dob, "gain", 0., 0., 1., "algo-observer.torque_dob.gain");
-    let dob_hz = read_child(
-        dob,
-        "cutoffHz",
-        5.,
-        0.001,
-        0.099 * effective_hz,
-        "algo-observer.torque_dob.cutoffHz",
-    );
-    let dob_limit = read_child(
-        dob,
-        "limitNm",
-        1.,
-        0.000001,
-        1e6,
-        "algo-observer.torque_dob.limitNm",
-    );
-    let dob_slew = read_child(
-        dob,
-        "slewNmS",
-        0.,
-        0.,
-        1000.,
-        "algo-observer.torque_dob.slewNmS",
-    );
-    let inertia = if dob.is_some() {
-        number(
-            &crate::actuator::selected(project)["motor"]["inertiaKgM2"],
-            0.,
-            0.0000000001,
-            1e6,
-            "actuator.motor.inertiaKgM2",
-            issues,
+    let (dob_gain, dob_hz, dob_limit, dob_slew) = if controller {
+        (
+            number(
+                &p["torqueDobGain"],
+                0.,
+                0.,
+                1.,
+                "algo-control.torqueDobGain",
+                issues,
+            ),
+            number(
+                &p["torqueDobCutoffHz"],
+                10.,
+                0.001,
+                0.099 * effective_hz,
+                "algo-control.torqueDobCutoffHz",
+                issues,
+            ),
+            number(
+                &p["torqueDobLimitNm"],
+                1.,
+                0.000001,
+                1e6,
+                "algo-control.torqueDobLimitNm",
+                issues,
+            ),
+            number(
+                &p["torqueDobSlewNmS"],
+                0.,
+                0.,
+                1000.,
+                "algo-control.torqueDobSlewNmS",
+                issues,
+            ),
         )
+    } else {
+        (0., 0., 0., 0.)
+    };
+    let raw_inertia = &crate::actuator::selected(project)["motor"]["inertiaKgM2"];
+    let inertia = if controller && (dob_gain > 0. || !raw_inertia.is_null()) {
+        if dob_gain > 0. {
+            number(
+                raw_inertia,
+                0.,
+                0.0000000001,
+                1e6,
+                "actuator.motor.inertiaKgM2",
+                issues,
+            )
+        } else {
+            raw_inertia
+                .as_f64()
+                .filter(|v| v.is_finite() && *v > 0. && *v <= 1e6)
+                .unwrap_or(0.)
+        }
     } else {
         0.
     };
     let ratio = crate::actuator::selected(project)["reducer"]["ratio"]
         .as_f64()
         .unwrap_or(1.);
-    if dob.is_some() && !controller {
-        issues.push(issue(
-            "torque-control",
-            "负载力矩扰动观测器需要添加力矩环",
-            "algo-observer.torque_dob",
-        ));
-    }
     let coulomb = friction_config["coulomb_a"].as_f64().unwrap_or(0.);
     let positive_static = friction_config["static_positive_a"].as_f64().unwrap_or(0.);
     let negative_static = friction_config["static_negative_a"].as_f64().unwrap_or(0.);
@@ -654,66 +648,49 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         .as_f64()
         .filter(|v| v.is_finite() && *v >= 0.)
         .unwrap_or(1.2);
-    let zero_velocity = crate::model::max_output_velocity_rad_s(project)
+    let max_zero_velocity = crate::model::max_output_velocity_rad_s(project)
         .unwrap_or(0.1)
-        .min(0.1);
-    let vibration = child(project, "algo-compensator", "vibration_damping").filter(|_| sensor);
-    let vp = vibration.unwrap_or(&Value::Null);
-    let vib_gain = number(
-        &vp["gain"],
-        0.,
-        0.,
-        10.,
-        "algo-compensator.vibration_damping.gain",
-        issues,
-    );
-    let vib_rate_gain = number(
-        &vp["rateGain"],
-        0.003,
-        0.,
-        0.05,
-        "algo-compensator.vibration_damping.rateGain",
-        issues,
-    );
-    let vib_vel_gain = number(
-        &vp["velocityGain"],
-        45.,
-        0.,
-        200.,
-        "algo-compensator.vibration_damping.velocityGain",
-        issues,
-    );
-    let vib_hp_hz = number(
-        &vp["highpassHz"],
-        1.,
-        0.1,
-        20.,
-        "algo-compensator.vibration_damping.highpassHz",
-        issues,
-    );
-    let vib_lp_hz = number(
-        &vp["lowpassHz"],
-        55.,
-        5.,
-        200.,
-        "algo-compensator.vibration_damping.lowpassHz",
-        issues,
-    );
-    let vib_limit = number(
-        &vp["limitNm"],
-        8.,
-        0.,
-        30.,
-        "algo-compensator.vibration_damping.limitNm",
-        issues,
-    );
-    if vib_lp_hz <= vib_hp_hz {
-        issues.push(issue(
-            "algo-compensator",
-            "振动抑制低通滤波截止频率必须大于高通滤波截止频率",
-            "algo-compensator.vibration_damping.lowpassHz",
-        ));
-    }
+        .max(0.001);
+    let default_zero_velocity = max_zero_velocity.min(0.1);
+    let cal_params = &project["instances"]["algo-calibration"]["parameters"];
+    let zero_velocity = if zero {
+        number(
+            &cal_params["torqueZeroVelocityRadS"],
+            default_zero_velocity,
+            0.001,
+            max_zero_velocity,
+            "algo-calibration.torqueZeroVelocityRadS",
+            issues,
+        )
+    } else {
+        default_zero_velocity
+    };
+    let zero_travel = if zero {
+        number(
+            &cal_params["torqueZeroTravelRad"],
+            0.1,
+            0.025,
+            std::f64::consts::TAU,
+            "algo-calibration.torqueZeroTravelRad",
+            issues,
+        )
+    } else {
+        0.1
+    };
+    let max_zero_current = current_limit_a.max(0.01);
+    let default_zero_current = 2.0f64.min(max_zero_current);
+    let zero_current = if zero {
+        number(
+            &cal_params["torqueZeroCurrentA"],
+            default_zero_current,
+            0.01,
+            max_zero_current,
+            "algo-calibration.torqueZeroCurrentA",
+            issues,
+        )
+    } else {
+        default_zero_current
+    };
     let thermal = child(project, "algo-compensator", "torque_thermal_gradient").filter(|_| sensor);
     let tp = thermal.unwrap_or(&Value::Null);
     let th_gain = number(
@@ -775,14 +752,13 @@ pub fn configuration(project: &Value, issues: &mut Vec<Value>) -> Value {
         "controller":control,"filter":{"cutoff_hz":cutoff,"tracking_q":tracking_q,"motor_orders":orders},
         "harmonic_reducer_torque_harmonic":{"gain":harmonic_gain,"limit_nm":harmonic_limit,"delay_us":harmonic_delay,"cosine_nm":cosine,"sine_nm":sine},
         "friction":friction_config,"cogging":cogging_config,"dob":{"gain":dob_gain,"cutoff_hz":dob_hz,"limit_nm":dob_limit,"inertia_output_kg_m2":inertia*ratio*ratio,"slew_nm_s":dob_slew},
-        "vibration_damping":{"configured":vibration.is_some(),"gain":vib_gain,"rate_gain":vib_rate_gain,"velocity_gain":vib_vel_gain,"highpass_hz":vib_hp_hz,"lowpass_hz":vib_lp_hz,"limit_nm":vib_limit},
         "thermal_gradient":{"configured":thermal.is_some(),"gain":th_gain,"temp_gain_nm_per_c":th_temp_gain,"conduction_tau_s":th_cond_tau,"friction_gain":th_fric_gain,"friction_tau_s":th_fric_tau,"limit_nm":th_limit},
         "zero":{"samples":samples as u32,"timeout_us":(timeout_s*1e6).min(2e9) as u32,
         "output_step_rad":output_step,
         "settle_us":5000000,"sample_us":(sample_s*1e6).min(1e9) as u32,
         "pairs":3,"warmup_cycles":if reaction_sensor {3} else {0},
         "max_velocity_rad_s":0.1/ratio.max(1.),"max_std_nm":0.02,"max_drift_nm":0.02,
-        "travel_rad":0.1,"velocity_rad_s":zero_velocity,"acceleration_rad_s2":0.5,
+        "travel_rad":zero_travel,"velocity_rad_s":zero_velocity,"acceleration_rad_s2":0.5,"current_a":zero_current,
         "position_tolerance_rad":0.005,"sample_current_a":0.05,"velocity_kp":zero_kp,"velocity_ki":zero_ki,
         "pair_gap_nm":if reaction_sensor {1.2} else {0.1},"repeat_nm":if reaction_sensor {0.04} else {0.02},
         "direction_repeat_nm":if reaction_sensor {0.08} else {0.04}}})

@@ -18,7 +18,6 @@ static CATALOGS: OnceLock<Vec<Catalog>> = OnceLock::new();
 struct Catalog {
     #[serde(default)]
     code: String,
-    name: String,
     messages: BTreeMap<String, String>,
 }
 
@@ -36,28 +35,11 @@ fn catalogs() -> &'static [Catalog] {
     })
 }
 
-pub fn languages() -> Vec<(&'static str, &'static str)> {
-    catalogs()
-        .iter()
-        .map(|catalog| (catalog.code.as_str(), catalog.name.as_str()))
-        .collect()
-}
-
 pub fn locale() -> &'static str {
     catalogs()
         .get(ACTIVE.load(Ordering::Relaxed))
         .map(|catalog| catalog.code.as_str())
         .unwrap_or(DEFAULT_LOCALE)
-}
-
-pub fn set_locale(code: &str) -> bool {
-    if let Some(index) = catalogs().iter().position(|catalog| catalog.code == code) {
-        ACTIVE.store(index, Ordering::Relaxed);
-
-        true
-    } else {
-        false
-    }
 }
 
 pub fn text(key: &'static str) -> &'static str {

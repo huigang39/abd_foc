@@ -34,14 +34,6 @@ fn active(child: &Value) -> bool {
     child["compiled"] != false && child["enabled"] == true
 }
 
-pub(super) fn current_loop_extras(config: &Value) -> Value {
-    let child = compensator(config, "angle_delay");
-    let cycles = child
-        .and_then(|c| c["parameters"]["delayCycles"].as_f64())
-        .unwrap_or(1.5);
-    json!({"angleDelayEnabled": child.is_some_and(active), "angleDelayCycles": cycles})
-}
-
 pub(super) fn current_sampling_extras(config: &Value) -> Value {
     let child = compensator(config, "current_calibration");
     let params = child.map(|c| &c["parameters"]).unwrap_or(&Value::Null);
@@ -58,16 +50,6 @@ pub(super) fn observer_selections(config: &Value) -> Value {
     let mut sels = Vec::new();
     if crate::sensorless::selection(config) != "none" {
         sels.push(json!("sensorless"));
-    }
-    if config["instances"]["algo-observer"]["parameters"]["children"]
-        .as_array()
-        .is_some_and(|arr| {
-            arr.iter().any(|c| {
-                c["type"].as_str() == Some("torque_dob") && c["compiled"].as_bool() != Some(false)
-            })
-        })
-    {
-        sels.push(json!("torque_dob"));
     }
     Value::Array(sels)
 }
@@ -110,6 +92,9 @@ pub(super) fn calibration_features(config: &Value) -> Value {
     }
     if procs.contains(&"harmonic_reducer_torque_ripple") {
         feats.push(json!("harmonic_reducer_torque_ripple"));
+    }
+    if crate::deployment::calibration_faults::procedure_enabled(config, "torque_zero") {
+        feats.push(json!("torque_zero"));
     }
     Value::Array(feats)
 }

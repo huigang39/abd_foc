@@ -9,7 +9,7 @@ pub(super) fn apply(
     max_output_velocity: Option<f64>,
 ) {
     control(config, has_tq);
-    observers(config, has_tq);
+    observers(config);
     compensation(config, has_tq, act_rated_i);
     filters(config, has_tq);
     calibration(
@@ -23,12 +23,13 @@ pub(super) fn apply(
 }
 
 fn control(config: &mut Value, has_tq: bool) {
+    let auto_duty_min = crate::generator::stm32_board::minimum_duty(config, 0.0);
     let cur_mod = &mut config["instances"]["algo-modulation"]["parameters"];
     if matches!(cur_mod["method"].as_str(), None | Some("" | "unselected")) {
         cur_mod["method"] = json!("svpwm");
     }
     if cur_mod["dutyMin"].is_null() {
-        cur_mod["dutyMin"] = json!(0.04);
+        cur_mod["dutyMin"] = json!(auto_duty_min);
     }
     if cur_mod["dutyMax"].is_null() {
         cur_mod["dutyMax"] = json!(0.99);
@@ -95,6 +96,10 @@ fn control(config: &mut Value, has_tq: bool) {
     if !has_tq && let Some(obj) = ctrl.as_object_mut() {
         obj.remove("torqueClosedLoop");
         obj.remove("torqueLimitNm");
+        obj.remove("torqueDobGain");
+        obj.remove("torqueDobCutoffHz");
+        obj.remove("torqueDobSlewNmS");
+        obj.remove("torqueDobLimitNm");
     }
     if ctrl["velocityKp"].is_null() {
         ctrl["velocityKp"] = json!(5.0);
@@ -111,19 +116,27 @@ fn control(config: &mut Value, has_tq: bool) {
     if ctrl["pdKd"].is_null() {
         ctrl["pdKd"] = json!(0.2);
     }
-    if matches!(
-        ctrl["velocityFeedback"]["motor_reduction"]["method"].as_str(),
-        None | Some("" | "unselected")
-    ) || ctrl["velocityFeedback"]["motor_reduction"]["bandwidthHz"]
-        .as_f64()
-        .filter(|v| *v > 0.0)
-        .is_none()
+    if !matches!(
+        ctrl["velocityFeedbackMethod"].as_str(),
+        Some("pll" | "difference")
+    ) {
+        ctrl["velocityFeedbackMethod"] = json!("pll");
+    }
+    if ctrl["velocityFeedbackMethod"] == "pll"
+        && ctrl["velocityFeedbackBandwidthHz"]
+            .as_f64()
+            .filter(|v| *v > 0.0)
+            .is_none()
     {
-        ctrl["velocityFeedback"]["motor_reduction"] = json!({
-            "method": "pll",
-            "bandwidthHz": 50,
-            "filterHz": Value::Null
-        });
+        ctrl["velocityFeedbackBandwidthHz"] = json!(50);
+    }
+    if ctrl["velocityFeedbackMethod"] == "difference"
+        && ctrl["velocityFeedbackFilterHz"]
+            .as_f64()
+            .filter(|v| *v > 0.0)
+            .is_none()
+    {
+        ctrl["velocityFeedbackFilterHz"] = json!(500);
     }
     if has_tq {
         ctrl["controlLoops"] = json!(["torque", "velocity", "position", "pd"]);
@@ -139,41 +152,28 @@ fn control(config: &mut Value, has_tq: bool) {
         if ctrl["torqueKv"].is_null() {
             ctrl["torqueKv"] = json!(30.0);
         }
+        if ctrl["torqueDobGain"].is_null() {
+            ctrl["torqueDobGain"] = json!(1.0);
+        }
+        if ctrl["torqueDobCutoffHz"].is_null() {
+            ctrl["torqueDobCutoffHz"] = json!(10.0);
+        }
+        if ctrl["torqueDobLimitNm"].is_null() {
+            ctrl["torqueDobLimitNm"] = json!(30.0);
+        }
     } else {
         ctrl["controlLoops"] = json!(["velocity", "position", "pd"]);
     }
-    if ctrl["positionFeedback"].as_str().unwrap_or("").is_empty()
-        || ctrl["positionFeedback"].as_str() == Some("unselected")
-    {
-        ctrl["positionFeedback"] = json!("motor_reduction");
-    }
 }
 
-fn observers(config: &mut Value, has_tq: bool) {
+fn observers(config: &mut Value) {
     config["instances"]["algo-observer"]["enabled"] = json!(true);
     config["instances"]["algo-observer"]["runtimeEnabled"] = json!(true);
     let mut obs_children = config["instances"]["algo-observer"]["parameters"]["children"]
         .as_array()
         .cloned()
         .unwrap_or_default();
-    if !has_tq {
-        obs_children.retain(|c| c["type"].as_str() != Some("torque_dob"));
-    }
-    if has_tq
-        && !obs_children
-            .iter()
-            .any(|c| c["type"].as_str() == Some("torque_dob"))
-    {
-        obs_children.push(json!({
-            "id": "torque_dob",
-            "type": "torque_dob",
-            "name": "负载力矩扰动观测器",
-            "compiled": true,
-            "enabled": true,
-            "routing": {},
-            "parameters": { "cutoffHz": 10, "gain": 1, "limitNm": 30 }
-        }));
-    }
+    obs_children.retain(|c| c["type"].as_str() != Some("torque_dob"));
     if !obs_children
         .iter()
         .any(|c| c["type"].as_str() == Some("flux"))
@@ -216,11 +216,7 @@ fn compensation(config: &mut Value, has_tq: bool, act_rated_i: Option<f64>) {
         comp_children.retain(|c| {
             !matches!(
                 c["type"].as_str(),
-                Some(
-                    "harmonic_reducer_torque_harmonic"
-                        | "vibration_damping"
-                        | "torque_thermal_gradient"
-                )
+                Some("harmonic_reducer_torque_harmonic" | "torque_thermal_gradient")
             )
         });
     } else if !comp_children
@@ -286,19 +282,44 @@ fn filters(config: &mut Value, has_tq: bool) {
             !ty.starts_with("load_torque_")
                 && ty != "harmonic_reducer_load_torque_motor_velocity_notch"
         });
-    } else if !filt_children
-        .iter()
-        .any(|c| c["type"].as_str() == Some("load_torque_low_pass"))
-    {
-        filt_children.push(json!({
-            "id": "load_torque_low_pass",
-            "type": "load_torque_low_pass",
-            "name": "负载力矩低通",
-            "compiled": true,
-            "enabled": true,
-            "routing": {},
-            "parameters": { "cutoffHz": 20 }
-        }));
+    } else {
+        if !filt_children
+            .iter()
+            .any(|c| c["type"].as_str() == Some("load_torque_low_pass"))
+        {
+            filt_children.push(json!({
+                "id": "load_torque_low_pass",
+                "type": "load_torque_low_pass",
+                "name": "负载力矩低通",
+                "compiled": true,
+                "enabled": true,
+                "routing": {},
+                "parameters": { "cutoffHz": 20 }
+            }));
+        }
+        if !filt_children.iter().any(|c| {
+            c["type"].as_str() == Some("harmonic_reducer_load_torque_motor_velocity_notch")
+        }) {
+            filt_children.push(json!({
+                "id": "harmonic_reducer_load_torque_motor_velocity_notch",
+                "type": "harmonic_reducer_load_torque_motor_velocity_notch",
+                "name": "谐波减速机力矩倍频动态陷波器",
+                "compiled": true,
+                "enabled": true,
+                "routing": {},
+                "parameters": {
+                    "multiplier1": 2,
+                    "multiplier2": 4,
+                    "multiplier3": null,
+                    "multiplier4": null,
+                    "multiplier5": null,
+                    "multiplier6": null,
+                    "multiplier7": null,
+                    "multiplier8": null,
+                    "q": 5
+                }
+            }));
+        }
     }
     let has_filt = !filt_children.is_empty();
     config["instances"]["algo-filter"]["parameters"]["children"] = Value::Array(filt_children);
@@ -349,9 +370,7 @@ fn calibration(
     config["instances"]["algo-calibration"]["enabled"] = json!(true);
     config["instances"]["algo-calibration"]["runtimeEnabled"] = json!(true);
     let cal_p = &mut config["instances"]["algo-calibration"]["parameters"];
-    cal_p["procedures"] = Value::Array(procs.clone());
-    cal_p["enabledProcedures"] = Value::Array(procs);
-    cal_p["electricalZeroSource"] = json!("forced");
+    cal_p["procedures"] = Value::Array(procs);
     cal_p["nonlinearSource"] = json!("observer:flux:flux.angle");
     if cal_p["electricalZeroCurrentA"]
         .as_f64()
@@ -432,6 +451,27 @@ fn calibration(
             .is_none()
         {
             cal_p["harmonicReducerTorqueRippleVelocityRadS"] = json!(0.1);
+        }
+        if cal_p["torqueZeroCurrentA"]
+            .as_f64()
+            .filter(|v| *v > 0.0 && *v <= rated_i)
+            .is_none()
+        {
+            cal_p["torqueZeroCurrentA"] = json!(fric_i);
+        }
+        if cal_p["torqueZeroVelocityRadS"]
+            .as_f64()
+            .filter(|v| *v > 0.0)
+            .is_none()
+        {
+            cal_p["torqueZeroVelocityRadS"] = json!(0.1);
+        }
+        if cal_p["torqueZeroTravelRad"]
+            .as_f64()
+            .filter(|v| *v >= 0.025)
+            .is_none()
+        {
+            cal_p["torqueZeroTravelRad"] = json!(0.1);
         }
     }
 }

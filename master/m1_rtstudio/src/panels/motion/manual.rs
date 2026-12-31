@@ -118,7 +118,7 @@ impl Input {
 
 #[derive(Clone, Copy)]
 pub(super) struct Draft {
-    target: Input,
+    pub(super) target: Input,
     velocity: Input,
     effort: Input,
     pub(super) id_target: Input,
@@ -150,6 +150,55 @@ impl Draft {
             .filter(|v| v.is_finite())
             .unwrap_or(0.0);
         self.id_target.value.set(id_v);
+    }
+
+    pub fn sync_live_change(
+        self,
+        prev_cmd: &mut [Option<f64>; 4],
+        prev_ramp_s: &mut Option<f64>,
+        exc_running: bool,
+        command: &Value,
+        active_ramp_s: Option<f64>,
+    ) {
+        let read_opt = |key: &str| command[key].as_f64().filter(|v| v.is_finite());
+        let cur_cmd = [
+            read_opt("target"),
+            read_opt("velocity_ff"),
+            read_opt("torque_ff"),
+            Some(read_opt("id_target").unwrap_or(0.0)),
+        ];
+        for (idx, input) in [self.target, self.velocity, self.effort, self.id_target]
+            .into_iter()
+            .enumerate()
+        {
+            if exc_running && idx < 3 {
+                prev_cmd[idx] = None;
+                continue;
+            }
+            if let Some(next) = cur_cmd[idx] {
+                let changed = prev_cmd[idx].is_none_or(|p| (p - next).abs() > 1e-9);
+                prev_cmd[idx] = Some(next);
+                if changed
+                    && !input.interacting.get_untracked()
+                    && (input.value.get_untracked() - next).abs() > 1e-9
+                {
+                    input.value.set(next);
+                }
+            }
+        }
+        if let Some(r_s) = active_ramp_s.filter(|v| v.is_finite() && *v > 1e-6) {
+            let r_clamped = r_s.clamp(0.0, 3600.0);
+            let changed = prev_ramp_s.is_none_or(|p| (p - r_clamped).abs() > 1e-9);
+            *prev_ramp_s = Some(r_clamped);
+            if changed
+                && !self.ramp.interacting.get_untracked()
+                && (self.ramp.value.get_untracked() - r_clamped).abs() > 1e-9
+            {
+                self.ramp.value.set(r_clamped);
+            }
+        } else {
+            *prev_ramp_s = None;
+        }
     }
 }
 

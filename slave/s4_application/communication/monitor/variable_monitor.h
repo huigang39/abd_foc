@@ -44,7 +44,6 @@ typedef struct {
     bool slot_error;
 } VariableMonitorState;
 
-typedef bool (*VariableMonitorRead)(uint32_t address, uint32_t size, uint8_t *output);
 typedef bool (*VariableMonitorValidate)(uint32_t address, uint32_t size);
 typedef void (*VariableMonitorCopy)(uint32_t address, uint32_t size, uint8_t *output);
 
@@ -179,32 +178,6 @@ static inline void variable_monitor_capture(const VariableMonitorState *state,
                       state->request.slots[i].size,
                       (uint8_t *)sample->values[i]);
     }
-}
-
-static inline bool variable_monitor_step(VariableMonitorState *state,
-                                         const VariableMonitorRequest *request,
-                                         uint32_t core,
-                                         const uint8_t build[32],
-                                         uint32_t now,
-                                         uint32_t received_us,
-                                         VariableMonitorRead read,
-                                         VariableMonitorSample *sample) {
-    bool need_capture = false;
-    if (!variable_monitor_prepare(
-            state, request, core, build, now, received_us, NULL, sample, &need_capture))
-        return false;
-    if (!need_capture)
-        return true;
-    for (unsigned i = 0; i < request->count; ++i) {
-        const uint32_t size = request->slots[i].size;
-        if ((size == 1u || size == 2u || size == 4u || size == 8u) &&
-            request->slots[i].address <= UINT32_MAX - size &&
-            read(request->slots[i].address, size, (uint8_t *)sample->values[i]))
-            sample->valid |= 1u << i;
-        else
-            sample->status = 4u;
-    }
-    return true;
 }
 
 #endif

@@ -30,7 +30,9 @@
     "title": "编码器",
     "items": [
       {"index": "1301", "field": "$code/driverDevices/encoderDeviceId"},
-      {"index": "1302", "field": "$code/driverDevices/encoderBitrate"}
+      {"index": "1302", "field": "$code/driverDevices/encoderBitrate"},
+      {"index": "1303", "field": "$code/configuration/instances/hw-drivers/parameters/encoderBits"},
+      {"index": "1304", "field": "$code/configuration/instances/hw-drivers/parameters/outputEncoderBits"}
     ]
   },
   {
@@ -67,27 +69,18 @@
       {"index": "2103", "profile": "board.shuntResistanceOhm", "field": "$code/project/board/power/shuntResistanceOhm"},
       {"index": "2104", "profile": "board.currentAmplifierGain", "field": "$code/project/board/power/currentAmplifierGain"},
       {"index": "2105", "profile": "board.phaseCurrentScaleA", "field": "$code/project/board/power/phaseCurrentScaleA"},
-      {"index": "2106", "profile": "board.adcBits", "field": "$code/project/board/power/adcBits"},
-      {"index": "2107", "field": "$pin/current/0"},
-      {"index": "2108", "field": "$pin/current/1"},
-      {"index": "2109", "field": "$pin/current/2"},
-      {"index": "210A", "field": "$code/currentSamplingExtras/captureOnEnable"},
-      {"index": "210B", "profile": "board.adcOffsetDurationMs", "field": "$code/currentSamplingExtras/offsetDurationMs"},
-      {"index": "210C", "field": "$code/currentSamplingExtras/pwmEnabled"},
-      {"index": "210D", "field": "$code/currentSamplingExtras/pwmDutyPercent"}
+      {"index": "2106", "field": "$code/currentSamplingExtras/captureOnEnable"},
+      {"index": "2107", "profile": "board.adcOffsetDurationMs", "field": "$code/currentSamplingExtras/offsetDurationMs"},
+      {"index": "2108", "field": "$code/currentSamplingExtras/pwmEnabled"},
+      {"index": "2109", "field": "$code/currentSamplingExtras/pwmDutyPercent"}
     ]
   },
   {
     "page": "board",
     "title": "电压采样",
     "items": [
-      {"index": "2201", "profile": "board.busVoltageV", "field": "$code/project/board/power/busVoltageV"},
-      {"index": "2202", "profile": "board.busVoltageScale", "field": "$code/project/board/power/busVoltageScaleV"},
-      {"index": "2203", "profile": "board.terminalVoltageScale", "field": "$code/project/board/power/terminalVoltageScaleV"},
-      {"index": "2204", "field": "$pin/voltage/bus"},
-      {"index": "2205", "field": "$pin/voltage/u"},
-      {"index": "2206", "field": "$pin/voltage/v"},
-      {"index": "2207", "field": "$pin/voltage/w"}
+      {"index": "2201", "profile": "board.busVoltageScale", "field": "$code/project/board/power/busVoltageScaleV"},
+      {"index": "2202", "profile": "board.terminalVoltageScale", "field": "$code/project/board/power/terminalVoltageScaleV"}
     ]
   },
   {
@@ -95,8 +88,7 @@
     "title": "温度采样",
     "items": [
       {"index": "2301", "field": "$code/boardNtcModel"},
-      {"index": "2302", "field": "$pin/temperature/0"},
-      {"index": "2303", "field": "$pin/temperature/1"}
+      {"index": "2302", "field": "$code/motorNtcDividerOhm"}
     ]
   },
   {
@@ -104,14 +96,7 @@
     "title": "PWM",
     "items": [
       {"index": "2401", "profile": "board.pwmHz", "field": "$code/project/board/power/pwmHz"},
-      {"index": "2402", "profile": "board.deadtimeNs", "field": "$code/project/board/power/deadtimeNs"},
-      {"index": "2403", "field": "$code/pwmTimer"},
-      {"index": "2404", "field": "$pin/pwm/0"},
-      {"index": "2405", "field": "$pin/pwm/1"},
-      {"index": "2406", "field": "$pin/pwm/2"},
-      {"index": "2407", "field": "$pin/pwm/3"},
-      {"index": "2408", "field": "$pin/pwm/4"},
-      {"index": "2409", "field": "$pin/pwm/5"}
+      {"index": "2402", "profile": "board.deadtimeNs", "field": "$code/project/board/power/deadtimeNs"}
     ]
   },
   {
@@ -119,33 +104,27 @@
     "title": "栅极驱动器",
     "items": [
       {"index": "2501", "field": "$code/driverDevices/gateDeviceId"},
-      {"index": "2502", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin"},
-      {"index": "2503", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel"},
-      {"index": "2504", "field": "$code/driverDevices/gateInterfaceValue"},
-      {"index": "2505", "field": "$pin/gate/SCK"},
-      {"index": "2506", "field": "$pin/gate/NSS"},
-      {"index": "2507", "field": "$pin/gate/MOSI"},
-      {"index": "2508", "field": "$pin/gate/MISO"}
+      {"index": "2502", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverSourceHighMa"},
+      {"index": "2503", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverSinkHighMa"},
+      {"index": "2504", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverSourceLowMa"},
+      {"index": "2505", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverSinkLowMa"},
+      {"index": "2506", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverDeadtimeNs"},
+      {"index": "2507", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverVdsMv"},
+      {"index": "2508", "field": "$code/configuration/instances/hw-drivers/parameters/gateDriverDeglitchUs"}
     ]
   },
   {
     "page": "board",
     "title": "编码器",
     "items": [
-      {"index": "2601", "field": "$code/driverDevices/encoderInterfaceValue"},
-      {"index": "2602", "field": "$pin/encoder/TX"},
-      {"index": "2603", "field": "$pin/encoder/RX"},
-      {"index": "2604", "field": "$pin/encoder/DE"}
+      {"index": "2601", "field": "$code/driverDevices/encoderInterfaceValue"}
     ]
   },
   {
     "page": "board",
     "title": "力矩传感器",
     "items": [
-      {"index": "2701", "field": "$code/driverDevices/torqueInterfaceValue"},
-      {"index": "2702", "field": "$pin/torque/TX"},
-      {"index": "2703", "field": "$pin/torque/RX"},
-      {"index": "2704", "field": "$pin/torque/DE"}
+      {"index": "2701", "field": "$code/driverDevices/torqueInterfaceValue"}
     ]
   },
   {
@@ -184,7 +163,11 @@
       {"index": "4209", "field": "torqueRateCutoffHz"},
       {"index": "420A", "field": "torqueVelocityCutoffHz"},
       {"index": "420B", "field": "torqueOutputVelocityCutoffHz"},
-      {"index": "420C", "field": "torqueLimitNm"}
+      {"index": "420C", "field": "torqueDobGain"},
+      {"index": "420D", "field": "torqueDobCutoffHz"},
+      {"index": "420E", "field": "torqueDobSlewNmS"},
+      {"index": "420F", "field": "torqueDobLimitNm"},
+      {"index": "4210", "field": "torqueLimitNm"}
     ]
   },
   {
@@ -213,8 +196,8 @@
     "page": "algo-control",
     "title": "位置环",
     "items": [
-      {"index": "4501", "field": "positionFullClosedLoop"},
-      {"index": "4502", "field": "positionDivider"},
+      {"index": "4501", "field": "positionDivider"},
+      {"index": "4502", "field": "positionFullClosedLoop"},
       {"index": "4503", "field": "positionKp"}
     ]
   },
@@ -242,16 +225,6 @@
       {"index": "610A", "profile": "algo-observer.sensorless.hfiFrequencyHz", "field": "hfiFrequencyHz"},
       {"index": "610B", "profile": "algo-observer.sensorless.hfiVoltageV", "field": "hfiVoltageV"},
       {"index": "610C", "profile": "algo-observer.sensorless.hfiPolarityCurrentA", "field": "hfiPolarityCurrentA"}
-    ]
-  },
-  {
-    "page": "algo-observer",
-    "title": "负载力矩扰动观测器",
-    "items": [
-      {"index": "6201", "field": "torque_dob.cutoffHz"},
-      {"index": "6202", "field": "torque_dob.gain"},
-      {"index": "6203", "field": "torque_dob.slewNmS"},
-      {"index": "6204", "field": "torque_dob.limitNm"}
     ]
   },
   {
@@ -285,18 +258,6 @@
     ]
   },
   {
-    "page": "algo-compensator",
-    "title": "振动抑制",
-    "items": [
-      {"index": "7401", "field": "vibration_damping.gain"},
-      {"index": "7402", "field": "vibration_damping.rateGain"},
-      {"index": "7403", "field": "vibration_damping.velocityGain"},
-      {"index": "7404", "field": "vibration_damping.highpassHz"},
-      {"index": "7405", "field": "vibration_damping.lowpassHz"},
-      {"index": "7406", "field": "vibration_damping.limitNm"}
-    ]
-  },
-  {
     "page": "algo-filter",
     "title": "温度低通滤波器",
     "items": [
@@ -313,7 +274,7 @@
   },
   {
     "page": "algo-filter",
-    "title": "谐波减速机力矩动态陷波器",
+    "title": "谐波减速机力矩倍频动态陷波器",
     "items": [
       {"index": "8301", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier1"},
       {"index": "8302", "field": "harmonic_reducer_load_torque_motor_velocity_notch.multiplier2"},
@@ -360,6 +321,15 @@
     "items": [
       {"index": "9401", "field": "harmonicReducerTorqueRippleVelocityRadS"},
       {"index": "9402", "field": "harmonicReducerTorqueRippleCurrentA"}
+    ]
+  },
+  {
+    "page": "algo-calibration",
+    "title": "力矩传感器零位校准",
+    "items": [
+      {"index": "9501", "field": "torqueZeroVelocityRadS"},
+      {"index": "9502", "field": "torqueZeroTravelRad"},
+      {"index": "9503", "field": "torqueZeroCurrentA"}
     ]
   },
   {
@@ -550,30 +520,30 @@
     "page": "app-fault",
     "title": "无感控制",
     "items": [
-      {"index": "D701", "field": "calibration_0308.sensorLockMs"},
-      {"index": "D702", "field": "calibration_0308.sensorTimeoutMs"},
-      {"index": "D703", "field": "calibration_0308.sensorAngleRad"},
-      {"index": "D704", "field": "calibration_0308.sensorVelocityRatio"},
-      {"index": "D705", "field": "calibration_0308.sensorVelocityFloor"},
-      {"index": "D706", "field": "calibration_0308.encoderLockS"},
-      {"index": "D707", "field": "calibration_0308.encoderLockRad"},
-      {"index": "D708", "field": "calibration_0308.encoderLockRatio"},
-      {"index": "D709", "field": "calibration_0309.sensorLostMs"},
-      {"index": "D70A", "field": "calibration_0309.encoderOvervelocityFactor"},
-      {"index": "D70B", "field": "calibration_030c.hfiContrast"},
-      {"index": "D70C", "field": "calibration_030c.hfiSignal"},
-      {"index": "D70D", "field": "calibration_030c.hfiLockMs"},
-      {"index": "D70E", "field": "calibration_030c.hfiTimeoutMs"}
+      {"index": "D701", "field": "calibration_6201.sensorLockMs"},
+      {"index": "D702", "field": "calibration_6201.sensorTimeoutMs"},
+      {"index": "D703", "field": "calibration_6201.sensorAngleRad"},
+      {"index": "D704", "field": "calibration_6201.sensorVelocityRatio"},
+      {"index": "D705", "field": "calibration_6201.sensorVelocityFloor"},
+      {"index": "D706", "field": "calibration_6201.encoderLockS"},
+      {"index": "D707", "field": "calibration_6201.encoderLockRad"},
+      {"index": "D708", "field": "calibration_6201.encoderLockRatio"},
+      {"index": "D709", "field": "calibration_6202.sensorLostMs"},
+      {"index": "D70A", "field": "calibration_6202.encoderOvervelocityFactor"},
+      {"index": "D70B", "field": "calibration_6205.hfiContrast"},
+      {"index": "D70C", "field": "calibration_6205.hfiSignal"},
+      {"index": "D70D", "field": "calibration_6205.hfiLockMs"},
+      {"index": "D70E", "field": "calibration_6205.hfiTimeoutMs"}
     ]
   },
   {
     "page": "app-fault",
     "title": "编码器校准",
     "items": [
-      {"index": "D801", "field": "calibration_0408.encoderQueryMs"},
-      {"index": "D802", "field": "calibration_0409.encoderTxMs"},
-      {"index": "D803", "field": "calibration_040d.encoderSingleS"},
-      {"index": "D804", "field": "calibration_040d.encoderBothS"}
+      {"index": "D801", "field": "calibration_ff01.encoderQueryMs"},
+      {"index": "D802", "field": "calibration_ff02.encoderTxMs"},
+      {"index": "D803", "field": "calibration_ff06.encoderSingleS"},
+      {"index": "D804", "field": "calibration_ff06.encoderBothS"}
     ]
   },
   {
@@ -587,86 +557,86 @@
       {"index": "D905", "field": "calibration_output.calibrationOutputMinRatio"},
       {"index": "D906", "field": "calibration_output.calibrationOutputMaxRatio"},
       {"index": "D907", "field": "calibration_coherence.calibrationCoherence"},
-      {"index": "D908", "field": "calibration_0413.angleWaitMs"}
+      {"index": "D908", "field": "calibration_ff26.angleWaitMs"}
     ]
   },
   {
     "page": "app-fault",
     "title": "摩擦与齿槽辨识",
     "items": [
-      {"index": "DA01", "field": "calibration_0601.frictionReadyMs"},
-      {"index": "DA02", "field": "calibration_0601.frictionIdleVelocity"},
-      {"index": "DA03", "field": "calibration_0601.frictionIdleCurrent"},
-      {"index": "DA04", "field": "calibration_0602.frictionTimeS"},
-      {"index": "DA05", "field": "calibration_0602.frictionStepMs"},
-      {"index": "DA06", "field": "calibration_0602.frictionReleaseMs"},
-      {"index": "DA07", "field": "calibration_0602.frictionIdleMs"},
-      {"index": "DA08", "field": "calibration_0603.frictionVelocityFactor"},
-      {"index": "DA09", "field": "calibration_0603.frictionVelocityMargin"},
-      {"index": "DA0A", "field": "calibration_0603.frictionStallMs"},
-      {"index": "DA0B", "field": "calibration_0603.frictionStallVelocity"},
-      {"index": "DA0C", "field": "calibration_0603.frictionTopupMax"},
-      {"index": "DA0D", "field": "calibration_0604.frictionFeedbackMs"},
-      {"index": "DA0E", "field": "calibration_0605.frictionSettleMs"},
-      {"index": "DA0F", "field": "calibration_0605.frictionSampleMs"},
-      {"index": "DA10", "field": "calibration_0605.frictionMinSamples"},
-      {"index": "DA11", "field": "calibration_0605.frictionVelocityTolerance"},
-      {"index": "DA12", "field": "calibration_0605.frictionDeviationFactor"},
-      {"index": "DA13", "field": "calibration_0605.frictionAdjustS"},
-      {"index": "DA14", "field": "calibration_0606.frictionPeakFactor"},
-      {"index": "DA15", "field": "calibration_0607.frictionResidualA"},
-      {"index": "DA16", "field": "calibration_0608.frictionRampS"},
-      {"index": "DA17", "field": "calibration_0608.frictionStartRad"},
-      {"index": "DA18", "field": "calibration_0608.frictionStartVelocity"},
-      {"index": "DA19", "field": "calibration_0609.frictionSpread"},
-      {"index": "DA1A", "field": "calibration_0609.frictionSpreadFactor"},
-      {"index": "DA1B", "field": "calibration_060a.frictionHeatS"},
-      {"index": "DA1C", "field": "calibration_060a.frictionOverC"},
-      {"index": "DA1D", "field": "calibration_060d.frictionSoakS"},
-      {"index": "DA1E", "field": "calibration_060d.frictionSoakMinS"},
-      {"index": "DA1F", "field": "calibration_060d.frictionStableS"},
-      {"index": "DA20", "field": "calibration_060d.frictionSoakRate"},
-      {"index": "DA21", "field": "calibration_060e.frictionBandC"}
+      {"index": "DA01", "field": "calibration_ff41.frictionReadyMs"},
+      {"index": "DA02", "field": "calibration_ff41.frictionIdleVelocity"},
+      {"index": "DA03", "field": "calibration_ff41.frictionIdleCurrent"},
+      {"index": "DA04", "field": "calibration_ff42.frictionTimeS"},
+      {"index": "DA05", "field": "calibration_ff42.frictionStepMs"},
+      {"index": "DA06", "field": "calibration_ff42.frictionReleaseMs"},
+      {"index": "DA07", "field": "calibration_ff42.frictionIdleMs"},
+      {"index": "DA08", "field": "calibration_ff43.frictionVelocityFactor"},
+      {"index": "DA09", "field": "calibration_ff43.frictionVelocityMargin"},
+      {"index": "DA0A", "field": "calibration_ff43.frictionStallMs"},
+      {"index": "DA0B", "field": "calibration_ff43.frictionStallVelocity"},
+      {"index": "DA0C", "field": "calibration_ff43.frictionTopupMax"},
+      {"index": "DA0D", "field": "calibration_ff44.frictionFeedbackMs"},
+      {"index": "DA0E", "field": "calibration_ff45.frictionSettleMs"},
+      {"index": "DA0F", "field": "calibration_ff45.frictionSampleMs"},
+      {"index": "DA10", "field": "calibration_ff45.frictionMinSamples"},
+      {"index": "DA11", "field": "calibration_ff45.frictionVelocityTolerance"},
+      {"index": "DA12", "field": "calibration_ff45.frictionDeviationFactor"},
+      {"index": "DA13", "field": "calibration_ff45.frictionAdjustS"},
+      {"index": "DA14", "field": "calibration_ff46.frictionPeakFactor"},
+      {"index": "DA15", "field": "calibration_ff47.frictionResidualA"},
+      {"index": "DA16", "field": "calibration_ff48.frictionRampS"},
+      {"index": "DA17", "field": "calibration_ff48.frictionStartRad"},
+      {"index": "DA18", "field": "calibration_ff48.frictionStartVelocity"},
+      {"index": "DA19", "field": "calibration_ff49.frictionSpread"},
+      {"index": "DA1A", "field": "calibration_ff49.frictionSpreadFactor"},
+      {"index": "DA1B", "field": "calibration_ff4a.frictionHeatS"},
+      {"index": "DA1C", "field": "calibration_ff4a.frictionOverC"},
+      {"index": "DA1D", "field": "calibration_ff4d.frictionSoakS"},
+      {"index": "DA1E", "field": "calibration_ff4d.frictionSoakMinS"},
+      {"index": "DA1F", "field": "calibration_ff4d.frictionStableS"},
+      {"index": "DA20", "field": "calibration_ff4d.frictionSoakRate"},
+      {"index": "DA21", "field": "calibration_ff4e.frictionBandC"}
     ]
   },
   {
     "page": "app-fault",
     "title": "谐波减速机力矩倍频辨识",
     "items": [
-      {"index": "DB01", "field": "calibration_050c.harmonicReducerTorqueRippleReadyMs"},
-      {"index": "DB02", "field": "calibration_050c.harmonicReducerTorqueRippleDataMs"},
-      {"index": "DB03", "field": "calibration_050d.harmonicReducerTorqueRippleStepMs"},
-      {"index": "DB04", "field": "calibration_050e.harmonicReducerTorqueRippleTimeS"},
-      {"index": "DB05", "field": "calibration_050e.harmonicReducerTorqueRippleSettleMs"},
-      {"index": "DB06", "field": "calibration_050e.harmonicReducerTorqueRippleMeanRatio"},
-      {"index": "DB07", "field": "calibration_050e.harmonicReducerTorqueRippleVelocityRatio"},
-      {"index": "DB08", "field": "calibration_050f.harmonicReducerTorqueRippleMaxFactor"},
-      {"index": "DB09", "field": "calibration_050f.harmonicReducerTorqueRippleMinLimit"},
-      {"index": "DB0A", "field": "calibration_0510.harmonicReducerTorqueRippleBinSamples"},
-      {"index": "DB0B", "field": "calibration_0510.harmonicReducerTorqueRippleStepTurns"},
-      {"index": "DB0C", "field": "calibration_0511.harmonicReducerTorqueRippleResidualNm"},
-      {"index": "DB0D", "field": "calibration_0511.harmonicReducerTorqueRippleAmplitude"}
+      {"index": "DB01", "field": "calibration_ff61.harmonicReducerTorqueRippleReadyMs"},
+      {"index": "DB02", "field": "calibration_ff61.harmonicReducerTorqueRippleDataMs"},
+      {"index": "DB03", "field": "calibration_ff62.harmonicReducerTorqueRippleStepMs"},
+      {"index": "DB04", "field": "calibration_ff63.harmonicReducerTorqueRippleTimeS"},
+      {"index": "DB05", "field": "calibration_ff63.harmonicReducerTorqueRippleSettleMs"},
+      {"index": "DB06", "field": "calibration_ff63.harmonicReducerTorqueRippleMeanRatio"},
+      {"index": "DB07", "field": "calibration_ff63.harmonicReducerTorqueRippleVelocityRatio"},
+      {"index": "DB08", "field": "calibration_ff64.harmonicReducerTorqueRippleMaxFactor"},
+      {"index": "DB09", "field": "calibration_ff64.harmonicReducerTorqueRippleMinLimit"},
+      {"index": "DB0A", "field": "calibration_ff65.harmonicReducerTorqueRippleBinSamples"},
+      {"index": "DB0B", "field": "calibration_ff65.harmonicReducerTorqueRippleStepTurns"},
+      {"index": "DB0C", "field": "calibration_ff66.harmonicReducerTorqueRippleResidualNm"},
+      {"index": "DB0D", "field": "calibration_ff66.harmonicReducerTorqueRippleAmplitude"}
     ]
   },
   {
     "page": "app-fault",
     "title": "力矩传感器零位校准",
     "items": [
-      {"index": "DC01", "field": "calibration_0501.zeroVelocity"},
-      {"index": "DC02", "field": "calibration_0501.zeroVelocityPeak"},
-      {"index": "DC03", "field": "calibration_0503.zeroTimeoutS"},
-      {"index": "DC04", "field": "calibration_0503.zeroStepMs"},
-      {"index": "DC05", "field": "calibration_0503.zeroSettleMs"},
-      {"index": "DC06", "field": "calibration_0504.zeroTolerance"},
-      {"index": "DC07", "field": "calibration_0505.zeroFrameMs"},
-      {"index": "DC08", "field": "calibration_0506.zeroStd"},
-      {"index": "DC09", "field": "calibration_0507.zeroDrift"},
-      {"index": "DC0A", "field": "calibration_0508.zeroGap"},
-      {"index": "DC0B", "field": "calibration_0509.zeroRepeat"},
-      {"index": "DC0C", "field": "calibration_0509.zeroDirection"},
-      {"index": "DC0D", "field": "calibration_050a.zeroCurrent"},
-      {"index": "DC0E", "field": "calibration_050a.zeroCurrentPeak"},
-      {"index": "DC0F", "field": "calibration_050b.zeroRecoil"}
+      {"index": "DC01", "field": "calibration_ff81.zeroVelocity"},
+      {"index": "DC02", "field": "calibration_ff81.zeroVelocityPeak"},
+      {"index": "DC03", "field": "calibration_ff83.zeroTimeoutS"},
+      {"index": "DC04", "field": "calibration_ff83.zeroStepMs"},
+      {"index": "DC05", "field": "calibration_ff83.zeroSettleMs"},
+      {"index": "DC06", "field": "calibration_ff84.zeroTolerance"},
+      {"index": "DC07", "field": "calibration_ff85.zeroFrameMs"},
+      {"index": "DC08", "field": "calibration_ff86.zeroStd"},
+      {"index": "DC09", "field": "calibration_ff87.zeroDrift"},
+      {"index": "DC0A", "field": "calibration_ff88.zeroGap"},
+      {"index": "DC0B", "field": "calibration_ff89.zeroRepeat"},
+      {"index": "DC0C", "field": "calibration_ff89.zeroDirection"},
+      {"index": "DC0D", "field": "calibration_ff8a.zeroCurrent"},
+      {"index": "DC0E", "field": "calibration_ff8a.zeroCurrentPeak"},
+      {"index": "DC0F", "field": "calibration_ff8b.zeroRecoil"}
     ]
   },
   {

@@ -448,14 +448,14 @@ static void encoder_recalibration_clears_zero_completion(void) {
 
 static void log_omits_legacy_uptime_seconds(void) {
     SdoService sdo = {.save_client = -1, .boot = 3};
-    sdo.fault_store.available = true;
-    sdo.fault_store.tag = UINT32_MAX;
+    sdo.log_store.available = true;
+    sdo.log_store.tag = UINT32_MAX;
     sdo.backup_uptime_us = 123456789u;
     sdo_log_init(&sdo);
     sdo_log_service(&sdo, true);
-    assert(sdo.fault_store.phase);
-    const uint8_t *pending = sdo.fault_store.pending;
-    const uint32_t length = sdo.fault_store.pending_length;
+    assert(sdo.log_store.phase);
+    const uint8_t *pending = sdo.log_store.pending;
+    const uint32_t length = sdo.log_store.pending_length;
     assert(!sdo_record(pending, length, 0xa015, 0));
     const uint8_t *uptime = sdo_record(pending, length, 0xF301, 0);
     assert(uptime && byte_order_read_u32_le(uptime + 8) == 4u &&
@@ -469,8 +469,8 @@ static void log_omits_legacy_uptime_seconds(void) {
     }
 
     SdoService seq = {.save_client = -1, .boot = 4};
-    seq.fault_store.available = true;
-    seq.fault_store.tag = UINT32_MAX;
+    seq.log_store.available = true;
+    seq.log_store.tag = UINT32_MAX;
     sdo_log_init(&seq);
     seq.backup_log_count = 0u;
     DriveState drive = {0};
@@ -485,8 +485,8 @@ static void log_omits_legacy_uptime_seconds(void) {
     seq.backup_log_head = (seq.backup_log_head + seq.backup_log_count - 1u) % SDO_LOG_QUEUE;
     seq.backup_log_count = 1u;
     sdo_log_service(&seq, true);
-    const uint8_t *wp = seq.fault_store.pending;
-    const uint32_t wl = seq.fault_store.pending_length;
+    const uint8_t *wp = seq.log_store.pending;
+    const uint32_t wl = seq.log_store.pending_length;
     const uint8_t *e1 = sdo_record(wp, wl, 0xF201u, 0);
     const uint8_t *e2 = sdo_record(wp, wl, 0xF202u, 0);
     const uint8_t *e3 = sdo_record(wp, wl, 0xF203u, 0);
@@ -508,13 +508,13 @@ static void log_omits_legacy_uptime_seconds(void) {
     assert(!sdo_record(wp, wl, 0xF262u, 0));
 
     SdoService op_fail = {.save_client = -1, .boot = 5, .backup_error_code = 0x0603u};
-    op_fail.fault_store.available = true;
-    op_fail.fault_store.tag = UINT32_MAX;
+    op_fail.log_store.available = true;
+    op_fail.log_store.tag = UINT32_MAX;
     op_fail.backup_uptime_us = 250000u;
     sdo_log_init(&op_fail);
     sdo_log_service(&op_fail, true);
-    const uint8_t *ep = op_fail.fault_store.pending;
-    const uint32_t el = op_fail.fault_store.pending_length;
+    const uint8_t *ep = op_fail.log_store.pending;
+    const uint32_t el = op_fail.log_store.pending_length;
     const uint8_t *code = sdo_record(ep, el, 0xF201u, 0);
     assert(code && byte_order_read_u32_le(code + 8) == 7u &&
            byte_order_read_u32_le(code + 12) == 12u);

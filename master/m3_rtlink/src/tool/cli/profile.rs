@@ -381,10 +381,20 @@ pub(crate) fn run_sdo(
 
             let mut pairs: Vec<(String, String)> = Vec::new();
             if let Some(file) = find_option(rest, "--apply-file") {
-                let bytes = std::fs::read(&file)
-                    .map_err(|e| format!("无法读取 SDO 预设文件 {file}: {e}"))?;
-                let doc: Value = serde_json::from_slice(&bytes)
-                    .map_err(|e| format!("SDO 预设 JSON 解析失败: {e}"))?;
+                let bytes = std::fs::read(&file).map_err(|e| {
+                    if crate::tool::is_zh() {
+                        format!("无法读取 SDO 预设文件 {file}: {e}")
+                    } else {
+                        format!("Failed to read SDO preset file {file}: {e}")
+                    }
+                })?;
+                let doc: Value = serde_json::from_slice(&bytes).map_err(|e| {
+                    if crate::tool::is_zh() {
+                        format!("SDO 预设 JSON 解析失败: {e}")
+                    } else {
+                        format!("Failed to parse SDO preset JSON: {e}")
+                    }
+                })?;
                 if let Some(obj) = doc
                     .get("values")
                     .and_then(Value::as_object)
@@ -400,9 +410,13 @@ pub(crate) fn run_sdo(
                 }
             }
             for spec in collect_options(rest, "--set") {
-                let (k, v) = spec
-                    .rsplit_once('=')
-                    .ok_or_else(|| format!("无效的 --set 表达式 \"{spec}\" (应为 target=value)"))?;
+                let (k, v) = spec.rsplit_once('=').ok_or_else(|| {
+                    if crate::tool::is_zh() {
+                        format!("无效的 --set 表达式 \"{spec}\" (应为 target=value)")
+                    } else {
+                        format!("Invalid --set expression \"{spec}\" (expected target=value)")
+                    }
+                })?;
                 pairs.push((k.trim().to_owned(), v.trim().to_owned()));
             }
             if pairs.is_empty() {
@@ -606,10 +620,20 @@ fn run_pdo_stream(
     }
     let mut plan_json = Value::Null;
     if let Some(plan_path) = find_option(args, "--plan") {
-        let bytes = std::fs::read(&plan_path)
-            .map_err(|e| format!("无法读取 PDO 方案文件 {plan_path}: {e}"))?;
-        plan_json =
-            serde_json::from_slice(&bytes).map_err(|e| format!("PDO 方案 JSON 格式错误: {e}"))?;
+        let bytes = std::fs::read(&plan_path).map_err(|e| {
+            if crate::tool::is_zh() {
+                format!("无法读取 PDO 方案文件 {plan_path}: {e}")
+            } else {
+                format!("Failed to read PDO plan file {plan_path}: {e}")
+            }
+        })?;
+        plan_json = serde_json::from_slice(&bytes).map_err(|e| {
+            if crate::tool::is_zh() {
+                format!("PDO 方案 JSON 格式错误: {e}")
+            } else {
+                format!("Invalid PDO plan JSON: {e}")
+            }
+        })?;
     }
 
     let profile = if let Some(p) = find_option(args, "--profile").or_else(|| {

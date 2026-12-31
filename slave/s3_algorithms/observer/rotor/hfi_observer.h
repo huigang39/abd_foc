@@ -53,8 +53,9 @@ typedef struct {
     bool defer_update, amp_update_pending, amp_qualified, amp_boost_urgent;
     float seg_voltage_v, seg_cos, seg_sin, seg_psi_d;
     float cont_psi_alpha, cont_psi_beta;
-    float cached_inv_dt;
+    float cached_inv_dt, cached_half_freq_hz;
     uint32_t cached_elapsed_us;
+    uint16_t cached_half_samples;
     int8_t seg_sign, cont_sign;
     uint16_t seg_id, seg_half_samples, seg_slots, seg_slot, seg_sub;
     uint8_t seg_axis;

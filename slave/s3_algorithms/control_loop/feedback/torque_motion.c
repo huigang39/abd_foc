@@ -3,10 +3,12 @@
 #include "drive.h"
 #include <math.h>
 
+#define TORQUE_MOTION_INTERNAL_CUTOFF_HZ 100.0f
+
 static float encoder_velocity(
-    float angle, float previous, float direction, float velocity, float alpha, float dt) {
+    float angle, float previous, float direction, float velocity, float alpha, float inv_dt) {
     const float delta = angle_wrap_signed(angle - previous);
-    return velocity + alpha * (delta * direction / dt - velocity);
+    return velocity + alpha * (delta * direction * inv_dt - velocity);
 }
 
 TorqueMotion torque_motion_track(DriveState *drive, float dt) {
@@ -35,31 +37,60 @@ TorqueMotion torque_motion_track(DriveState *drive, float dt) {
                                     ? (drive->sample.sensorless.velocity_rad_s / poles)
                                     : 0.0f;
         state->output_velocity = state->motor_velocity * inv_ratio;
+        state->kv_motor_velocity = state->motor_velocity;
+        state->kv_output_velocity = state->output_velocity;
     } else {
-        const float k = MATH_TAU * config->velocity_cutoff_hz * dt;
-        const float alpha = k / (1.0f + k);
-        state->motor_velocity = motion.motor_ready ? encoder_velocity(frame->motor_angle_rad,
-                                                                      state->previous_motor,
-                                                                      drive->encoder_direction,
-                                                                      state->motor_velocity,
-                                                                      alpha,
-                                                                      dt)
-                                                   : 0.0f;
+        const float inv_dt = 1.0f / dt;
+        const float k_base = MATH_TAU * TORQUE_MOTION_INTERNAL_CUTOFF_HZ * dt;
+        const float alpha_base = k_base / (1.0f + k_base);
+        if (state->observer_motor_valid && isfinite(state->observer_motor_velocity)) {
+            state->motor_velocity = state->observer_motor_velocity;
+        } else {
+            state->motor_velocity = motion.motor_ready ? encoder_velocity(frame->motor_angle_rad,
+                                                                          state->previous_motor,
+                                                                          drive->encoder_direction,
+                                                                          state->motor_velocity,
+                                                                          alpha_base,
+                                                                          inv_dt)
+                                                       : 0.0f;
+        }
+        const float kv_hz = config->velocity_cutoff_hz > 0.0f ? config->velocity_cutoff_hz
+                                                              : TORQUE_MOTION_INTERNAL_CUTOFF_HZ;
+        const float kv_k = MATH_TAU * kv_hz * dt;
+        const float kv_alpha = kv_k / (1.0f + kv_k);
+        state->kv_motor_velocity = motion.motor_ready ? encoder_velocity(frame->motor_angle_rad,
+                                                                         state->previous_motor,
+                                                                         drive->encoder_direction,
+                                                                         state->kv_motor_velocity,
+                                                                         kv_alpha,
+                                                                         inv_dt)
+                                                      : 0.0f;
         if (motion.output_ready) {
-            float output_alpha = alpha;
-            if (config->output_velocity_cutoff_hz > 0.0f &&
-                config->output_velocity_cutoff_hz != config->velocity_cutoff_hz) {
-                const float output_k = MATH_TAU * config->output_velocity_cutoff_hz * dt;
-                output_alpha = output_k / (1.0f + output_k);
+            if (state->observer_output_valid && isfinite(state->observer_output_velocity)) {
+                state->output_velocity = state->observer_output_velocity;
+            } else {
+                state->output_velocity = encoder_velocity(frame->output_angle_rad,
+                                                          state->previous_output,
+                                                          drive->output_encoder_direction,
+                                                          state->output_velocity,
+                                                          alpha_base,
+                                                          inv_dt);
             }
-            state->output_velocity = encoder_velocity(frame->output_angle_rad,
-                                                      state->previous_output,
-                                                      drive->output_encoder_direction,
-                                                      state->output_velocity,
-                                                      output_alpha,
-                                                      dt);
+            float kv_out_alpha = kv_alpha;
+            if (config->output_velocity_cutoff_hz > 0.0f &&
+                config->output_velocity_cutoff_hz != kv_hz) {
+                const float out_k = MATH_TAU * config->output_velocity_cutoff_hz * dt;
+                kv_out_alpha = out_k / (1.0f + out_k);
+            }
+            state->kv_output_velocity = encoder_velocity(frame->output_angle_rad,
+                                                         state->previous_output,
+                                                         drive->output_encoder_direction,
+                                                         state->kv_output_velocity,
+                                                         kv_out_alpha,
+                                                         inv_dt);
         } else {
             state->output_velocity = 0.0f;
+            state->kv_output_velocity = 0.0f;
         }
     }
     state->previous_motor = frame->motor_angle_rad;

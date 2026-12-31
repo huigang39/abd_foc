@@ -490,8 +490,8 @@ mod tests {
                 {"region": "journal-a", "label": "升级日志 A", "color": "#06B6D4", "kib": 4.0, "isFirmware": false},
                 {"region": "journal-b", "label": "升级日志 B", "color": "#0891B2", "kib": 4.0, "isFirmware": false},
                 {"region": "parameters", "label": "参数区", "color": "#F59E0B", "kib": 4.0, "isFirmware": false},
-                {"region": "motion-calibration", "label": "校准区", "color": "#EC4899", "kib": 4.0, "isFirmware": false},
-                {"region": "fault-records", "label": "日志区", "color": "#EF4444", "kib": 4.0, "isFirmware": false},
+                {"region": "calibration", "label": "校准区", "color": "#EC4899", "kib": 4.0, "isFirmware": false},
+                {"region": "logs", "label": "日志区", "color": "#EF4444", "kib": 4.0, "isFirmware": false},
                 {"region": "rv32", "label": "应用固件", "color": "#0EA5E9", "kib": 324.0, "usedKib": 279.2, "isFirmware": true},
                 {"region": "package-a", "label": "升级包 A", "color": "#14B8A6", "kib": 324.0, "isFirmware": false},
                 {"region": "package-b", "label": "升级包 B", "color": "#0D9488", "kib": 324.0, "isFirmware": false}

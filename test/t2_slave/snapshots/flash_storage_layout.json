@@ -16,12 +16,12 @@
       "board": "neo_75h",
       "flashLayout": {
         "backup": {
-          "fault-records": {
-            "address": 135135232,
+          "calibration": {
+            "address": 135004160,
             "maxBytes": 131072
           },
-          "motion-calibration": {
-            "address": 135004160,
+          "logs": {
+            "address": 135135232,
             "maxBytes": 131072
           },
           "parameters": {
@@ -68,34 +68,34 @@
       "mcu": "STM32H745"
     },
     "YITA_100P_C": {
-      "board": "ytd-hpm5e3y",
+      "board": "yita_100p_c",
       "flashLayout": {
         "backup": {
-          "fault-records": {
-            "address": 2147532800,
+          "calibration": {
+            "address": 2147520512,
             "maxBytes": 4096
           },
-          "motion-calibration": {
-            "address": 2147528704,
+          "logs": {
+            "address": 2147524608,
             "maxBytes": 4096
           },
           "parameters": {
-            "address": 2147524608,
+            "address": 2147516416,
             "maxBytes": 4096
           }
         },
         "bootloader": {
           "journalA": {
-            "address": 2147516416,
+            "address": 2147508224,
             "maxBytes": 4096
           },
           "journalB": {
-            "address": 2147520512,
+            "address": 2147512320,
             "maxBytes": 4096
           },
           "loader": {
             "address": 2147483648,
-            "maxBytes": 32768
+            "maxBytes": 24576
           },
           "packageA": {
             "address": 2147868672,
@@ -107,12 +107,12 @@
           }
         },
         "parameters": {
-          "address": 2147524608,
+          "address": 2147516416,
           "maxBytes": 4096
         },
         "rv32": {
-          "address": 2147536896,
-          "maxBytes": 331776
+          "address": 2147528704,
+          "maxBytes": 339968
         }
       },
       "mcu": "HPM5E3Y"

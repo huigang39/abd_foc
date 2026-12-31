@@ -53,10 +53,7 @@ fn sdo_category_table() -> &'static HashMap<u16, SdoParamCategory> {
         };
         let mut seq = 0usize;
         for sec in sections {
-            let page_id = sec["displayPage"]
-                .as_str()
-                .or_else(|| sec["page"].as_str())
-                .unwrap_or("");
+            let page_id = sec["page"].as_str().unwrap_or("");
             let (page_order, layer_title, page_title, icon) = sdo_page_meta(page_id);
             let section_title = sec["title"].as_str().unwrap_or(page_title).to_owned();
             for item in sec["items"].as_array().into_iter().flatten() {
@@ -732,17 +729,19 @@ pub(super) fn database_fingerprint(seeds: &[ModelSeed], devices_dir: Option<&Pat
     if let Some(db_path) = db_path {
         hash_meta(&mut h, &db_path);
         hash_meta(&mut h, &db_path.with_extension("sqlite3-wal"));
+        hash_meta(&mut h, &db_path.with_extension("sqlite3-shm"));
         if db_path.is_file()
             && let Ok(db) = open_ro_db(&db_path)
         {
             for sql in [
                 "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM model_docs WHERE deleted_at IS NULL",
                 "SELECT COUNT(*), COALESCE(MAX(updated_at), 0) FROM units WHERE deleted_at IS NULL",
-                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM sessions WHERE deleted_at IS NULL",
-                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM events",
-                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM snapshots",
-                "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM runs",
-                "SELECT COUNT(*), COALESCE(SUM(nrows), 0) FROM blocks",
+                "SELECT COUNT(*), COALESCE(MAX(updated_at), 0) FROM sessions WHERE deleted_at IS NULL",
+                "SELECT COALESCE(SUM(blocks_total), 0), COALESCE(SUM(samples), 0) FROM sessions WHERE deleted_at IS NULL",
+                "SELECT COALESCE(MAX(id), 0), COALESCE(MAX(session_id), 0) FROM events",
+                "SELECT COALESCE(MAX(id), 0), COALESCE(MAX(session_id), 0) FROM snapshots",
+                "SELECT COALESCE(MAX(id), 0), COALESCE(MAX(session_id), 0) FROM runs",
+                "SELECT COALESCE(MAX(id), 0), COALESCE(MAX(first_row), 0) FROM blocks",
             ] {
                 if let Ok((a, b)) = db.query_row(sql, [], |row| {
                     Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
@@ -912,7 +911,7 @@ fn scan_single_model(
         .unwrap_or("");
     let board_model = if raw_board_name.starts_with("NEO_") {
         strip_neo_board_suffix(raw_board_name).to_owned()
-    } else if !raw_board_model.is_empty() && !raw_board_model.eq_ignore_ascii_case("NEO") {
+    } else if !raw_board_model.is_empty() && !raw_board_model.eq_ignore_ascii_case("FFTAI") {
         raw_board_model.to_owned()
     } else if !raw_board_name.is_empty() {
         raw_board_name.to_owned()
@@ -1052,7 +1051,6 @@ fn format_torque_sensor_label(raw: &str) -> String {
         "MC_TOR_SENSOR_KW" | "KW" => "坤维".into(),
         "MC_TOR_SENSOR_LD" | "LD" => "蓝点".into(),
         "MC_TOR_SENSOR_SMH" | "SMH" => "三木禾".into(),
-        "MC_TOR_SENSOR_XH" | "XH" => "星汇".into(),
         other => other
             .strip_prefix("MC_TOR_SENSOR_")
             .unwrap_or(other)
@@ -3437,7 +3435,7 @@ fn resolve_sdo_enum_label(code: u16, val: &Value) -> Option<&'static str> {
             2 => Some("动态滞回"),
             _ => None,
         },
-        0x210A | 0x3103 | 0x4202 => match id {
+        0x2106 | 0x2108 | 0x3103 | 0x4202 => match id {
             0 => Some("关闭"),
             1 => Some("开启"),
             _ => None,
@@ -3816,7 +3814,7 @@ mod tests {
             "name": name,
             "board": {
                 "mcu": mcu,
-                "boardModel": "NEO",
+                "boardModel": "FFTAI",
                 "power": { "busVoltageV": 48.0, "ratedCurrentA": 10.0, "maxCurrentA": 30.0 }
             },
             "actuator": {
@@ -4272,14 +4270,14 @@ mod tests {
             {"id": "sdo.1401", "index": "0x1401", "name": "力矩传感器型号", "value": 1.0, "unit": ""},
             {"id": "sdo.1404", "index": "0x1404", "name": "上报补偿 (0关 1记忆 2滞回)", "value": 0.0, "unit": ""},
             {"id": "sdo.1404", "index": "0x1404", "name": "上报补偿 (0关 1记忆 2滞回)", "value": 2, "unit": ""},
-            {"id": "sdo.210A", "index": "0x210A", "name": "每次使能前采集零偏", "value": 0, "unit": ""},
+            {"id": "sdo.2106", "index": "0x2106", "name": "每次使能前采集零偏", "value": 0, "unit": ""},
             {"id": "sdo.3103", "index": "0x3103", "name": "电压前馈", "value": 1, "unit": ""},
             {"id": "sdo.4202", "index": "0x4202", "name": "力矩闭环", "value": 1, "unit": ""},
             {"id": "sdo.6101", "index": "0x6101", "name": "观测器", "value": 2.0, "unit": ""},
             {"id": "sdo.6102", "index": "0x6102", "name": "零速启动", "value": 1.0, "unit": ""},
             {"id": "sdo.4207", "index": "0x4207", "name": "指令低通(0 关闭)", "value": 0.0, "unit": "Hz"},
             {"id": "sdo.4208", "index": "0x4208", "name": "测量低通(0 默认200)", "value": 200.0, "unit": "Hz"},
-            {"id": "sdo.6203", "index": "0x6203", "name": "补偿变化率(0 自动)", "value": 128.0, "unit": "N*m/s"},
+            {"id": "sdo.420E", "index": "0x420E", "name": "DOB 变化率限幅(0 自动)", "value": 128.0, "unit": "N*m/s"},
             {"id": "sdo.7301", "index": "0x7301", "name": "力矩比例增益(0 关闭)", "value": 0.0, "unit": ""},
             {"id": "sdo.9202", "index": "0x9202", "name": "校准速度", "value": 0.5, "unit": "rad/s"}
         ])
@@ -4305,7 +4303,7 @@ mod tests {
                 ("零速启动", "高频注入"),
                 ("指令低通", "0"),
                 ("测量低通", "200"),
-                ("补偿变化率", "128"),
+                ("DOB 变化率限幅", "128"),
                 ("力矩比例增益", "0"),
                 ("校准速度", "0.5"),
             ]

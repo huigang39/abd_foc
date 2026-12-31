@@ -4,7 +4,7 @@ use crate::transport::profile::MailboxTargetRoute;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::BTreeMap,
     path::{Path, PathBuf},
 };
 
@@ -64,36 +64,6 @@ impl<T: CanBusIo + ?Sized> CanBusIo for Box<T> {
 
     fn receive_classic(&mut self, timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
         (**self).receive_classic(timeout_ms)
-    }
-}
-
-#[derive(Default)]
-pub struct MemoryCanBus {
-    pub tx_frames: Vec<CanFdFrame>,
-    pub rx_queue: VecDeque<CanFdFrame>,
-}
-
-impl CanBusIo for MemoryCanBus {
-    fn clear_rx(&mut self) {
-        self.rx_queue.clear();
-    }
-
-    fn send_classic(&mut self, id: u32, extended: bool, payload: &[u8]) -> Result<(), String> {
-        if payload.len() > 8 {
-            return Err("经典 CAN 2.0 帧负载长度超过 8 字节".into());
-        }
-        self.tx_frames.push(CanFdFrame {
-            id,
-            extended,
-            brs: false,
-            data: payload.to_vec(),
-            timestamp_us: 0,
-        });
-        Ok(())
-    }
-
-    fn receive_classic(&mut self, _timeout_ms: i32) -> Result<Vec<CanFdFrame>, String> {
-        Ok(self.rx_queue.drain(..).collect())
     }
 }
 

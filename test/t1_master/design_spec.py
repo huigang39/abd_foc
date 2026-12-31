@@ -63,6 +63,33 @@ RAW_REGISTER_RE = re.compile(r"\b(?:0x3800[0-9A-Fa-f]{4}|0x080[0-9A-Fa-f]{5}|FLA
 
 
 class DesignSpecificationGate(TestCase):
+    def test_project_options_has_no_hidden_fields(self) -> None:
+        catalog_path = ROOT / "master" / "m2_rtcode" / "catalog" / "project_options.json"
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        violations = []
+
+        def walk(node: object, path: str = "") -> None:
+            if isinstance(node, dict):
+                for key in ("hidden", "validateHidden"):
+                    if key in node:
+                        violations.append(
+                            f"[设计规范违规] master/m2_rtcode/catalog/project_options.json: "
+                            f"{path or '<root>'} 不得包含 '{key}' (必须满足所见即所得)."
+                        )
+                for k, v in node.items():
+                    walk(v, f"{path}.{k}" if path else k)
+            elif isinstance(node, list):
+                for idx, item in enumerate(node):
+                    tag = (
+                        item.get("key") or item.get("id") or str(idx)
+                        if isinstance(item, dict)
+                        else str(idx)
+                    )
+                    walk(item, f"{path}[{tag}]")
+
+        walk(catalog)
+        self.assertEqual(violations, [], "\n".join(violations))
+
     def test_project_files_follow_design_contracts(self) -> None:
         catalog = json.loads(
             (ROOT / "master" / "m2_rtcode" / "catalog" / "project_options.json").read_text(encoding="utf-8")
@@ -117,14 +144,13 @@ class DesignSpecificationGate(TestCase):
                 f"[设计规范违规] master/workbench/workbench.rtstudio.json: "
                 f"算法与应用分组顺序必须严格为 {expected_algo_app}, 实际为 {algo_app_order}."
             )
-        for page_entry in wb.get("pages", []):
-            rel_file = page_entry.get("file", "")
-            page_path = ROOT / "master" / "workbench" / rel_file
-            if not page_path.is_file():
-                violations.append(
-                    f"[设计规范违规] master/workbench/workbench.rtstudio.json: 页面文件不存在 {rel_file}."
-                )
-                continue
+        page_files = sorted((ROOT / "master" / "workbench" / "pages").glob("*.json"))
+        if not page_files:
+            violations.append(
+                "[设计规范违规] master/workbench/pages: 页面目录为空."
+            )
+        for page_path in page_files:
+            rel_file = f"pages/{page_path.name}"
             raw_text = page_path.read_text(encoding="utf-8")
             m = RAW_REGISTER_RE.search(raw_text)
             if m is not None:

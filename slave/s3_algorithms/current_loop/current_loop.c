@@ -8,6 +8,8 @@
 #include <string.h>
 
 FAST_FUNC NOINLINE static void off(CurrentLoopState *realtime) {
+    realtime->sample.output.id_a = 0.0f;
+    realtime->sample.output.iq_a = 0.0f;
     realtime->sample.output.input_power_w = 0.0f;
     realtime->input_power_w = 0.0f;
     realtime->prev_power_v_alpha_v = 0.0f;
@@ -39,8 +41,6 @@ FAST_FUNC NOINLINE static void off(CurrentLoopState *realtime) {
     realtime->dt_current_alpha_a = 0.0f;
     realtime->dt_current_beta_a = 0.0f;
     realtime->dt_current_ready = false;
-    realtime->observer_v_err_alpha_v = 0.0f;
-    realtime->observer_v_err_beta_v = 0.0f;
     realtime->observer_blending = false;
     realtime->observer_decim = 0;
     realtime->observer_acc_us = 0;
@@ -165,11 +165,23 @@ measure_current(CurrentLoopState *realtime, CurrentVector phase, float sine, flo
     realtime->sample.output.iq_a = -sine * phase.alpha_a + cosine * phase.beta_a;
 }
 
-FAST_FUNC static void update_input_power(CurrentLoopState *realtime,
-                                         CurrentVector phase_current,
-                                         float v_alpha_v,
-                                         float v_beta_v,
-                                         float dt) {
+#define INPUT_POWER_LPF_TAU_S 0.002f
+#define DEADTIME_CURRENT_LPF_TAU_S 0.00012f
+#define DQ_CURRENT_LPF_TAU_S 0.0005f
+#define CLARKE_ONE_THIRD 0.3333333432674408f
+
+NOINLINE COLD_FUNC static void current_loop_cache_lpf_weights(CurrentLoopState *realtime,
+                                                              float dt) {
+    realtime->cached_w_power = dt / (INPUT_POWER_LPF_TAU_S + dt);
+    realtime->cached_w_dt = dt / (DEADTIME_CURRENT_LPF_TAU_S + dt);
+    realtime->cached_w_iq = dt / (DQ_CURRENT_LPF_TAU_S + dt);
+    realtime->cached_lpf_dt = dt;
+}
+
+FAST_FUNC NOINLINE static void update_input_power(CurrentLoopState *realtime,
+                                                  CurrentVector phase_current,
+                                                  float v_alpha_v,
+                                                  float v_beta_v) {
     const float avg_va = realtime->power_prev_ready
                              ? 0.5f * (realtime->prev_power_v_alpha_v + v_alpha_v)
                              : v_alpha_v;
@@ -186,8 +198,8 @@ FAST_FUNC static void update_input_power(CurrentLoopState *realtime,
         realtime->input_power_w = inst_power_w;
         realtime->input_power_valid = true;
     } else {
-        const float w_p = dt / (0.002f + dt);
-        realtime->input_power_w += w_p * (inst_power_w - realtime->input_power_w);
+        realtime->input_power_w +=
+            realtime->cached_w_power * (inst_power_w - realtime->input_power_w);
     }
     realtime->sample.output.input_power_w = realtime->input_power_w;
 }
@@ -618,8 +630,6 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                           fminf(2.5f,
                                 v_meas_beta - realtime->observer_cmd_lpf_beta_v -
                                     realtime->observer_v_dc_beta_v));
-                realtime->observer_v_err_alpha_v = v_err_alpha;
-                realtime->observer_v_err_beta_v = v_err_beta;
                 const float obs_velocity_abs =
                     fabsf(run_sliding ? realtime->sliding_mode_observer.velocity_rad_s
                                       : realtime->flux_observer.velocity_rad_s);
@@ -672,28 +682,12 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         const float limit = ref->current.current_limit_a;
         const float squared = alpha * alpha + beta * beta;
         if (!friction->tracking) {
-            friction->count = 0;
             friction->overcurrent_us = 0u;
-            friction->peak_squared_a = 0;
             friction->velocity_rad_s = ref->electrical_velocity_rad_s;
             friction->tracking = true;
         }
         friction->velocity_rad_s += (float)control_elapsed / (8000.f + control_elapsed) *
                                     (ref->electrical_velocity_rad_s - friction->velocity_rad_s);
-        friction->peak_squared_a = fmaxf(friction->peak_squared_a, squared);
-        friction->samples[friction->count++ % FRICTION_HISTORY] =
-            (FrictionCurrentSample){sample_frame->now_us,
-                                    sample_frame->motor_sample_us,
-                                    alpha,
-                                    beta,
-                                    ref->iq_a,
-                                    sample_frame->motor_angle_rad,
-                                    ref->electrical_velocity_rad_s,
-                                    friction->velocity_rad_s,
-                                    previous.duty[0],
-                                    previous.duty[1],
-                                    previous.duty[2],
-                                    sample_frame->bus_v};
         if (!ref->sensorless) {
             const float soft = limit * 1.15f + fminf(0.35f, 0.35f * limit);
             const float hard = limit * 1.5f + fminf(1.0f, limit);
@@ -709,22 +703,6 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         }
     }
     if (!enabled || realtime->sample.friction_overcurrent) {
-        if (ref->forced || sample_frame->motor_valid) {
-            const float angle =
-                ref->forced ? ref->angle_rad + realtime->forced_angle_rad
-                            : current_feedback_electrical_angle(sample_frame->motor_angle_rad,
-                                                                ref->encoder_direction,
-                                                                drive_config->pole_pairs,
-                                                                ref->electrical_offset_rad);
-            if (isfinite(angle)) {
-                float sine, cosine;
-                angle_sincos(angle, &sine, &cosine);
-                measure_current(realtime, phase_current, sine, cosine);
-            }
-        } else {
-            realtime->sample.output.id_a = phase_current.alpha_a;
-            realtime->sample.output.iq_a = phase_current.beta_a;
-        }
         realtime->divider_count = 0;
         realtime->current_dt_s = 0;
         off(realtime);
@@ -766,6 +744,8 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     realtime->sample.sound_available_a = 0;
     const float dt = realtime->current_dt_s;
     realtime->current_dt_s = 0;
+    if (realtime->cached_lpf_dt != dt)
+        current_loop_cache_lpf_weights(realtime, dt);
     if (!realtime->have_ref_angle || ref->angle_rad != realtime->last_ref_angle_rad) {
         realtime->last_ref_angle_rad = ref->angle_rad;
         realtime->have_ref_angle = true;
@@ -871,8 +851,18 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             profiler_isr_end(PROFILER_ISR_CURRENT, current_started);
             return;
         }
+        float meas_angle = angle;
+        if (ref->short_circuit && ref->status.alignment_ready && sample_frame->motor_valid &&
+            isfinite(sample_frame->motor_angle_rad)) {
+            const float enc_angle = current_feedback_electrical_angle(sample_frame->motor_angle_rad,
+                                                                      ref->encoder_direction,
+                                                                      drive_config->pole_pairs,
+                                                                      ref->electrical_offset_rad);
+            if (isfinite(enc_angle))
+                meas_angle = enc_angle;
+        }
         float sine, cosine;
-        angle_sincos(angle, &sine, &cosine);
+        angle_sincos(meas_angle, &sine, &cosine);
         measure_current(realtime, phase_current, sine, cosine);
         if (drive_config->phase_current_protection_enabled && (action_mask & FAULT_CURRENT) &&
             phase_trip_limit_a > 0.0f && diagnostic_monitor->phase_peak_a > phase_trip_limit_a) {
@@ -927,10 +917,10 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                 return;
             }
             const float *duty_v = realtime->sample.output.duty;
-            const float va_v = sample_frame->bus_v * (2.0f * duty_v[0] - duty_v[1] - duty_v[2]) *
-                               0.3333333432674408f;
+            const float va_v =
+                sample_frame->bus_v * (2.0f * duty_v[0] - duty_v[1] - duty_v[2]) * CLARKE_ONE_THIRD;
             const float vb_v = sample_frame->bus_v * (duty_v[1] - duty_v[2]) * MATH_INV_SQRT3;
-            update_input_power(realtime, phase_current, va_v, vb_v, dt);
+            update_input_power(realtime, phase_current, va_v, vb_v);
         }
         realtime->observer_dt_comp_alpha_v = 0.0f;
         realtime->observer_dt_comp_beta_v = 0.0f;
@@ -970,7 +960,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             realtime->dt_current_beta_a = controller_phase.beta_a;
             realtime->dt_current_ready = true;
         } else {
-            const float w_dt = dt / (0.00012f + dt);
+            const float w_dt = realtime->cached_w_dt;
             realtime->dt_current_alpha_a +=
                 w_dt * (controller_phase.alpha_a - realtime->dt_current_alpha_a);
             realtime->dt_current_beta_a +=
@@ -1072,22 +1062,16 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
     }
     {
         const float *duty_p = realtime->sample.output.duty;
-        const float va_p =
-            sample_frame->bus_v * (2.0f * duty_p[0] - duty_p[1] - duty_p[2]) * 0.3333333432674408f -
-            dt_comp_alpha_v;
-        const float vb_p =
-            sample_frame->bus_v * (duty_p[1] - duty_p[2]) * MATH_INV_SQRT3 - dt_comp_beta_v;
-        update_input_power(realtime, phase_current, va_p, vb_p, dt);
-    }
-    if (ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active) {
-        const float *duty_out = realtime->sample.output.duty;
-        const float applied_a = sample_frame->bus_v *
-                                (2.0f * duty_out[0] - duty_out[1] - duty_out[2]) *
-                                0.3333333432674408f;
-        const float applied_b = sample_frame->bus_v * (duty_out[1] - duty_out[2]) * MATH_INV_SQRT3;
-        hfi_observer_record_fundamental_voltage(&realtime->sensorless.hfi,
-                                                applied_a - dt_comp_alpha_v - sensorless_alpha_v,
-                                                applied_b - dt_comp_beta_v - sensorless_beta_v);
+        const float applied_a =
+            sample_frame->bus_v * (2.0f * duty_p[0] - duty_p[1] - duty_p[2]) * CLARKE_ONE_THIRD;
+        const float applied_b = sample_frame->bus_v * (duty_p[1] - duty_p[2]) * MATH_INV_SQRT3;
+        const float va_p = applied_a - dt_comp_alpha_v;
+        const float vb_p = applied_b - dt_comp_beta_v;
+        update_input_power(realtime, phase_current, va_p, vb_p);
+        if (ref->sensorless && ref->sensorless_config.startup && realtime->sensorless.hfi_active) {
+            hfi_observer_record_fundamental_voltage(
+                &realtime->sensorless.hfi, va_p - sensorless_alpha_v, vb_p - sensorless_beta_v);
+        }
     }
     if (ref->friction_calibration)
         realtime->sample.modulation_fraction =
@@ -1107,7 +1091,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         realtime->sample.iq_filtered_a = pair_iq;
         realtime->sample.filtered_current_valid = true;
     } else {
-        const float w_iq = dt / (0.0005f + dt);
+        const float w_iq = realtime->cached_w_iq;
         realtime->sample.id_filtered_a += w_iq * (pair_id - realtime->sample.id_filtered_a);
         realtime->sample.iq_filtered_a += w_iq * (pair_iq - realtime->sample.iq_filtered_a);
     }

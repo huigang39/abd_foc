@@ -904,7 +904,7 @@ def run_sil_e2e(bin_dir: Path, project_path: Path) -> None:
             )
 
             scope.call("scope.configure", {"path": str(scope_profile)})
-            link.call("device.configure", {"transport": "virtual", "sampleHz": float(suite["defaults"]["sampleHz"])})
+            link.call("device.configure", {"transport": "virtual", "sampleHz": 200.0})
             link.call("test.virtual_config", {"calibrationTicks": 6})
             conn_res = link.call("device.connect", {"deviceSn": "SIL-E2E-001"})["result"]
             assert conn_res["connected"] is True, conn_res

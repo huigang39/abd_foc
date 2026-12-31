@@ -125,24 +125,24 @@ const FIELDS: &[Field] = &[
     field!("adc", "adcRailPercent", "ADC 量程边界", "%", 0.2, 0.001, 10.0, Policy),
     field!("timing", "controlIrqIntervalLimitPercent", "FOC 中断最大间隔", "%", 150.0, 100.0, 200.0, Module),
     field!("timing", "focMaxOverruns", "FOC 最大超时次数", "次", 3.0, 1.0, 100.0, Config("/foc_max_overruns")),
-    field!("calibration_0308", "sensorLockMs", "运行锁定保持", "ms", 100.0, 50.0, 3000.0, Config("/sensorless/lock_us")),
-    field!("calibration_0308", "sensorTimeoutMs", "启动锁定超时", "ms", 10000.0, 1000.0, 30000.0, Config("/sensorless/timeout_us")),
-    field!("calibration_0308", "sensorAngleRad", "锁定相角偏差", "rad", 1.2, 0.01, 1.57, Define("SENSOR_ANGLE_RAD", Float)),
-    field!("calibration_0308", "sensorVelocityRatio", "锁定转速偏差比", "", 0.2, 0.01, 0.5, Define("SENSOR_VELOCITY_RATIO", Float)),
-    field!("calibration_0308", "sensorVelocityFloor", "锁定转速容差下限", "rad/s", 10.0, 0.1, 50.0, Define("SENSOR_VELOCITY_FLOOR", Float)),
-    field!("calibration_0308", "encoderLockS", "校准锁定等待下限", "s", 5.0, 0.1, 60.0, Define("ENCODER_LOCK_S", Float)),
-    field!("calibration_0308", "encoderLockRad", "校准相角偏差", "rad", 1.4, 0.01, 1.57, Define("ENCODER_LOCK_RAD", Float)),
-    field!("calibration_0308", "encoderLockRatio", "校准转速偏差比", "", 0.1, 0.01, 0.5, Define("ENCODER_LOCK_RATIO", Float)),
-    field!("calibration_0309", "sensorLostMs", "运行失锁持续时间", "ms", 10.0, 1.0, 100.0, Define("SENSOR_LOST_US", Millis)),
-    field!("calibration_0309", "encoderOvervelocityFactor", "校准转速上限倍数", "倍", 2.0, 1.01, 2.0, Define("ENCODER_OVERVELOCITY_FACTOR", Float)),
-    field!("calibration_030c", "hfiContrast", "极性对比度下限", "", 0.02, 0.02, 0.5, Config("/sensorless/hfi/polarity_contrast")),
-    field!("calibration_030c", "hfiSignal", "解调信号下限", "A", 0.003, 0.0001, 1.0, Config("/sensorless/hfi/signal_floor_a")),
-    field!("calibration_030c", "hfiLockMs", "注入锁定保持", "ms", 100.0, 50.0, 1000.0, Config("/sensorless/hfi/lock_us")),
-    field!("calibration_030c", "hfiTimeoutMs", "注入锁定超时", "ms", 3000.0, 1000.0, 10000.0, Config("/sensorless/hfi/timeout_us")),
-    field!("calibration_0408", "encoderQueryMs", "查询应答超时", "ms", 1000.0, 1.0, 5000.0, Define("ENCODER_QUERY_US", Millis)),
-    field!("calibration_0409", "encoderTxMs", "发送超时", "ms", 100.0, 1.0, 1000.0, Define("ENCODER_TX_US", Millis)),
-    field!("calibration_040d", "encoderSingleS", "单轴流程超时", "s", 180.0, 6.0, 1800.0, Define("ENCODER_SINGLE_US", Seconds)),
-    field!("calibration_040d", "encoderBothS", "双轴流程超时", "s", 360.0, 6.0, 1800.0, Define("ENCODER_BOTH_US", Seconds)),
+    field!("calibration_6201", "sensorLockMs", "运行锁定保持", "ms", 100.0, 50.0, 3000.0, Config("/sensorless/lock_us")),
+    field!("calibration_6201", "sensorTimeoutMs", "启动锁定超时", "ms", 10000.0, 1000.0, 30000.0, Config("/sensorless/timeout_us")),
+    field!("calibration_6201", "sensorAngleRad", "锁定相角偏差", "rad", 1.2, 0.01, 1.57, Define("SENSOR_ANGLE_RAD", Float)),
+    field!("calibration_6201", "sensorVelocityRatio", "锁定转速偏差比", "", 0.2, 0.01, 0.5, Define("SENSOR_VELOCITY_RATIO", Float)),
+    field!("calibration_6201", "sensorVelocityFloor", "锁定转速容差下限", "rad/s", 10.0, 0.1, 50.0, Define("SENSOR_VELOCITY_FLOOR", Float)),
+    field!("calibration_6201", "encoderLockS", "校准锁定等待下限", "s", 5.0, 0.1, 60.0, Define("ENCODER_LOCK_S", Float)),
+    field!("calibration_6201", "encoderLockRad", "校准相角偏差", "rad", 1.4, 0.01, 1.57, Define("ENCODER_LOCK_RAD", Float)),
+    field!("calibration_6201", "encoderLockRatio", "校准转速偏差比", "", 0.1, 0.01, 0.5, Define("ENCODER_LOCK_RATIO", Float)),
+    field!("calibration_6202", "sensorLostMs", "运行失锁持续时间", "ms", 10.0, 1.0, 100.0, Define("SENSOR_LOST_US", Millis)),
+    field!("calibration_6202", "encoderOvervelocityFactor", "校准转速上限倍数", "倍", 2.0, 1.01, 2.0, Define("ENCODER_OVERVELOCITY_FACTOR", Float)),
+    field!("calibration_6205", "hfiContrast", "极性对比度下限", "", 0.02, 0.02, 0.5, Config("/sensorless/hfi/polarity_contrast")),
+    field!("calibration_6205", "hfiSignal", "解调信号下限", "A", 0.003, 0.0001, 1.0, Config("/sensorless/hfi/signal_floor_a")),
+    field!("calibration_6205", "hfiLockMs", "注入锁定保持", "ms", 100.0, 50.0, 1000.0, Config("/sensorless/hfi/lock_us")),
+    field!("calibration_6205", "hfiTimeoutMs", "注入锁定超时", "ms", 3000.0, 1000.0, 10000.0, Config("/sensorless/hfi/timeout_us")),
+    field!("calibration_ff01", "encoderQueryMs", "查询应答超时", "ms", 1000.0, 1.0, 5000.0, Define("ENCODER_QUERY_US", Millis)),
+    field!("calibration_ff02", "encoderTxMs", "发送超时", "ms", 100.0, 1.0, 1000.0, Define("ENCODER_TX_US", Millis)),
+    field!("calibration_ff06", "encoderSingleS", "单轴流程超时", "s", 180.0, 6.0, 1800.0, Define("ENCODER_SINGLE_US", Seconds)),
+    field!("calibration_ff06", "encoderBothS", "双轴流程超时", "s", 360.0, 6.0, 1800.0, Define("ENCODER_BOTH_US", Seconds)),
     field!("calibration_travel", "angleMinTravel", "最小电角度行程", "rad", 0.000001, 0.000001, 3.0, Define("ANGLE_MIN_TRAVEL", Float)),
     field!("calibration_angle", "calibrationRepeatDeg", "同向偏差上限", "°", 30.0, 0.1, 90.0, Policy),
     field!("calibration_angle", "calibrationReverseDeg", "正反向偏差上限", "°", 90.0, 0.1, 180.0, Policy),
@@ -150,68 +150,68 @@ const FIELDS: &[Field] = &[
     field!("calibration_output", "calibrationOutputMinRatio", "输出轴行程下限比", "", 0.25, 0.001, 1.0, Policy),
     field!("calibration_output", "calibrationOutputMaxRatio", "输出轴行程上限比", "", 4.0, 1.0, 10.0, Policy),
     field!("calibration_coherence", "calibrationCoherence", "测量一致性下限", "", 0.5, 0.1, 1.0, Policy),
-    field!("calibration_0413", "angleWaitMs", "反馈无效持续时间", "ms", 5.0, 0.1, 100.0, Define("ANGLE_WAIT_US", Millis)),
-    field!("calibration_0601", "frictionReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("FRICTION_READY_US", Millis)),
-    field!("calibration_0601", "frictionIdleVelocity", "启动速度上限", "rad/s", 0.02, 0.0001, 0.02, Define("FRICTION_IDLE_VELOCITY", Float)),
-    field!("calibration_0601", "frictionIdleCurrent", "启动电流限幅", "A", 0.1, 0.001, 0.1, Define("FRICTION_IDLE_CURRENT", Float)),
-    field!("calibration_0602", "frictionTimeS", "单温点辨识超时", "s", 600.0, 10.0, 2000.0, Config("/friction_identification/timeout_us")),
-    field!("calibration_0602", "frictionStepMs", "任务间隔上限", "ms", 20.0, 1.0, 20.0, Define("FRICTION_STEP_US", Millis)),
-    field!("calibration_0602", "frictionReleaseMs", "归零降流超时", "ms", 2000.0, 10.0, 10000.0, Define("FRICTION_RELEASE_US", Millis)),
-    field!("calibration_0602", "frictionIdleMs", "停稳等待超时", "ms", 25000.0, 500.0, 120000.0, Define("FRICTION_IDLE_US", Millis)),
-    field!("calibration_0603", "frictionVelocityFactor", "速度上限倍数", "倍", 1.5, 1.0, 1.5, Define("FRICTION_VELOCITY_FACTOR", Float)),
-    field!("calibration_0603", "frictionVelocityMargin", "速度附加裕量", "rad/s", 0.02, 0.0, 0.02, Define("FRICTION_VELOCITY_MARGIN", Float)),
-    field!("calibration_0603", "frictionStallMs", "预热堵转持续时间", "ms", 1500.0, 100.0, 1500.0, Define("FRICTION_STALL_US", Millis)),
-    field!("calibration_0603", "frictionStallVelocity", "预热堵转速度", "rad/s", 0.08, 0.01, 0.2, Define("FRICTION_STALL_VELOCITY", Float)),
-    field!("calibration_0603", "frictionTopupMax", "补充预热速度上限", "rad/s", 0.77, 0.1, 0.77, Define("FRICTION_TOPUP_MAX", Float)),
-    field!("calibration_0604", "frictionFeedbackMs", "位置反馈最大间隔", "ms", 20.0, 1.0, 20.0, Define("FRICTION_FEEDBACK_US", Millis)),
-    field!("calibration_0605", "frictionSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/friction_identification/settle_us")),
-    field!("calibration_0605", "frictionSampleMs", "采样时长", "ms", 2000.0, 500.0, 10000.0, Config("/friction_identification/sample_us")),
-    field!("calibration_0605", "frictionMinSamples", "最少采样点数", "点", 50.0, 10.0, 10000.0, Define("FRICTION_MIN_SAMPLES", Count)),
-    field!("calibration_0605", "frictionVelocityTolerance", "稳态速度偏差比", "", 0.25, 0.001, 0.5, Define("FRICTION_VELOCITY_TOLERANCE", Float)),
-    field!("calibration_0605", "frictionDeviationFactor", "电流波动残差倍数", "倍", 2.0, 0.1, 5.0, Define("FRICTION_DEVIATION_FACTOR", Float)),
-    field!("calibration_0605", "frictionAdjustS", "稳定等待下限", "s", 30.0, 1.0, 120.0, Define("FRICTION_ADJUST_US", Seconds)),
-    field!("calibration_0606", "frictionPeakFactor", "峰值残差倍数", "倍", 3.0, 1.0, 10.0, Define("FRICTION_PEAK_FACTOR", Float)),
-    field!("calibration_0607", "frictionResidualA", "拟合残差上限", "A", 0.15, 0.0001, 5.0, Config("/friction_identification/residual_a")),
-    field!("calibration_0608", "frictionRampS", "单次静摩擦启动超时", "s", 12.0, 1.0, 12.0, Define("FRICTION_RAMP_US", Seconds)),
-    field!("calibration_0608", "frictionStartRad", "静摩擦启动位移阈值", "rad", 0.001, 0.00001, 0.01, Define("FRICTION_START_RAD", Double)),
-    field!("calibration_0608", "frictionStartVelocity", "静摩擦启动速度阈值", "rad/s", 0.002, 0.0001, 0.02, Define("FRICTION_START_VELOCITY", Float)),
-    field!("calibration_0609", "frictionSpread", "静摩擦启动电流偏差比", "", 0.25, 0.001, 1.0, Define("FRICTION_SPREAD", Float)),
-    field!("calibration_0609", "frictionSpreadFactor", "静摩擦启动电流残差倍数", "倍", 2.0, 0.1, 5.0, Define("FRICTION_SPREAD_FACTOR", Float)),
-    field!("calibration_060a", "frictionHeatS", "预热总超时", "s", 1800.0, 30.0, 1800.0, Define("FRICTION_HEAT_US", Seconds)),
-    field!("calibration_060a", "frictionOverC", "预热超调上限", "°C", 8.0, 0.5, 8.0, Define("FRICTION_OVER_C", Float)),
-    field!("calibration_060d", "frictionSoakS", "温度稳定超时", "s", 60.0, 21.0, 600.0, Define("FRICTION_SOAK_US", Seconds)),
-    field!("calibration_060d", "frictionSoakMinS", "最短温度稳定时间", "s", 20.0, 1.0, 300.0, Define("FRICTION_SOAK_MIN_US", Seconds)),
-    field!("calibration_060d", "frictionStableS", "稳定持续时间", "s", 5.0, 1.0, 60.0, Define("FRICTION_STABLE_US", Seconds)),
-    field!("calibration_060d", "frictionSoakRate", "温升速率容差", "°C/s", 0.02, 0.001, 0.2, Define("FRICTION_SOAK_RATE", Float)),
-    field!("calibration_060e", "frictionBandC", "温点允许偏差 (±)", "°C", 10.0, 1.0, 10.0, Define("FRICTION_BAND_C", Float)),
-    field!("calibration_050c", "harmonicReducerTorqueRippleReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_READY_US", Millis)),
-    field!("calibration_050c", "harmonicReducerTorqueRippleDataMs", "数据时差上限", "ms", 5.0, 0.1, 5.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_DATA_US", Millis)),
-    field!("calibration_050d", "harmonicReducerTorqueRippleStepMs", "采样间隔上限", "ms", 20.0, 1.0, 20.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_US", Millis)),
-    field!("calibration_050e", "harmonicReducerTorqueRippleTimeS", "扫描超时", "s", 1800.0, 1.0, 1999.0, Config("/harmonic_reducer_torque_ripple_identification/timeout_us")),
-    field!("calibration_050e", "harmonicReducerTorqueRippleSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/harmonic_reducer_torque_ripple_identification/settle_us")),
-    field!("calibration_050e", "harmonicReducerTorqueRippleMeanRatio", "平均速度偏差比", "", 0.1, 0.001, 0.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MEAN_RATIO", Float)),
-    field!("calibration_050e", "harmonicReducerTorqueRippleVelocityRatio", "瞬时速度偏差比", "", 0.35, 0.001, 0.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_VELOCITY_RATIO", Float)),
-    field!("calibration_050f", "harmonicReducerTorqueRippleMaxFactor", "速度上限倍数", "倍", 2.5, 1.0, 2.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MAX_FACTOR", Float)),
-    field!("calibration_050f", "harmonicReducerTorqueRippleMinLimit", "速度阈值下限", "rad/s", 0.2, 0.01, 0.2, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MIN_LIMIT", Float)),
-    field!("calibration_0510", "harmonicReducerTorqueRippleBinSamples", "每格最少采样点数", "点", 3.0, 1.0, 100.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_BIN_SAMPLES", Count)),
-    field!("calibration_0510", "harmonicReducerTorqueRippleStepTurns", "最高阶采样跨度", "周", 0.45, 0.01, 0.45, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_TURNS", Double)),
-    field!("calibration_0511", "harmonicReducerTorqueRippleResidualNm", "拟合残差上限", "N·m", 0.3, 0.0001, 10.0, Config("/harmonic_reducer_torque_ripple_identification/residual_nm")),
-    field!("calibration_0511", "harmonicReducerTorqueRippleAmplitude", "幅值占力矩限幅比", "", 1.0, 0.001, 1.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_AMPLITUDE", Double)),
-    field!("calibration_0501", "zeroVelocity", "停稳速度上限", "rad/s", 0.1, 0.000001, 0.1, Config("/torque/zero/max_velocity_rad_s")),
-    field!("calibration_0501", "zeroVelocityPeak", "瞬时速度倍数", "倍", 10.0, 1.0, 10.0, Define("ZERO_VELOCITY_PEAK", Float)),
-    field!("calibration_0503", "zeroTimeoutS", "校准超时", "s", 600.0, 1.0, 2000.0, Config("/torque/zero/timeout_us")),
-    field!("calibration_0503", "zeroStepMs", "任务间隔上限", "ms", 20.0, 1.0, 20.0, Define("ZERO_STEP_US", Millis)),
-    field!("calibration_0503", "zeroSettleMs", "停稳保持时间", "ms", 5000.0, 100.0, 60000.0, Config("/torque/zero/settle_us")),
-    field!("calibration_0504", "zeroTolerance", "回位容差", "rad", 0.005, 0.000001, 0.024, Config("/torque/zero/position_tolerance_rad")),
-    field!("calibration_0505", "zeroFrameMs", "力矩反馈超时", "ms", 20.0, 1.0, 20.0, Define("ZERO_FRAME_US", Millis)),
-    field!("calibration_0506", "zeroStd", "标准差上限", "N·m", 0.02, 0.000001, 1.0, Config("/torque/zero/max_std_nm")),
-    field!("calibration_0507", "zeroDrift", "漂移斜率上限", "N·m/s", 0.02, 0.000001, 1.0, Config("/torque/zero/max_drift_nm")),
-    field!("calibration_0508", "zeroGap", "正反向差值上限", "N·m", 0.1, 0.000001, 10.0, Config("/torque/zero/pair_gap_nm")),
-    field!("calibration_0509", "zeroRepeat", "零点极差上限", "N·m", 0.02, 0.000001, 1.0, Config("/torque/zero/repeat_nm")),
-    field!("calibration_0509", "zeroDirection", "同向极差上限", "N·m", 0.04, 0.000001, 1.0, Config("/torque/zero/direction_repeat_nm")),
-    field!("calibration_050a", "zeroCurrent", "零电流判定上限", "A", 0.05, 0.0001, 0.05, Config("/torque/zero/sample_current_a")),
-    field!("calibration_050a", "zeroCurrentPeak", "瞬时电流倍数", "倍", 3.0, 1.0, 3.0, Define("ZERO_CURRENT_PEAK", Float)),
-    field!("calibration_050b", "zeroRecoil", "回弹修正占差值比", "", 0.5, 0.01, 0.5, Define("ZERO_RECOIL", Float)),
+    field!("calibration_ff26", "angleWaitMs", "反馈无效持续时间", "ms", 5.0, 0.1, 100.0, Define("ANGLE_WAIT_US", Millis)),
+    field!("calibration_ff41", "frictionReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("FRICTION_READY_US", Millis)),
+    field!("calibration_ff41", "frictionIdleVelocity", "启动速度上限", "rad/s", 0.02, 0.0001, 0.02, Define("FRICTION_IDLE_VELOCITY", Float)),
+    field!("calibration_ff41", "frictionIdleCurrent", "启动电流限幅", "A", 0.1, 0.001, 0.1, Define("FRICTION_IDLE_CURRENT", Float)),
+    field!("calibration_ff42", "frictionTimeS", "单温点辨识超时", "s", 600.0, 10.0, 2000.0, Config("/friction_identification/timeout_us")),
+    field!("calibration_ff42", "frictionStepMs", "任务间隔上限", "ms", 20.0, 1.0, 20.0, Define("FRICTION_STEP_US", Millis)),
+    field!("calibration_ff42", "frictionReleaseMs", "归零降流超时", "ms", 2000.0, 10.0, 10000.0, Define("FRICTION_RELEASE_US", Millis)),
+    field!("calibration_ff42", "frictionIdleMs", "停稳等待超时", "ms", 25000.0, 500.0, 120000.0, Define("FRICTION_IDLE_US", Millis)),
+    field!("calibration_ff43", "frictionVelocityFactor", "速度上限倍数", "倍", 1.5, 1.0, 1.5, Define("FRICTION_VELOCITY_FACTOR", Float)),
+    field!("calibration_ff43", "frictionVelocityMargin", "速度附加裕量", "rad/s", 0.02, 0.0, 0.02, Define("FRICTION_VELOCITY_MARGIN", Float)),
+    field!("calibration_ff43", "frictionStallMs", "预热堵转持续时间", "ms", 1500.0, 100.0, 1500.0, Define("FRICTION_STALL_US", Millis)),
+    field!("calibration_ff43", "frictionStallVelocity", "预热堵转速度", "rad/s", 0.08, 0.01, 0.2, Define("FRICTION_STALL_VELOCITY", Float)),
+    field!("calibration_ff43", "frictionTopupMax", "补充预热速度上限", "rad/s", 0.77, 0.1, 0.77, Define("FRICTION_TOPUP_MAX", Float)),
+    field!("calibration_ff44", "frictionFeedbackMs", "位置反馈最大间隔", "ms", 20.0, 1.0, 20.0, Define("FRICTION_FEEDBACK_US", Millis)),
+    field!("calibration_ff45", "frictionSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/friction_identification/settle_us")),
+    field!("calibration_ff45", "frictionSampleMs", "采样时长", "ms", 2000.0, 500.0, 10000.0, Config("/friction_identification/sample_us")),
+    field!("calibration_ff45", "frictionMinSamples", "最少采样点数", "点", 50.0, 10.0, 10000.0, Define("FRICTION_MIN_SAMPLES", Count)),
+    field!("calibration_ff45", "frictionVelocityTolerance", "稳态速度偏差比", "", 0.25, 0.001, 0.5, Define("FRICTION_VELOCITY_TOLERANCE", Float)),
+    field!("calibration_ff45", "frictionDeviationFactor", "电流波动残差倍数", "倍", 2.0, 0.1, 5.0, Define("FRICTION_DEVIATION_FACTOR", Float)),
+    field!("calibration_ff45", "frictionAdjustS", "稳定等待下限", "s", 30.0, 1.0, 120.0, Define("FRICTION_ADJUST_US", Seconds)),
+    field!("calibration_ff46", "frictionPeakFactor", "峰值残差倍数", "倍", 3.0, 1.0, 10.0, Define("FRICTION_PEAK_FACTOR", Float)),
+    field!("calibration_ff47", "frictionResidualA", "拟合残差上限", "A", 0.15, 0.0001, 5.0, Config("/friction_identification/residual_a")),
+    field!("calibration_ff48", "frictionRampS", "单次静摩擦启动超时", "s", 12.0, 1.0, 12.0, Define("FRICTION_RAMP_US", Seconds)),
+    field!("calibration_ff48", "frictionStartRad", "静摩擦启动位移阈值", "rad", 0.001, 0.00001, 0.01, Define("FRICTION_START_RAD", Double)),
+    field!("calibration_ff48", "frictionStartVelocity", "静摩擦启动速度阈值", "rad/s", 0.002, 0.0001, 0.02, Define("FRICTION_START_VELOCITY", Float)),
+    field!("calibration_ff49", "frictionSpread", "静摩擦启动电流偏差比", "", 0.25, 0.001, 1.0, Define("FRICTION_SPREAD", Float)),
+    field!("calibration_ff49", "frictionSpreadFactor", "静摩擦启动电流残差倍数", "倍", 2.0, 0.1, 5.0, Define("FRICTION_SPREAD_FACTOR", Float)),
+    field!("calibration_ff4a", "frictionHeatS", "预热总超时", "s", 1800.0, 30.0, 1800.0, Define("FRICTION_HEAT_US", Seconds)),
+    field!("calibration_ff4a", "frictionOverC", "预热超调上限", "°C", 8.0, 0.5, 8.0, Define("FRICTION_OVER_C", Float)),
+    field!("calibration_ff4d", "frictionSoakS", "温度稳定超时", "s", 60.0, 21.0, 600.0, Define("FRICTION_SOAK_US", Seconds)),
+    field!("calibration_ff4d", "frictionSoakMinS", "最短温度稳定时间", "s", 20.0, 1.0, 300.0, Define("FRICTION_SOAK_MIN_US", Seconds)),
+    field!("calibration_ff4d", "frictionStableS", "稳定持续时间", "s", 5.0, 1.0, 60.0, Define("FRICTION_STABLE_US", Seconds)),
+    field!("calibration_ff4d", "frictionSoakRate", "温升速率容差", "°C/s", 0.02, 0.001, 0.2, Define("FRICTION_SOAK_RATE", Float)),
+    field!("calibration_ff4e", "frictionBandC", "温点允许偏差 (±)", "°C", 10.0, 1.0, 10.0, Define("FRICTION_BAND_C", Float)),
+    field!("calibration_ff61", "harmonicReducerTorqueRippleReadyMs", "启动准备超时", "ms", 2000.0, 10.0, 10000.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_READY_US", Millis)),
+    field!("calibration_ff61", "harmonicReducerTorqueRippleDataMs", "数据时差上限", "ms", 5.0, 0.1, 5.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_DATA_US", Millis)),
+    field!("calibration_ff62", "harmonicReducerTorqueRippleStepMs", "采样间隔上限", "ms", 20.0, 1.0, 20.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_US", Millis)),
+    field!("calibration_ff63", "harmonicReducerTorqueRippleTimeS", "扫描超时", "s", 1800.0, 1.0, 1999.0, Config("/harmonic_reducer_torque_ripple_identification/timeout_us")),
+    field!("calibration_ff63", "harmonicReducerTorqueRippleSettleMs", "稳定保持时间", "ms", 1500.0, 100.0, 10000.0, Config("/harmonic_reducer_torque_ripple_identification/settle_us")),
+    field!("calibration_ff63", "harmonicReducerTorqueRippleMeanRatio", "平均速度偏差比", "", 0.1, 0.001, 0.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MEAN_RATIO", Float)),
+    field!("calibration_ff63", "harmonicReducerTorqueRippleVelocityRatio", "瞬时速度偏差比", "", 0.35, 0.001, 0.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_VELOCITY_RATIO", Float)),
+    field!("calibration_ff64", "harmonicReducerTorqueRippleMaxFactor", "速度上限倍数", "倍", 2.5, 1.0, 2.5, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MAX_FACTOR", Float)),
+    field!("calibration_ff64", "harmonicReducerTorqueRippleMinLimit", "速度阈值下限", "rad/s", 0.2, 0.01, 0.2, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_MIN_LIMIT", Float)),
+    field!("calibration_ff65", "harmonicReducerTorqueRippleBinSamples", "每格最少采样点数", "点", 3.0, 1.0, 100.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_BIN_SAMPLES", Count)),
+    field!("calibration_ff65", "harmonicReducerTorqueRippleStepTurns", "最高阶采样跨度", "周", 0.45, 0.01, 0.45, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_STEP_TURNS", Double)),
+    field!("calibration_ff66", "harmonicReducerTorqueRippleResidualNm", "拟合残差上限", "N·m", 0.3, 0.0001, 10.0, Config("/harmonic_reducer_torque_ripple_identification/residual_nm")),
+    field!("calibration_ff66", "harmonicReducerTorqueRippleAmplitude", "幅值占力矩限幅比", "", 1.0, 0.001, 1.0, Define("HARMONIC_REDUCER_TORQUE_RIPPLE_AMPLITUDE", Double)),
+    field!("calibration_ff81", "zeroVelocity", "停稳速度上限", "rad/s", 0.1, 0.000001, 0.1, Config("/torque/zero/max_velocity_rad_s")),
+    field!("calibration_ff81", "zeroVelocityPeak", "瞬时速度倍数", "倍", 10.0, 1.0, 10.0, Define("ZERO_VELOCITY_PEAK", Float)),
+    field!("calibration_ff83", "zeroTimeoutS", "校准超时", "s", 600.0, 1.0, 2000.0, Config("/torque/zero/timeout_us")),
+    field!("calibration_ff83", "zeroStepMs", "任务间隔上限", "ms", 20.0, 1.0, 20.0, Define("ZERO_STEP_US", Millis)),
+    field!("calibration_ff83", "zeroSettleMs", "停稳保持时间", "ms", 5000.0, 100.0, 60000.0, Config("/torque/zero/settle_us")),
+    field!("calibration_ff84", "zeroTolerance", "回位容差", "rad", 0.005, 0.000001, 0.024, Config("/torque/zero/position_tolerance_rad")),
+    field!("calibration_ff85", "zeroFrameMs", "力矩反馈超时", "ms", 20.0, 1.0, 20.0, Define("ZERO_FRAME_US", Millis)),
+    field!("calibration_ff86", "zeroStd", "标准差上限", "N·m", 0.02, 0.000001, 1.0, Config("/torque/zero/max_std_nm")),
+    field!("calibration_ff87", "zeroDrift", "漂移斜率上限", "N·m/s", 0.02, 0.000001, 1.0, Config("/torque/zero/max_drift_nm")),
+    field!("calibration_ff88", "zeroGap", "正反向差值上限", "N·m", 0.1, 0.000001, 10.0, Config("/torque/zero/pair_gap_nm")),
+    field!("calibration_ff89", "zeroRepeat", "零点极差上限", "N·m", 0.02, 0.000001, 1.0, Config("/torque/zero/repeat_nm")),
+    field!("calibration_ff89", "zeroDirection", "同向极差上限", "N·m", 0.04, 0.000001, 1.0, Config("/torque/zero/direction_repeat_nm")),
+    field!("calibration_ff8a", "zeroCurrent", "零电流判定上限", "A", 0.05, 0.0001, 0.05, Config("/torque/zero/sample_current_a")),
+    field!("calibration_ff8a", "zeroCurrentPeak", "瞬时电流倍数", "倍", 3.0, 1.0, 3.0, Define("ZERO_CURRENT_PEAK", Float)),
+    field!("calibration_ff8b", "zeroRecoil", "回弹修正占差值比", "", 0.5, 0.01, 0.5, Define("ZERO_RECOIL", Float)),
 ];
 
 fn reaction_sensor(project: &Value) -> bool {
@@ -270,7 +270,7 @@ impl Field {
     }
 
     fn visible(&self, project: &Value) -> bool {
-        if matches!(self.kind, "calibration_0308" | "calibration_0309") {
+        if matches!(self.kind, "calibration_6201" | "calibration_6202") {
             if self.key.starts_with("encoder") {
                 return calibration_faults::procedure_enabled(project, "motor_encoder_nonlinear")
                     && crate::generator::foc_flux::calibration_selected(project)
@@ -356,29 +356,29 @@ fn sdo_id_for_field(kind: &str, key: &str) -> Option<u16> {
 fn is_harmonic_reducer_torque_ripple_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "calibration_050c"
-            | "calibration_050d"
-            | "calibration_050e"
-            | "calibration_050f"
-            | "calibration_0510"
-            | "calibration_0511"
+        "calibration_ff61"
+            | "calibration_ff62"
+            | "calibration_ff63"
+            | "calibration_ff64"
+            | "calibration_ff65"
+            | "calibration_ff66"
     )
 }
 
 fn is_zero_kind(kind: &str) -> bool {
     matches!(
         kind,
-        "calibration_0501"
-            | "calibration_0502"
-            | "calibration_0503"
-            | "calibration_0504"
-            | "calibration_0505"
-            | "calibration_0506"
-            | "calibration_0507"
-            | "calibration_0508"
-            | "calibration_0509"
-            | "calibration_050a"
-            | "calibration_050b"
+        "calibration_ff81"
+            | "calibration_ff82"
+            | "calibration_ff83"
+            | "calibration_ff84"
+            | "calibration_ff85"
+            | "calibration_ff86"
+            | "calibration_ff87"
+            | "calibration_ff88"
+            | "calibration_ff89"
+            | "calibration_ff8a"
+            | "calibration_ff8b"
     )
 }
 
@@ -392,14 +392,14 @@ fn fault_limit_group(kind: &str) -> &'static str {
         "phase_current_offset" => "零偏保护",
         "adc" => "ADC 采样",
         "timing" => "时序保护",
-        "calibration_0308" | "calibration_0309" | "calibration_030c" => "无感控制",
-        "calibration_0408" | "calibration_0409" | "calibration_040d" => "编码器校准",
+        "calibration_6201" | "calibration_6202" | "calibration_6205" => "无感控制",
+        "calibration_ff01" | "calibration_ff02" | "calibration_ff06" => "编码器校准",
         "calibration_travel"
         | "calibration_angle"
         | "calibration_output"
         | "calibration_coherence"
-        | "calibration_0413" => "电角度零位校准",
-        k if k.starts_with("calibration_06") => "摩擦与齿槽辨识",
+        | "calibration_ff26" => "电角度零位校准",
+        k if k.starts_with("calibration_ff4") => "摩擦与齿槽辨识",
         k if is_harmonic_reducer_torque_ripple_kind(k) => "谐波减速机力矩倍频辨识",
         k if is_zero_kind(k) => "力矩传感器零位校准",
         _ => "故障保护",
@@ -472,21 +472,21 @@ pub(crate) fn sdo_entries(config: &Value) -> Vec<FaultLimitSdo> {
         let active = match f.kind {
             "phase_loss" => phase_loss,
             "timing" => has_mask("timing"),
-            "calibration_0308" | "calibration_0309" => {
+            "calibration_6201" | "calibration_6202" => {
                 if f.key.starts_with("encoder") {
                     obs_cal
                 } else {
                     sensorless
                 }
             }
-            "calibration_030c" => sensorless,
-            "calibration_0408" | "calibration_0409" | "calibration_040d" => enc_cal,
+            "calibration_6205" => sensorless,
+            "calibration_ff01" | "calibration_ff02" | "calibration_ff06" => enc_cal,
             "calibration_travel"
             | "calibration_angle"
             | "calibration_output"
             | "calibration_coherence"
-            | "calibration_0413" => elec_cal,
-            k if k.starts_with("calibration_06") => fric_cal,
+            | "calibration_ff26" => elec_cal,
+            k if k.starts_with("calibration_ff4") => fric_cal,
             k if is_harmonic_reducer_torque_ripple_kind(k) => harmonic_reducer_torque_ripple_cal,
             k if is_zero_kind(k) => zero_cal,
             _ => false,
@@ -506,7 +506,7 @@ pub(crate) fn sdo_entries(config: &Value) -> Vec<FaultLimitSdo> {
                 };
                 let reboot = matches!(
                     f.kind,
-                    "calibration_0408" | "calibration_0409" | "calibration_040d"
+                    "calibration_ff01" | "calibration_ff02" | "calibration_ff06"
                 );
                 (
                     format!("detection_limits.{}", define_field_name(name)),

@@ -34,8 +34,10 @@ static bool torque_zero_control_update(DriveState *drive, TorqueMotion motion, b
         return false;
     const DriveOutput *output = &drive->sample.output;
     const bool output_axis = config->zero_output_encoder;
-    const float limit_a =
-        fminf(drive->config.calibration_current_a, drive->config.current.current_limit_a);
+    const float configured_current_a = config->zero.current_a > 0.0f
+                                           ? config->zero.current_a
+                                           : drive->config.calibration_current_a;
+    const float limit_a = fminf(configured_current_a, drive->config.current.current_limit_a);
     TorqueZeroInput input = {.now_us = frame->now_us,
                              .sequence = frame->load_torque_sequence,
                              .position_rad = output_axis ? drive->sample.output_position_rad

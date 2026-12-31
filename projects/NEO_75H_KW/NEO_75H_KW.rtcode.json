@@ -9,7 +9,7 @@
     "presetId": "neo_75h",
     "id": "neo_75h",
     "name": "NEO_75H",
-    "boardModel": "NEO",
+    "boardModel": "FFTAI",
     "vendor": "st",
     "mcu": "STM32H745",
     "power": {
@@ -85,7 +85,7 @@
       },
       {
         "id": "ADC1",
-        "name": "U相电流",
+        "name": "U 相电流",
         "kind": "adc",
         "instance": "ADC1",
         "pins": {
@@ -101,7 +101,7 @@
       },
       {
         "id": "ADC2",
-        "name": "V相电流",
+        "name": "V 相电流",
         "kind": "adc",
         "instance": "ADC2",
         "pins": {
@@ -117,7 +117,7 @@
       },
       {
         "id": "ADC3",
-        "name": "W相电流",
+        "name": "W 相电流",
         "kind": "adc",
         "instance": "ADC3",
         "pins": {
@@ -241,8 +241,7 @@
       "pwmHz": 20000,
       "currentLoopDivider": 1,
       "adcBits": 14,
-      "deadtimeNs": 500,
-      "hardwareTripCapability": "absent"
+      "deadtimeNs": 500
     },
     "driverChips": {
       "gateDriverCapability": "present",
@@ -358,7 +357,6 @@
         "outputEncoderAngleDomain": "mechanical",
         "outputEncoderBits": 19,
         "outputEncoderCountsPerRev": 524288,
-        "outputEncoderDirection": "positive",
         "outputEncoderTiming": "fast",
         "outputEncoderRateHz": 20000,
         "outputEncoderTimeoutUs": 250,
@@ -369,7 +367,6 @@
         "torqueSensorModel": "MC_TOR_SENSOR_KW",
         "torqueSensorInterface": "rs485",
         "torqueSensorUnit": "nm",
-        "torqueSensorTiming": "periodic",
         "torqueSensorBitrate": 256000,
         "torqueSensorGain": -1.0,
         "enabled": true,
@@ -504,20 +501,12 @@
           "positionKp": 5,
           "pdKp": 2,
           "pdKd": 0.2,
-          "positionFeedback": "motor_reduction",
-          "activeMode": "velocity",
-          "commandSource": "local",
-          "controlLoopSchemaVersion": 2,
-          "velocityFeedback": {
-            "motor_reduction": {
-              "method": "pll",
-              "bandwidthHz": 50,
-              "filterHz": null
-            }
-          },
           "torqueKt": 1.0,
           "torqueKs": 0.0,
           "torqueKv": 30.0,
+          "torqueDobGain": 1,
+          "torqueDobCutoffHz": 10,
+          "torqueDobLimitNm": 30,
           "torqueLimitNm": 50.0,
           "torqueSlewNmS": 400,
           "torqueReferenceCutoffHz": 0,
@@ -528,7 +517,8 @@
           "torqueDivider": 1,
           "velocityDivider": 1,
           "positionDivider": 1,
-          "pdDivider": 1
+          "pdDivider": 1,
+          "velocityFeedbackMethod": "pll"
         }
       },
       "app-communication": {
@@ -551,12 +541,6 @@
         "enabled": true,
         "parameters": {
           "procedures": [
-            "motor_encoder_nonlinear",
-            "electrical_zero",
-            "friction",
-            "harmonic_reducer_torque_ripple"
-          ],
-          "enabledProcedures": [
             "motor_encoder_nonlinear",
             "electrical_zero",
             "friction",
@@ -587,10 +571,6 @@
       "app-fault": {
         "enabled": true,
         "parameters": {
-          "busVoltageProtectionEnabled": true,
-          "phaseCurrentProtectionEnabled": true,
-          "faultAction": "disable",
-          "controlIrqBudgetPercent": 80.0,
           "controlIrqIntervalLimitPercent": 150.0
         }
       },
@@ -622,19 +602,6 @@
               "routing": {},
               "parameters": {
                 "pllBandwidthHz": 50
-              }
-            },
-            {
-              "id": "torque_dob",
-              "type": "torque_dob",
-              "name": "负载力矩扰动观测器",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "cutoffHz": 10,
-                "gain": 1,
-                "limitNm": 30
               }
             }
           ],
@@ -676,6 +643,25 @@
               "parameters": {
                 "cutoffHz": 20
               }
+            },
+            {
+              "id": "harmonic_reducer_load_torque_motor_velocity_notch",
+              "type": "harmonic_reducer_load_torque_motor_velocity_notch",
+              "name": "谐波减速机力矩倍频动态陷波器",
+              "compiled": true,
+              "enabled": true,
+              "routing": {},
+              "parameters": {
+                "multiplier1": 2,
+                "multiplier2": 4,
+                "multiplier3": null,
+                "multiplier4": null,
+                "multiplier5": null,
+                "multiplier6": null,
+                "multiplier7": null,
+                "multiplier8": null,
+                "q": 5
+              }
             }
           ]
         }
@@ -710,22 +696,6 @@
               "parameters": {
                 "gain": 1,
                 "limitNm": 1
-              }
-            },
-            {
-              "id": "vibration_damping",
-              "type": "vibration_damping",
-              "name": "振动抑制",
-              "compiled": true,
-              "enabled": true,
-              "routing": {},
-              "parameters": {
-                "gain": 0,
-                "rateGain": 0.003,
-                "velocityGain": 45,
-                "highpassHz": 1,
-                "lowpassHz": 55,
-                "limitNm": 8
               }
             },
             {
@@ -769,7 +739,7 @@
             "bank1-sector4"
           ]
         },
-        "motion-calibration": {
+        "calibration": {
           "bankId": "internal-flash-1",
           "sectorRange": [
             "bank1-sector6",
@@ -783,7 +753,7 @@
             "bank1-sector5"
           ]
         },
-        "fault-records": {
+        "logs": {
           "bankId": "internal-flash-1",
           "sectorRange": [
             "bank1-sector7",
@@ -1047,7 +1017,7 @@
         }
       },
       {
-        "id": "fault-calibration_0501",
+        "id": "fault-calibration_ff81",
         "name": "标零前未停稳",
         "source": "algo-calibration",
         "action": "stop",
@@ -1055,11 +1025,11 @@
         "recovery": "command",
         "description": "标零开始前执行器尚未停稳",
         "detection": {
-          "kind": "calibration_0501"
+          "kind": "calibration_ff81"
         }
       },
       {
-        "id": "fault-calibration_0502",
+        "id": "fault-calibration_ff82",
         "name": "标零启动条件不满足",
         "source": "algo-calibration",
         "action": "stop",
@@ -1067,11 +1037,11 @@
         "recovery": "command",
         "description": "标零启动条件不满足，请检查配置、传感器反馈和撤流状态",
         "detection": {
-          "kind": "calibration_0502"
+          "kind": "calibration_ff82"
         }
       },
       {
-        "id": "fault-calibration_0503",
+        "id": "fault-calibration_ff83",
         "name": "运动或采样超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1079,11 +1049,11 @@
         "recovery": "command",
         "description": "运动或采样超时",
         "detection": {
-          "kind": "calibration_0503"
+          "kind": "calibration_ff83"
         }
       },
       {
-        "id": "fault-calibration_0504",
+        "id": "fault-calibration_ff84",
         "name": "未稳定回到标零位置",
         "source": "algo-calibration",
         "action": "stop",
@@ -1091,11 +1061,11 @@
         "recovery": "command",
         "description": "未稳定回到标零采样位置",
         "detection": {
-          "kind": "calibration_0504"
+          "kind": "calibration_ff84"
         }
       },
       {
-        "id": "fault-calibration_0505",
+        "id": "fault-calibration_ff85",
         "name": "编码器或力矩反馈无效",
         "source": "algo-calibration",
         "action": "stop",
@@ -1103,11 +1073,11 @@
         "recovery": "command",
         "description": "编码器或力矩传感器反馈无效",
         "detection": {
-          "kind": "calibration_0505"
+          "kind": "calibration_ff85"
         }
       },
       {
-        "id": "fault-calibration_0506",
+        "id": "fault-calibration_ff86",
         "name": "力矩采样波动过大",
         "source": "algo-calibration",
         "action": "stop",
@@ -1115,11 +1085,11 @@
         "recovery": "command",
         "description": "力矩采样波动过大",
         "detection": {
-          "kind": "calibration_0506"
+          "kind": "calibration_ff86"
         }
       },
       {
-        "id": "fault-calibration_0507",
+        "id": "fault-calibration_ff87",
         "name": "力矩采样持续漂移",
         "source": "algo-calibration",
         "action": "stop",
@@ -1127,11 +1097,11 @@
         "recovery": "command",
         "description": "力矩采样持续漂移",
         "detection": {
-          "kind": "calibration_0507"
+          "kind": "calibration_ff87"
         }
       },
       {
-        "id": "fault-calibration_0508",
+        "id": "fault-calibration_ff88",
         "name": "正反向力矩差值过大",
         "source": "algo-calibration",
         "action": "stop",
@@ -1139,11 +1109,11 @@
         "recovery": "command",
         "description": "正反方向的力矩差值过大",
         "detection": {
-          "kind": "calibration_0508"
+          "kind": "calibration_ff88"
         }
       },
       {
-        "id": "fault-calibration_0509",
+        "id": "fault-calibration_ff89",
         "name": "多次标零结果不一致",
         "source": "algo-calibration",
         "action": "stop",
@@ -1151,11 +1121,11 @@
         "recovery": "command",
         "description": "多次标零结果不一致",
         "detection": {
-          "kind": "calibration_0509"
+          "kind": "calibration_ff89"
         }
       },
       {
-        "id": "fault-calibration_050a",
+        "id": "fault-calibration_ff8a",
         "name": "采样未停稳或未撤流",
         "source": "algo-calibration",
         "action": "stop",
@@ -1163,11 +1133,11 @@
         "recovery": "command",
         "description": "采样时未保持停稳, 或 PWM, 电流未归零",
         "detection": {
-          "kind": "calibration_050a"
+          "kind": "calibration_ff8a"
         }
       },
       {
-        "id": "fault-calibration_050b",
+        "id": "fault-calibration_ff8b",
         "name": "回弹或零点重复性超限",
         "source": "algo-calibration",
         "action": "stop",
@@ -1175,7 +1145,7 @@
         "recovery": "command",
         "description": "撤力后回弹超出轴承滞回模型的有效范围，或修正后零点重复性不足",
         "detection": {
-          "kind": "calibration_050b"
+          "kind": "calibration_ff8b"
         }
       },
       {
@@ -1205,7 +1175,7 @@
         }
       },
       {
-        "id": "fault-calibration_0308",
+        "id": "fault-calibration_6201",
         "name": "无感控制锁定超时",
         "source": "app-fault",
         "action": "stop",
@@ -1213,11 +1183,11 @@
         "recovery": "command",
         "description": "无感控制锁定超时，未能在规定时间内稳定锁定",
         "detection": {
-          "kind": "calibration_0308"
+          "kind": "calibration_6201"
         }
       },
       {
-        "id": "fault-calibration_0309",
+        "id": "fault-calibration_6202",
         "name": "无感控制失锁或转速超差",
         "source": "app-fault",
         "action": "stop",
@@ -1225,11 +1195,11 @@
         "recovery": "command",
         "description": "无感控制失锁或转速超差",
         "detection": {
-          "kind": "calibration_0309"
+          "kind": "calibration_6202"
         }
       },
       {
-        "id": "fault-calibration_030a",
+        "id": "fault-calibration_6203",
         "name": "无感控制配置无效",
         "source": "app-fault",
         "action": "stop",
@@ -1237,11 +1207,11 @@
         "recovery": "command",
         "description": "无感控制配置无效，启动参数或高频注入参数未通过检查",
         "detection": {
-          "kind": "calibration_030a"
+          "kind": "calibration_6203"
         }
       },
       {
-        "id": "fault-calibration_030b",
+        "id": "fault-calibration_6204",
         "name": "无感控制输入无效",
         "source": "app-fault",
         "action": "stop",
@@ -1249,11 +1219,11 @@
         "recovery": "command",
         "description": "无感控制输入无效，控制周期、目标转速、电流指令或高频注入电流采样无效",
         "detection": {
-          "kind": "calibration_030b"
+          "kind": "calibration_6204"
         }
       },
       {
-        "id": "fault-calibration_030c",
+        "id": "fault-calibration_6205",
         "name": "高频注入极性辨识失败",
         "source": "app-fault",
         "action": "stop",
@@ -1261,7 +1231,7 @@
         "recovery": "command",
         "description": "无感控制高频注入极性辨识失败，正反向有效样本不足或电流响应对比度过低",
         "detection": {
-          "kind": "calibration_030c"
+          "kind": "calibration_6205"
         }
       },
       {
@@ -1339,7 +1309,7 @@
         }
       },
       {
-        "id": "fault-calibration_0401",
+        "id": "fault-calibration_ff11",
         "name": "气隙过近",
         "source": "algo-calibration",
         "action": "stop",
@@ -1347,11 +1317,11 @@
         "recovery": "command",
         "description": "气隙过近",
         "detection": {
-          "kind": "calibration_0401"
+          "kind": "calibration_ff11"
         }
       },
       {
-        "id": "fault-calibration_0402",
+        "id": "fault-calibration_ff12",
         "name": "气隙过远",
         "source": "algo-calibration",
         "action": "stop",
@@ -1359,11 +1329,11 @@
         "recovery": "command",
         "description": "气隙过远",
         "detection": {
-          "kind": "calibration_0402"
+          "kind": "calibration_ff12"
         }
       },
       {
-        "id": "fault-calibration_0403",
+        "id": "fault-calibration_ff13",
         "name": "正余弦幅值比例过低",
         "source": "algo-calibration",
         "action": "stop",
@@ -1371,11 +1341,11 @@
         "recovery": "command",
         "description": "正余弦幅值比例过低",
         "detection": {
-          "kind": "calibration_0403"
+          "kind": "calibration_ff13"
         }
       },
       {
-        "id": "fault-calibration_0404",
+        "id": "fault-calibration_ff14",
         "name": "主辅码道相对位置偏差过大",
         "source": "algo-calibration",
         "action": "stop",
@@ -1383,11 +1353,11 @@
         "recovery": "command",
         "description": "主辅码道相对位置偏差过大",
         "detection": {
-          "kind": "calibration_0404"
+          "kind": "calibration_ff14"
         }
       },
       {
-        "id": "fault-calibration_0405",
+        "id": "fault-calibration_ff15",
         "name": "主辅码道方向相反",
         "source": "algo-calibration",
         "action": "stop",
@@ -1395,11 +1365,11 @@
         "recovery": "command",
         "description": "主辅码道方向相反",
         "detection": {
-          "kind": "calibration_0405"
+          "kind": "calibration_ff15"
         }
       },
       {
-        "id": "fault-calibration_0406",
+        "id": "fault-calibration_ff16",
         "name": "转动方向未锁定",
         "source": "algo-calibration",
         "action": "stop",
@@ -1407,11 +1377,11 @@
         "recovery": "command",
         "description": "转动方向未锁定",
         "detection": {
-          "kind": "calibration_0406"
+          "kind": "calibration_ff16"
         }
       },
       {
-        "id": "fault-calibration_0407",
+        "id": "fault-calibration_ff17",
         "name": "编码器报告标定超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1419,11 +1389,11 @@
         "recovery": "command",
         "description": "编码器报告标定超时",
         "detection": {
-          "kind": "calibration_0407"
+          "kind": "calibration_ff17"
         }
       },
       {
-        "id": "fault-calibration_0408",
+        "id": "fault-calibration_ff01",
         "name": "状态查询超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1431,11 +1401,11 @@
         "recovery": "command",
         "description": "状态查询超时，查询状态或失败原因后超过 1 秒未收到完整回包",
         "detection": {
-          "kind": "calibration_0408"
+          "kind": "calibration_ff01"
         }
       },
       {
-        "id": "fault-calibration_0409",
+        "id": "fault-calibration_ff02",
         "name": "标定通信中断",
         "source": "algo-calibration",
         "action": "stop",
@@ -1443,11 +1413,11 @@
         "recovery": "command",
         "description": "标定通信中断或硬件服务无响应",
         "detection": {
-          "kind": "calibration_0409"
+          "kind": "calibration_ff02"
         }
       },
       {
-        "id": "fault-calibration_040a",
+        "id": "fault-calibration_ff03",
         "name": "标定帧校验失败",
         "source": "algo-calibration",
         "action": "stop",
@@ -1455,11 +1425,11 @@
         "recovery": "command",
         "description": "标定应答帧异或校验失败",
         "detection": {
-          "kind": "calibration_040a"
+          "kind": "calibration_ff03"
         }
       },
       {
-        "id": "fault-calibration_040b",
+        "id": "fault-calibration_ff04",
         "name": "标定应答异常",
         "source": "algo-calibration",
         "action": "stop",
@@ -1467,11 +1437,11 @@
         "recovery": "command",
         "description": "标定应答异常，命令不匹配、状态未知或失败原因无效",
         "detection": {
-          "kind": "calibration_040b"
+          "kind": "calibration_ff04"
         }
       },
       {
-        "id": "fault-calibration_040c",
+        "id": "fault-calibration_ff05",
         "name": "驱动或标定配置不可用",
         "source": "algo-calibration",
         "action": "stop",
@@ -1479,11 +1449,11 @@
         "recovery": "command",
         "description": "标定驱动不可用、启动请求被拒绝或标定配置无效",
         "detection": {
-          "kind": "calibration_040c"
+          "kind": "calibration_ff05"
         }
       },
       {
-        "id": "fault-calibration_040d",
+        "id": "fault-calibration_ff06",
         "name": "标定流程超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1491,7 +1461,7 @@
         "recovery": "command",
         "description": "标定流程超时，单轴限时 180 秒，双轴限时 360 秒",
         "detection": {
-          "kind": "calibration_040d"
+          "kind": "calibration_ff06"
         }
       },
       {
@@ -1555,7 +1525,7 @@
         }
       },
       {
-        "id": "fault-calibration_0413",
+        "id": "fault-calibration_ff26",
         "name": "编码器反馈持续无效",
         "source": "algo-calibration",
         "action": "stop",
@@ -1563,11 +1533,11 @@
         "recovery": "command",
         "description": "编码器反馈持续无效，请检查编码器通信",
         "detection": {
-          "kind": "calibration_0413"
+          "kind": "calibration_ff26"
         }
       },
       {
-        "id": "fault-calibration_0601",
+        "id": "fault-calibration_ff41",
         "name": "辨识启动条件不满足",
         "source": "algo-calibration",
         "action": "stop",
@@ -1575,11 +1545,11 @@
         "recovery": "command",
         "description": "启动条件不满足，请检查停机状态、编码器校准和辨识速度上限（至少 0.10 rad/s）",
         "detection": {
-          "kind": "calibration_0601"
+          "kind": "calibration_ff41"
         }
       },
       {
-        "id": "fault-calibration_0602",
+        "id": "fault-calibration_ff42",
         "name": "稳定采样超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1587,11 +1557,11 @@
         "recovery": "command",
         "description": "未能在规定时间内完成稳定采样",
         "detection": {
-          "kind": "calibration_0602"
+          "kind": "calibration_ff42"
         }
       },
       {
-        "id": "fault-calibration_0603",
+        "id": "fault-calibration_ff43",
         "name": "电流或速度超限",
         "source": "algo-calibration",
         "action": "stop",
@@ -1599,11 +1569,11 @@
         "recovery": "command",
         "description": "电流或速度超过辨识限制",
         "detection": {
-          "kind": "calibration_0603"
+          "kind": "calibration_ff43"
         }
       },
       {
-        "id": "fault-calibration_0604",
+        "id": "fault-calibration_ff44",
         "name": "编码器或电流反馈无效",
         "source": "algo-calibration",
         "action": "stop",
@@ -1611,11 +1581,11 @@
         "recovery": "command",
         "description": "编码器或电流反馈无效",
         "detection": {
-          "kind": "calibration_0604"
+          "kind": "calibration_ff44"
         }
       },
       {
-        "id": "fault-calibration_0605",
+        "id": "fault-calibration_ff45",
         "name": "稳定采样不足或波动过大",
         "source": "algo-calibration",
         "action": "stop",
@@ -1623,11 +1593,11 @@
         "recovery": "command",
         "description": "稳定采样不足或波动过大",
         "detection": {
-          "kind": "calibration_0605"
+          "kind": "calibration_ff45"
         }
       },
       {
-        "id": "fault-calibration_0606",
+        "id": "fault-calibration_ff46",
         "name": "摩擦模型拟合失败",
         "source": "algo-calibration",
         "action": "stop",
@@ -1635,11 +1605,11 @@
         "recovery": "command",
         "description": "未能拟合出有效的摩擦模型",
         "detection": {
-          "kind": "calibration_0606"
+          "kind": "calibration_ff46"
         }
       },
       {
-        "id": "fault-calibration_0607",
+        "id": "fault-calibration_ff47",
         "name": "正反转一致性或拟合误差超限",
         "source": "algo-calibration",
         "action": "stop",
@@ -1647,11 +1617,11 @@
         "recovery": "command",
         "description": "正反转一致性或拟合误差超出限制",
         "detection": {
-          "kind": "calibration_0607"
+          "kind": "calibration_ff47"
         }
       },
       {
-        "id": "fault-calibration_0608",
+        "id": "fault-calibration_ff48",
         "name": "静摩擦起动确认超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1659,11 +1629,11 @@
         "recovery": "command",
         "description": "静摩擦起动确认超时，12 秒内未检测到足够的同向位移，或撤流后回弹过大",
         "detection": {
-          "kind": "calibration_0608"
+          "kind": "calibration_ff48"
         }
       },
       {
-        "id": "fault-calibration_0609",
+        "id": "fault-calibration_ff49",
         "name": "静摩擦起动电流不一致",
         "source": "algo-calibration",
         "action": "stop",
@@ -1671,11 +1641,11 @@
         "recovery": "command",
         "description": "多次测得的静摩擦起动电流不一致",
         "detection": {
-          "kind": "calibration_0609"
+          "kind": "calibration_ff49"
         }
       },
       {
-        "id": "fault-calibration_060a",
+        "id": "fault-calibration_ff4a",
         "name": "温度异常或预热超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1683,11 +1653,11 @@
         "recovery": "command",
         "description": "温度反馈异常、达到温度保护边界或预热超时",
         "detection": {
-          "kind": "calibration_060a"
+          "kind": "calibration_ff4a"
         }
       },
       {
-        "id": "fault-calibration_060b",
+        "id": "fault-calibration_ff4b",
         "name": "温点辨识配置无效",
         "source": "algo-calibration",
         "action": "stop",
@@ -1695,11 +1665,11 @@
         "recovery": "command",
         "description": "温点辨识需要完整九档速度和有效的电阻、电流及温升率配置",
         "detection": {
-          "kind": "calibration_060b"
+          "kind": "calibration_ff4b"
         }
       },
       {
-        "id": "fault-calibration_060c",
+        "id": "fault-calibration_ff4c",
         "name": "LuGre 动态模型无效",
         "source": "algo-calibration",
         "action": "stop",
@@ -1707,11 +1677,11 @@
         "recovery": "command",
         "description": "该温点未获得有效的 LuGre 动态模型",
         "detection": {
-          "kind": "calibration_060c"
+          "kind": "calibration_ff4c"
         }
       },
       {
-        "id": "fault-calibration_060d",
+        "id": "fault-calibration_ff4d",
         "name": "均热超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1719,11 +1689,11 @@
         "recovery": "command",
         "description": "进入目标温区后 60 秒内未达到均热条件",
         "detection": {
-          "kind": "calibration_060d"
+          "kind": "calibration_ff4d"
         }
       },
       {
-        "id": "fault-calibration_060e",
+        "id": "fault-calibration_ff4e",
         "name": "绕组温度高于所选温区",
         "source": "algo-calibration",
         "action": "stop",
@@ -1731,11 +1701,11 @@
         "recovery": "command",
         "description": "当前绕组温度高于所选温区，请冷却后再启动",
         "detection": {
-          "kind": "calibration_060e"
+          "kind": "calibration_ff4e"
         }
       },
       {
-        "id": "fault-calibration_050c",
+        "id": "fault-calibration_ff61",
         "name": "启动条件或传感器数据无效",
         "source": "algo-calibration",
         "action": "stop",
@@ -1743,11 +1713,11 @@
         "recovery": "command",
         "description": "启动条件或原始传感器数据无效",
         "detection": {
-          "kind": "calibration_050c"
+          "kind": "calibration_ff61"
         }
       },
       {
-        "id": "fault-calibration_050d",
+        "id": "fault-calibration_ff62",
         "name": "采样间隔超限",
         "source": "algo-calibration",
         "action": "stop",
@@ -1755,11 +1725,11 @@
         "recovery": "command",
         "description": "采样间隔超限",
         "detection": {
-          "kind": "calibration_050d"
+          "kind": "calibration_ff62"
         }
       },
       {
-        "id": "fault-calibration_050e",
+        "id": "fault-calibration_ff63",
         "name": "正反转扫描超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -1767,11 +1737,11 @@
         "recovery": "command",
         "description": "正反转扫描超时",
         "detection": {
-          "kind": "calibration_050e"
+          "kind": "calibration_ff63"
         }
       },
       {
-        "id": "fault-calibration_050f",
+        "id": "fault-calibration_ff64",
         "name": "扫描速度超限",
         "source": "algo-calibration",
         "action": "stop",
@@ -1779,11 +1749,11 @@
         "recovery": "command",
         "description": "扫描速度超限",
         "detection": {
-          "kind": "calibration_050f"
+          "kind": "calibration_ff64"
         }
       },
       {
-        "id": "fault-calibration_0510",
+        "id": "fault-calibration_ff65",
         "name": "角度覆盖不足或阶次分离失败",
         "source": "algo-calibration",
         "action": "stop",
@@ -1791,11 +1761,11 @@
         "recovery": "command",
         "description": "正反向采样覆盖不足或无法分离各阶分量",
         "detection": {
-          "kind": "calibration_0510"
+          "kind": "calibration_ff65"
         }
       },
       {
-        "id": "fault-calibration_0511",
+        "id": "fault-calibration_ff66",
         "name": "拟合残差或补偿幅值超限",
         "source": "algo-calibration",
         "action": "stop",
@@ -1803,7 +1773,7 @@
         "recovery": "command",
         "description": "拟合残差或补偿幅值超限",
         "detection": {
-          "kind": "calibration_0511"
+          "kind": "calibration_ff66"
         }
       }
     ],

@@ -152,7 +152,8 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
     state->previous_beta_a = input->current_beta_a;
     const float alpha = state->stator_alpha_wb - config->inductance_q_h * input->current_alpha_a;
     const float beta = state->stator_beta_wb - config->inductance_q_h * input->current_beta_a;
-    const float magnitude = sqrtf(alpha * alpha + beta * beta);
+    const float mag_sq = alpha * alpha + beta * beta;
+    const float magnitude = sqrtf(mag_sq);
     if (!isfinite(magnitude) || !isfinite(emf_alpha) || !isfinite(emf_beta))
         return invalid(state, output);
     const float angle = magnitude > 0 ? observer_atan2(beta, alpha) : state->angle_rad;
@@ -174,17 +175,31 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
     const float vel_abs = fabsf(state->velocity_rad_s);
     if (state->magnitude_mean_wb <= 0.0f || !isfinite(state->magnitude_mean_wb))
         state->magnitude_mean_wb = active;
-    const float mag_w = fminf(0.05f, state->drift_step + 0.06f * vel_abs * dt);
+    const float mag_ref_min_ratio = 0.60f;
+    const float mag_ref_max_ratio = 1.40f;
+    const float mag_track_max_weight = 0.05f;
+    const float mag_track_vel_gain = 0.06f;
+    const float ecc_error_limit = 1.5f;
+    const float anchor_max_gain = 0.10f;
+    const float anchor_vel_gain = 0.22f;
+    const float center_max_gain = 0.16f;
+    const float center_vel_gain = 0.50f;
+    const float correction_limit = 0.24f;
+    const float mag_w =
+        fminf(mag_track_max_weight, state->drift_step + mag_track_vel_gain * vel_abs * dt);
     if (magnitude >= config->signal_floor_wb * 0.5f)
         state->magnitude_mean_wb += mag_w * (magnitude - state->magnitude_mean_wb);
-    const float ref_mag = fmaxf(active * 0.60f, fminf(active * 1.40f, state->magnitude_mean_wb));
-    const float ratio = magnitude / active;
-    const float ecc_ratio = magnitude / ref_mag;
-    const float ecc_err = fmaxf(-1.5f, fminf(1.5f, 1.0f - ecc_ratio * ecc_ratio));
-    const float anchor_gain = fmaxf(state->drift_step, fminf(0.10f, 0.22f * vel_abs * dt));
-    const float center_gain = fminf(0.16f, 0.50f * vel_abs * dt);
+    const float ref_mag = fmaxf(active * mag_ref_min_ratio,
+                                fminf(active * mag_ref_max_ratio, state->magnitude_mean_wb));
+    const float ratio_sq = mag_sq / (active * active);
+    const float ecc_ratio_sq = mag_sq / (ref_mag * ref_mag);
+    const float ecc_err = fmaxf(-ecc_error_limit, fminf(ecc_error_limit, 1.0f - ecc_ratio_sq));
+    const float anchor_gain =
+        fmaxf(state->drift_step, fminf(anchor_max_gain, anchor_vel_gain * vel_abs * dt));
+    const float center_gain = fminf(center_max_gain, center_vel_gain * vel_abs * dt);
     const float correction =
-        fmaxf(-0.24f, fminf(0.24f, anchor_gain * (1.0f - ratio * ratio) + center_gain * ecc_err));
+        fmaxf(-correction_limit,
+              fminf(correction_limit, anchor_gain * (1.0f - ratio_sq) + center_gain * ecc_err));
     state->stator_alpha_wb += correction * alpha;
     state->stator_beta_wb += correction * beta;
     const float bias_gate = fminf(1.0f, fmaxf(0.0f, (vel_abs - 20.0f) * 0.025f));
@@ -222,8 +237,11 @@ FAST_FUNC bool flux_observer_step(const FluxObserverConfig *config,
     if (!isfinite(state->angle_rad) || !isfinite(state->velocity_rad_s) ||
         !isfinite(state->emf_v) || !isfinite(state->bias_alpha_v) || !isfinite(state->bias_beta_v))
         return invalid(state, output);
-    const bool qualified = magnitude >= config->signal_floor_wb && ratio >= 0.55f &&
-                           ratio <= 1.45f && fabsf(phase_error) <= 0.75f &&
+    const float qualified_min_ratio_sq = 0.55f * 0.55f;
+    const float qualified_max_ratio_sq = 1.45f * 1.45f;
+    const bool qualified = magnitude >= config->signal_floor_wb &&
+                           ratio_sq >= qualified_min_ratio_sq &&
+                           ratio_sq <= qualified_max_ratio_sq && fabsf(phase_error) <= 0.75f &&
                            fabsf(state->velocity_rad_s) > state->minimum_velocity_rad_s &&
                            state->emf_v > state->minimum_emf_v;
     const uint32_t lock_step_us =

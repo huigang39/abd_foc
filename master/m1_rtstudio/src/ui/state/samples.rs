@@ -66,6 +66,7 @@ pub struct ScopeSampleBuffer {
     pub clear_seq: u64,
     pub truncated: bool,
     pub ring: PyramidRing,
+    channel_index: std::collections::HashMap<String, usize>,
 }
 
 impl Default for ScopeSampleBuffer {
@@ -90,6 +91,26 @@ impl ScopeSampleBuffer {
             clear_seq: 0,
             truncated: false,
             ring: PyramidRing::new(max_rows.max(1), true),
+            channel_index: std::collections::HashMap::new(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn channel_col(&self, id: &str) -> Option<usize> {
+        if self.channel_index.len() == self.channels.len()
+            && let Some(&col) = self.channel_index.get(id)
+            && self.channels.get(col).map(String::as_str) == Some(id)
+        {
+            return Some(col);
+        }
+        self.channels.iter().position(|name| name == id)
+    }
+
+    fn rebuild_channel_index(&mut self) {
+        self.channel_index.clear();
+        self.channel_index.reserve(self.channels.len());
+        for (idx, name) in self.channels.iter().enumerate() {
+            self.channel_index.entry(name.clone()).or_insert(idx);
         }
     }
 
@@ -255,6 +276,9 @@ impl ScopeSampleBuffer {
             let mask = build_wrapped_mask(&self.channels);
             self.ring.configure_channels(self.channels.len(), &mask);
         }
+        if self.channel_index.len() != self.channels.len() {
+            self.rebuild_channel_index();
+        }
     }
 
     #[cfg(test)]
@@ -278,7 +302,7 @@ impl ScopeSampleBuffer {
         ring: PyramidRing,
     ) -> Self {
         let seq = ring.len() as u64;
-        Self {
+        let mut buf = Self {
             channels,
             channel_defs,
             axis_groups,
@@ -286,7 +310,9 @@ impl ScopeSampleBuffer {
             seq,
             ring,
             ..Self::with_max_rows(seq.max(1) as usize)
-        }
+        };
+        buf.rebuild_channel_index();
+        buf
     }
 
     pub fn from_history_flat(
@@ -312,7 +338,7 @@ impl ScopeSampleBuffer {
             ring.push_flat_mapped(flat_rows, width, channels.len(), &cols_1based, true);
         }
         let seq = ring.len() as u64;
-        Self {
+        let mut buf = Self {
             channels,
             channel_defs,
             axis_groups,
@@ -320,7 +346,9 @@ impl ScopeSampleBuffer {
             seq,
             ring,
             ..Default::default()
-        }
+        };
+        buf.rebuild_channel_index();
+        buf
     }
 
     pub fn ingest_delta(&mut self, delta: &Value) -> bool {
@@ -400,6 +428,7 @@ impl ScopeSampleBuffer {
         {
             reset |= !names.starts_with(&self.channels);
             self.channels = names;
+            self.rebuild_channel_index();
             self.sync_channel_layout();
             changes.metadata = true;
         }
@@ -499,7 +528,7 @@ impl ScopeSampleBuffer {
     }
 
     pub(crate) fn latest_value_with_time(&self, id: &str) -> Option<(f64, Option<f64>)> {
-        let col = self.channels.iter().position(|name| name == id)?;
+        let col = self.channel_col(id)?;
         if self.ring.is_empty() {
             return None;
         }
@@ -522,7 +551,7 @@ impl ScopeSampleBuffer {
         const NOISE_LOOKBACK_S: f64 = 0.250;
         const MAX_SAMPLES: usize = 256;
 
-        let ch = self.channels.iter().position(|name| name == id)?;
+        let ch = self.channel_col(id)?;
         let len = self.ring.len();
         if len == 0 {
             return None;
@@ -711,7 +740,7 @@ impl ScopeSampleBuffer {
         view: PositionView,
         units: DisplayUnits,
     ) -> Vec<[f64; 2]> {
-        let Some(col) = self.channels.iter().position(|k| k == id) else {
+        let Some(col) = self.channel_col(id) else {
             return Vec::new();
         };
         let unit = self.channel_unit(col);

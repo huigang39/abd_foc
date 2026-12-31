@@ -134,26 +134,54 @@ impl StudioCtx {
     }
 
     pub fn call_rtcode(&self, method: &str, params: Value, toast_msg: Option<&str>) {
-        self.request_project(method, params, toast_msg, false, None);
+        self.request_project(method, params, toast_msg, None, None);
     }
 
     pub fn save_project(&self, quit_after: bool) {
-        self.request_project("project.save", json!({}), None, quit_after, None);
+        self.save_project_then(quit_after.then_some(PendingUnsavedAction::Quit));
+    }
+
+    pub fn save_project_then(&self, after_save: Option<PendingUnsavedAction>) {
+        self.request_project("project.save", json!({}), None, after_save, None);
+    }
+
+    pub fn run_unsaved_action(&self, action: PendingUnsavedAction) {
+        match action {
+            PendingUnsavedAction::Quit => self.shutdown_and_quit(),
+            PendingUnsavedAction::OpenWorkspace(stem) => {
+                self.call_rtcode(
+                    "project.mutate",
+                    json!({"op": "open_workspace_project", "stem": stem}),
+                    None,
+                );
+            }
+            PendingUnsavedAction::OpenPath(path) => {
+                self.call_rtcode("project.open", json!({"path": path}), None);
+            }
+            PendingUnsavedAction::OpenDialog => self.open_project_dialog_now(),
+            PendingUnsavedAction::NewProject => {
+                self.call_rtcode("project.new", json!({}), None);
+            }
+        }
+    }
+
+    pub fn confirm_or_run_unsaved_action(&self, action: PendingUnsavedAction) {
+        if self.has_unsaved_changes() {
+            self.pending_unsaved_action.set(Some(action));
+            return;
+        }
+        self.run_unsaved_action(action);
     }
 
     pub fn new_project(&self) {
-        if self.has_unsaved_changes() {
-            self.push_toast("warning", "请先保存当前工程", "");
-            return;
-        }
-        self.call_rtcode("project.new", json!({}), None);
+        self.confirm_or_run_unsaved_action(PendingUnsavedAction::NewProject);
     }
 
     pub fn open_project_dialog(&self) {
-        if self.has_unsaved_changes() {
-            self.push_toast("warning", "请先保存当前工程", "");
-            return;
-        }
+        self.confirm_or_run_unsaved_action(PendingUnsavedAction::OpenDialog);
+    }
+
+    fn open_project_dialog_now(&self) {
         let ctx = self.clone();
         self.spawn_task(async move {
             let mut dialog = OpenDialog::files().title("打开工程");
@@ -181,13 +209,214 @@ impl StudioCtx {
             }
         });
     }
+}
+
+pub(crate) struct DeferredProjectEdit {
+    pub(crate) method: String,
+    pub(crate) params: Value,
+    pub(crate) key: String,
+    pub(crate) sync: bool,
+    pub(crate) toast: Option<String>,
+    pub(crate) after_save: Option<PendingUnsavedAction>,
+    pub(crate) reply: Option<Sender<Value>>,
+}
+
+fn is_project_switching_job(job: &str) -> bool {
+    matches!(job, "正在打开工程..." | "正在创建工程...")
+}
+
+fn mutation_requires_sync(method: &str, params: &Value) -> bool {
+    method == "project.mutate"
+        && params["op"].as_str().is_some_and(|op| {
+            op == "open_workspace_project"
+                || crate::ui::extension::current()
+                    .sync_operations
+                    .contains(&op)
+        })
+}
+
+impl StudioCtx {
+    pub(crate) fn discard_deferred_project_edits(&self) {
+        let dropped: Vec<_> = self.deferred_project_edits.borrow_mut().drain(..).collect();
+        if dropped.is_empty() {
+            return;
+        }
+        self.finish_keyed_toast(
+            "config:deferred",
+            "warning",
+            "工程已切换",
+            "暂存的配置修改已取消",
+        );
+        for item in dropped {
+            if let Some(tx) = item.reply {
+                let _ = tx.send(json!({"ok":false,"error":"工程已切换, 暂存的配置修改已取消"}));
+            }
+        }
+    }
+
+    pub(crate) fn flush_deferred_project_edits(&self) {
+        if self.active_job.get_untracked().is_some() {
+            return;
+        }
+        let batch: Vec<_> = self.deferred_project_edits.borrow_mut().drain(..).collect();
+        if batch.is_empty() {
+            return;
+        }
+        let count = batch.len();
+        self.pending_edits.update(|pending| *pending += count);
+        let ctx = self.clone();
+        let orch = Arc::clone(&self.orch);
+        self.spawn_task(async move {
+            let mut results = Vec::with_capacity(count);
+            let mut applied_any = false;
+            let mut need_sync = false;
+            let mut last_state: Option<Value> = None;
+            let mut last_wb = None;
+            let mut last_link: Option<Value> = None;
+            let mut last_scope: Option<Value> = None;
+            let mut after_save: Option<PendingUnsavedAction> = None;
+
+            let executed = blocking(move || {
+                let mut outcomes = Vec::with_capacity(batch.len());
+                let mut any_ok = false;
+                for item in batch {
+                    let res = execute_project_request(
+                        &orch,
+                        &item.method,
+                        item.params,
+                        false,
+                        item.sync,
+                        false,
+                    );
+                    if res.is_ok() {
+                        any_ok = true;
+                    }
+                    outcomes.push((item.key, item.toast, item.after_save, item.reply, res));
+                }
+                let fallback = if !any_ok {
+                    orch.call("rtcode", "project.state", json!({}))
+                        .ok()
+                        .map(|st| {
+                            let (link, scope) = sync_profiles(&orch);
+                            (st, link, scope)
+                        })
+                } else {
+                    None
+                };
+                (outcomes, fallback)
+            })
+            .await;
+
+            ctx.pending_edits
+                .update(|pending| *pending = pending.saturating_sub(count));
+
+            match executed {
+                Ok((outcomes, fallback)) => {
+                    let mut failed = 0usize;
+                    for (key, toast, want_after, reply, res) in outcomes {
+                        match res {
+                            Ok((st, wb, link, scope)) => {
+                                applied_any = true;
+                                ctx.resolve_errors(&key);
+                                if wb.is_some() {
+                                    last_wb = wb;
+                                }
+                                if link.is_some() {
+                                    last_link = link;
+                                    need_sync = true;
+                                }
+                                if scope.is_some() {
+                                    last_scope = scope;
+                                    need_sync = true;
+                                }
+                                if st["projectName"].is_string() {
+                                    last_state = Some(st);
+                                }
+                                if want_after.is_some() {
+                                    after_save = want_after;
+                                }
+                                results.push((reply, Ok(toast.unwrap_or_default())));
+                            }
+                            Err(e) => {
+                                failed += 1;
+                                ctx.push_keyed_toast(&key, "danger", "配置操作失败", &e);
+                                results.push((reply, Err(e)));
+                            }
+                        }
+                    }
+                    if let Some(loaded) = last_wb {
+                        ctx.fault_expanded.set(Default::default());
+                        ctx.replace_workbench(loaded);
+                        if let Some(st) = last_state {
+                            ctx.code_state.set(Rc::new(st));
+                        }
+                    } else if let Some(st) = last_state {
+                        ctx.apply_rtcode_payload(st);
+                    } else if let Some((st, link, scope)) = fallback {
+                        ctx.apply_rtcode_payload(st);
+                        ctx.apply_profiles(link, scope, true);
+                    }
+                    if need_sync {
+                        ctx.apply_profiles(last_link, last_scope, true);
+                    }
+                    if applied_any && failed == 0 {
+                        ctx.finish_keyed_toast(
+                            "config:deferred",
+                            "success",
+                            "已应用暂存的配置修改",
+                            format!("已保留并应用 {count} 项配置更改"),
+                        );
+                    } else if applied_any {
+                        ctx.finish_keyed_toast(
+                            "config:deferred",
+                            "warning",
+                            "部分暂存配置已应用",
+                            format!("成功 {} 项, 失败 {failed} 项", count - failed),
+                        );
+                    } else {
+                        ctx.finish_keyed_toast(
+                            "config:deferred",
+                            "danger",
+                            "暂存的配置修改未通过校验",
+                            format!("{failed} 项配置修改失败"),
+                        );
+                    }
+                    let state = ctx.code_state.get_untracked();
+                    for (reply, res) in results {
+                        if let Some(tx) = reply {
+                            let resp = match res {
+                                Ok(message) => json!({
+                                    "ok":true, "projectName":state["projectName"],
+                                    "projectPath":state["projectPath"], "dirty":state["dirty"],
+                                    "message":message
+                                }),
+                                Err(e) => json!({"ok":false,"error":e}),
+                            };
+                            let _ = tx.send(resp);
+                        }
+                    }
+                    if applied_any
+                        && failed == 0
+                        && let Some(action) = after_save
+                    {
+                        ctx.run_unsaved_action(action);
+                        return;
+                    }
+                }
+                Err(_) => {
+                    ctx.finish_keyed_toast("config:deferred", "danger", "配置任务异常退出", "");
+                }
+            }
+            ctx.flush_deferred_project_edits();
+        });
+    }
 
     pub(crate) fn request_project(
         &self,
         method: &str,
         mut params: Value,
         toast: Option<&str>,
-        quit_after: bool,
+        after_save: Option<PendingUnsavedAction>,
         reply: Option<Sender<Value>>,
     ) {
         let mut method = method.to_owned();
@@ -199,18 +428,40 @@ impl StudioCtx {
             method = "project.open".into();
             params = json!({"path":path});
         }
-        let importing = method.starts_with("components.")
-            || (method == "project.mutate"
-                && matches!(params["op"].as_str(), Some("set_codebase" | "set_sdk")));
+        let importing = method.starts_with("components.");
         let edit =
             (method == "project.mutate" && !importing).then(|| Self::configuration_key(&params));
-        if edit.is_some() {
-            if self.active_job.get_untracked().is_some() {
-                let msg = "请等待当前任务完成后再修改配置";
-                self.push_toast("warning", msg, "");
-                if let Some(tx) = reply {
-                    let _ = tx.send(json!({"ok":false,"error":msg}));
+        if let Some(edit_key) = &edit {
+            if let Some(active) = self.active_job.get_untracked() {
+                if is_project_switching_job(&active) {
+                    let msg = "请等待当前任务完成后再修改配置";
+                    self.push_toast("warning", msg, "");
+                    if let Some(tx) = reply {
+                        let _ = tx.send(json!({"ok":false,"error":msg}));
+                    }
+                    return;
                 }
+                if self.indexed_field {
+                    params["indexedField"] = json!(true);
+                }
+                let sync = mutation_requires_sync(&method, &params);
+                self.deferred_project_edits
+                    .borrow_mut()
+                    .push_back(DeferredProjectEdit {
+                        method,
+                        params,
+                        key: edit_key.clone(),
+                        sync,
+                        toast: toast.map(str::to_owned),
+                        after_save,
+                        reply,
+                    });
+                self.push_keyed_toast(
+                    "config:deferred",
+                    "info",
+                    "已暂存配置修改",
+                    "当前任务完成后将自动应用, 不会覆盖你的修改",
+                );
                 return;
             }
             if self.indexed_field {
@@ -251,14 +502,8 @@ impl StudioCtx {
         }
         let ok_msg = toast.map(str::to_owned);
         let was_unsaved = saving && self.code_state.get_untracked()["projectPath"].is_null();
-        let sync = (job.is_some() && !saving && !importing)
-            || (method == "project.mutate"
-                && params["op"].as_str().is_some_and(|op| {
-                    op == "open_workspace_project"
-                        || crate::ui::extension::current()
-                            .sync_operations
-                            .contains(&op)
-                }));
+        let sync =
+            (job.is_some() && !saving && !importing) || mutation_requires_sync(&method, &params);
         let wait_edits = saving || opening || method == "project.new";
         let started = Instant::now();
         let ctx = self.clone();
@@ -267,6 +512,7 @@ impl StudioCtx {
             if wait_edits && !ctx.edits_ready(started).await {
                 if job.is_some() {
                     ctx.active_job.set(None);
+                    ctx.flush_deferred_project_edits();
                 }
                 if let Some((key, _, fail_title)) = job {
                     ctx.push_keyed_toast(key, "danger", fail_title, "刚才的配置修改未通过校验");
@@ -276,6 +522,7 @@ impl StudioCtx {
                 }
                 return;
             }
+            let creating = method == "project.new";
             let result = blocking(move || {
                 execute_project_request(&orch, &method, params, opening, sync, was_unsaved)
             })
@@ -283,6 +530,11 @@ impl StudioCtx {
             .unwrap_or_else(|_| Err("工程任务异常退出".into()));
             if job.is_some() {
                 ctx.active_job.set(None);
+                if opening || creating {
+                    ctx.discard_deferred_project_edits();
+                } else {
+                    ctx.flush_deferred_project_edits();
+                }
             }
             if edit.is_some() {
                 ctx.pending_edits.update(|count| *count -= 1);
@@ -344,12 +596,16 @@ impl StudioCtx {
                     json!({"ok":false,"error":e})
                 }
             };
-            let quit = quit_after && response["ok"] == true;
+            let run_after = if response["ok"] == true {
+                after_save
+            } else {
+                None
+            };
             if let Some(tx) = reply {
                 let _ = tx.send(response);
             }
-            if quit {
-                ctx.shutdown_and_quit();
+            if let Some(action) = run_after {
+                ctx.run_unsaved_action(action);
             }
         });
     }
@@ -441,8 +697,10 @@ impl StudioCtx {
                     if compile {
                         ctx.reset_rebuild_notice();
                     }
-                    ctx.apply_rtcode_payload(st);
-                    ctx.apply_profiles(link, scope, true);
+                    if ctx.deferred_project_edits.borrow().is_empty() {
+                        ctx.apply_rtcode_payload(st);
+                        ctx.apply_profiles(link, scope, true);
+                    }
                     let msg = out["title"]
                         .as_str()
                         .or_else(|| out["message"].as_str())
@@ -462,12 +720,15 @@ impl StudioCtx {
                         } else {
                             "生成失败"
                         };
+                    let had_deferred = !ctx.deferred_project_edits.borrow().is_empty();
                     ctx.finish_job(key, "danger", title, e);
-                    let o2 = Arc::clone(&ctx.orch);
-                    if let Ok(Ok(st)) =
-                        blocking(move || o2.call("rtcode", "project.state", json!({}))).await
-                    {
-                        ctx.apply_rtcode_payload(st);
+                    if !had_deferred {
+                        let o2 = Arc::clone(&ctx.orch);
+                        if let Ok(Ok(st)) =
+                            blocking(move || o2.call("rtcode", "project.state", json!({}))).await
+                        {
+                            ctx.apply_rtcode_payload(st);
+                        }
                     }
                 }
             }
@@ -475,7 +736,7 @@ impl StudioCtx {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "rtcode"))]
 mod tests {
     use super::*;
     use crate::ui::cli_client::CliOrchestrator;
@@ -562,5 +823,81 @@ mod tests {
 
         orch.call("rtlink", "device.disconnect", json!({})).unwrap();
         orch.shutdown();
+    }
+
+    #[test]
+    fn config_edits_during_build_are_deferred_and_replayed_in_order() {
+        use nsh_core::{ApproxTextEngine, Core, Size, element::Root, prelude::*};
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Props)]
+        struct DeferredEditProbeProps {}
+
+        #[component]
+        fn DeferredEditProbe(
+            _props: DeferredEditProbeProps,
+            _cx: Scope<NoEvent>,
+        ) -> impl IntoElement {
+            let ctx = StudioCtx::new_headless(json!({}), true);
+            ctx.active_job.set(Some("正在增量编译...".into()));
+
+            ctx.request_project(
+                "project.mutate",
+                json!({"op": "set_pointer", "pointer": "/algorithms/torque/torqueLimitNm", "value": 1.2}),
+                None,
+                None,
+                None,
+            );
+            ctx.request_project(
+                "project.mutate",
+                json!({"op": "set_pointer", "pointer": "/algorithms/torque/torqueLimitNm", "value": 2.4}),
+                None,
+                None,
+                None,
+            );
+
+            assert_eq!(ctx.pending_edits.get_untracked(), 0);
+            let queued = ctx.deferred_project_edits.borrow();
+            assert_eq!(queued.len(), 2);
+            assert_eq!(queued[0].params["value"], 1.2);
+            assert_eq!(queued[1].params["value"], 2.4);
+            drop(queued);
+            assert!(
+                !ctx.notifications
+                    .get_untracked()
+                    .iter()
+                    .any(|n| n.title.contains("请等待当前任务完成后再修改配置")),
+                "build-time edits must queue instead of warning and dropping"
+            );
+            assert!(
+                ctx.notifications
+                    .get_untracked()
+                    .iter()
+                    .any(|n| n.key.as_deref() == Some("config:deferred"))
+            );
+
+            ctx.active_job.set(Some("正在打开工程...".into()));
+            let (tx, rx) = std::sync::mpsc::channel();
+            ctx.request_project(
+                "project.mutate",
+                json!({"op": "set_pointer", "pointer": "/name", "value": "SHOULD_BLOCK"}),
+                None,
+                None,
+                Some(tx),
+            );
+            let blocked = rx.recv().unwrap();
+            assert_eq!(blocked["ok"], false);
+            assert_eq!(ctx.deferred_project_edits.borrow().len(), 2);
+
+            ctx.discard_deferred_project_edits();
+            assert!(ctx.deferred_project_edits.borrow().is_empty());
+            view()
+        }
+
+        crate::install();
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(400.0), px(300.0)));
+        core.mount_root(&Root::new::<DeferredEditProbe>(
+            DeferredEditProbeProps::default,
+        ));
+        let _ = core.commit();
     }
 }

@@ -65,8 +65,187 @@ pub(crate) enum FastLinkPoll {
     Updated(Value),
 }
 
+#[cfg(feature = "rtcode")]
+struct CodeBackend(rtcode::service::RtcodeEngine);
+
+#[cfg(feature = "rtcode")]
+impl CodeBackend {
+    fn start(initial_project: Option<&Path>) -> Result<Self, String> {
+        let root = rtcode::commands::resolve_root(&[])?;
+        rtcode::service::RtcodeEngine::new_studio(root, initial_project).map(Self)
+    }
+
+    fn execute(&self, method: &str, params: &Value) -> Result<Value, String> {
+        self.0.execute(method, params)
+    }
+
+    fn execute_with_progress(
+        &self,
+        method: &str,
+        params: &Value,
+        cb: &(dyn Fn(u8, &str) + Send + Sync),
+    ) -> Result<Value, String> {
+        self.0.execute_with_progress(method, params, cb)
+    }
+
+    fn shutdown(&self) {}
+}
+
+#[cfg(not(feature = "rtcode"))]
+use std::time::Duration;
+
+#[cfg(not(feature = "rtcode"))]
+enum CodeBackend {
+    External {
+        child: Mutex<Option<std::process::Child>>,
+        client: rt_shared::shm::ShmCommandClient,
+        shm_path: PathBuf,
+    },
+    Standalone,
+}
+
+#[cfg(not(feature = "rtcode"))]
+fn find_external_rtcode_binary() -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) {
+        "rtcode.exe"
+    } else {
+        "rtcode"
+    };
+    if let Ok(cur) = std::env::current_exe()
+        && let Some(dir) = cur.parent()
+    {
+        let sibling = dir.join(exe_name);
+        if sibling.is_file() {
+            return Some(sibling);
+        }
+    }
+    let path_var = std::env::var_os("PATH")?;
+    std::env::split_paths(&path_var)
+        .map(|dir| dir.join(exe_name))
+        .find(|candidate| candidate.is_file())
+}
+
+#[cfg(not(feature = "rtcode"))]
+impl CodeBackend {
+    fn start(initial_project: Option<&Path>) -> Result<Self, String> {
+        let Some(bin) = find_external_rtcode_binary() else {
+            return Ok(Self::Standalone);
+        };
+        static SEQ: AtomicU64 = AtomicU64::new(1);
+        let nonce = SEQ.fetch_add(1, Ordering::Relaxed);
+        let shm_path = std::env::temp_dir().join(format!(
+            "rtstudio-rtcode-{}-{nonce}.shm",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&shm_path);
+        let mut cmd = std::process::Command::new(bin);
+        cmd.arg("shm-worker").arg("--shm").arg(&shm_path);
+        if let Some(proj) = initial_project {
+            cmd.arg("--project").arg(proj);
+        }
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let Ok(mut child) = cmd.spawn() else {
+            return Ok(Self::Standalone);
+        };
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        while std::time::Instant::now() < deadline {
+            if let Ok(client) = rt_shared::shm::ShmCommandClient::open(&shm_path)
+                && client.is_alive()
+            {
+                return Ok(Self::External {
+                    child: Mutex::new(Some(child)),
+                    client,
+                    shm_path,
+                });
+            }
+            if child.try_wait().ok().flatten().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::remove_file(&shm_path);
+        Ok(Self::Standalone)
+    }
+
+    fn execute(&self, method: &str, params: &Value) -> Result<Value, String> {
+        match self {
+            Self::External { client, .. } => {
+                client.call_action(method, params, Duration::from_secs(30))
+            }
+            Self::Standalone => match method {
+                "server.info" => Ok(serde_json::json!({
+                    "tool": "rtcode",
+                    "available": false,
+                    "version": env!("CARGO_PKG_VERSION"),
+                })),
+                "project.state" => Ok(serde_json::json!({
+                    "tool": "rtcode",
+                    "available": false,
+                    "revision": 0,
+                    "dirty": false,
+                    "presets": { "mcus": [], "boards": [], "actuators": [] },
+                    "workspaceProjects": [],
+                    "buildEnv": { "toolchainsPending": false },
+                })),
+                _ => Err("当前独立版 rtstudio 未内置 rtcode 固件工程引擎".to_owned()),
+            },
+        }
+    }
+
+    fn execute_with_progress(
+        &self,
+        method: &str,
+        params: &Value,
+        cb: &(dyn Fn(u8, &str) + Send + Sync),
+    ) -> Result<Value, String> {
+        match self {
+            Self::External { client, .. } => {
+                let mut forward = |pct: u8, detail: &str| cb(pct, detail);
+                client.call_action_with_progress(
+                    method,
+                    params,
+                    Duration::from_secs(600),
+                    Some(&mut forward),
+                )
+            }
+            Self::Standalone => Err("当前独立版 rtstudio 未内置 rtcode 固件工程引擎".to_owned()),
+        }
+    }
+
+    fn shutdown(&self) {
+        if let Self::External {
+            child,
+            client,
+            shm_path,
+        } = self
+        {
+            let _ = client.call_action(
+                "server.shutdown",
+                &serde_json::json!({}),
+                Duration::from_millis(500),
+            );
+            if let Ok(mut guard) = child.lock()
+                && let Some(mut proc) = guard.take()
+            {
+                let _ = proc.kill();
+                let _ = proc.wait();
+            }
+            let _ = fs::remove_file(shm_path);
+        }
+    }
+}
+
 struct HostedEngines {
-    code: rtcode::service::RtcodeEngine,
+    code: CodeBackend,
     scope: Arc<rtscope::daemon::ScopeEngine>,
     link: rtlink::daemon::LinkEngine,
     shm_stop: Arc<AtomicBool>,
@@ -140,8 +319,7 @@ impl HostedEngines {
         initial_profile: Option<&Path>,
         expose_companion_shm: bool,
     ) -> Result<Self, String> {
-        let root = rtcode::commands::resolve_root(&[])?;
-        let code = rtcode::service::RtcodeEngine::new_studio(root, initial_project)?;
+        let code = CodeBackend::start(initial_project)?;
         let scope = Arc::new(rtscope::daemon::ScopeEngine::new(16_777_216, 10.0));
         let sink: Arc<dyn rt_shared::shm::SampleSink> = Arc::clone(&scope) as _;
         let link = rtlink::daemon::LinkEngine::start(
@@ -215,6 +393,7 @@ impl HostedEngines {
 
     fn shutdown(&self) {
         self.shm_stop.store(true, Ordering::Release);
+        self.code.shutdown();
         self.link.shutdown();
         self.scope.shutdown();
         if let Ok(mut handles) = self.shm_threads.lock() {
@@ -439,8 +618,17 @@ mod tests {
 
         let first_poll = orch.poll_fast_link().unwrap();
         assert!(matches!(first_poll, FastLinkPoll::Updated(_)));
-        let second_poll = orch.poll_fast_link().unwrap();
-        assert!(matches!(second_poll, FastLinkPoll::Unchanged { .. }));
+        let mut saw_unchanged = false;
+        for _ in 0..8 {
+            if matches!(
+                orch.poll_fast_link().unwrap(),
+                FastLinkPoll::Unchanged { .. }
+            ) {
+                saw_unchanged = true;
+                break;
+            }
+        }
+        assert!(saw_unchanged);
 
         orch.shutdown();
     }

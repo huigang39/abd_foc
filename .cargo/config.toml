@@ -1,2 +1,7 @@
 [future-incompat-report]
 frequency = "never"
+
+[alias]
+cli-push = "run -p rt-shared --features updates,cloud-sync --bin rt-crates -- push"
+cli-pull = "run -p rt-shared --features updates,cloud-sync --bin rt-crates -- pull"
+cli-sync = "run -p rt-shared --features updates,cloud-sync --bin rt-crates -- sync"

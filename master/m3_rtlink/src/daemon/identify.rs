@@ -1223,7 +1223,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uid_decoders_handle_stm32_hpm5e_psc3_ethercat_and_canfd() {
+    fn uid_decoders_handle_stm32_hpm5e_ethercat_and_canfd() {
         assert_eq!(format_uid_bytes(&[]), None);
         assert_eq!(format_uid_bytes(&[0; 12]), None);
         assert_eq!(format_uid_bytes(&[0xff; 16]), None);
@@ -1240,11 +1240,11 @@ mod tests {
             Some("0102030405060708090A0B0C".to_owned())
         );
 
-        let mut ecat_psc3 = [0u8; 20];
-        ecat_psc3[0] = 11;
-        ecat_psc3[4..15].copy_from_slice(&[0xaa; 11]);
+        let mut ecat_11b = [0u8; 20];
+        ecat_11b[0] = 11;
+        ecat_11b[4..15].copy_from_slice(&[0xaa; 11]);
         assert_eq!(
-            decode_ethercat_uid(&ecat_psc3),
+            decode_ethercat_uid(&ecat_11b),
             Some("AAAAAAAAAAAAAAAAAAAAAA".to_owned())
         );
 

@@ -135,11 +135,6 @@ pub(super) fn validate(project: &Value) -> Vec<Value> {
                 required.insert(text(&sensor[format!("{}Resource", text(&role["prefix"]))]));
             }
         }
-        for driver in array(&sensor["customDrivers"]) {
-            if driver["enabled"] == true {
-                required.insert(text(&driver["resource"]));
-            }
-        }
     }
     for resource in resources {
         let id = text(&resource["id"]);

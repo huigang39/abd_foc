@@ -53,7 +53,7 @@ pub(super) fn parameter(value: &Value, field: &Value, location: &str) -> Result<
             .as_f64()
             .is_some_and(|v| v.is_finite() && v.fract() == 0.0 && v.abs() <= 9007199254740991.0),
         "boolean" => value.is_boolean(),
-        "signal-reference" | "text" | "string" => value.is_string(),
+        "text" | "string" => value.is_string(),
         "select" => array(&field["options"])
             .iter()
             .any(|option| option["value"] == *value),
@@ -70,19 +70,11 @@ pub(super) fn parameter(value: &Value, field: &Value, location: &str) -> Result<
             true
         }
         "core-config" => value.is_object(),
-        "velocity-feedback" => {
-            crate::velocity_feedback::validate_shape(value)?;
-            true
-        }
         "comms-buses" => {
             check_buses(value)?;
             true
         }
-        "algorithm-paths" => {
-            check_paths(value)?;
-            true
-        }
-        "resource-list" | "trip-list" | "command-list" | "custom-driver-list" => {
+        "resource-list" | "command-list" => {
             unique_rows(
                 value,
                 if kind == "resource-list" { 128 } else { 32 },
@@ -246,55 +238,6 @@ fn check_buses(value: &Value) -> Result<(), String> {
         )?;
         if !bus["timeoutMs"].is_null() && bus["timeoutMs"].as_f64().is_none() {
             return Err("通信命令超时必须是有效数值或留空".into());
-        }
-    }
-    Ok(())
-}
-fn check_paths(value: &Value) -> Result<(), String> {
-    unique_rows(value, 32, "算法保护路径")?;
-    for path in array(value) {
-        contracts::required(
-            path,
-            &[
-                "id",
-                "name",
-                "field",
-                "operator",
-                "threshold",
-                "comparisonSource",
-                "comparisonField",
-                "action",
-                "triggerDurationMs",
-                "recoveryDurationMs",
-                "compiled",
-                "enabled",
-            ],
-            "算法保护路径",
-        )?;
-        contracts::strings(path, &["name", "field", "comparisonField"], "算法保护路径")?;
-        contracts::choice(
-            &path["action"],
-            &["disable_output", "report", "asc"],
-            "保护动作",
-        )?;
-        contracts::choice(
-            &path["operator"],
-            &["gt", "lt", "abs_gt", "eq", "ne", "invalid"],
-            "保护比较条件",
-        )?;
-        contracts::choice(
-            &path["comparisonSource"],
-            &["constant", "field"],
-            "保护比较值来源",
-        )?;
-        if !path["compiled"].is_boolean()
-            || !path["enabled"].is_boolean()
-            || !path["threshold"].is_null() && path["threshold"].as_f64().is_none()
-            || ["triggerDurationMs", "recoveryDurationMs"]
-                .iter()
-                .any(|key| !path[*key].as_f64().is_some_and(|v| v >= 0.0))
-        {
-            return Err("保护路径时长, 阈值或开关无效".into());
         }
     }
     Ok(())

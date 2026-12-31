@@ -10,11 +10,12 @@ pub fn schema() -> Value {
             "实时波形示波器 (RTStudio 工作台, 共享 Daemon 与 TUI 终端), FFT 频谱分析与多面板无头 SVG/PNG 绘图工具"
         ),
         "globalFlags": [
-            {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en)", "命令行显示语言 (默认: en)")},
+            {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en, env: RTSCOPE_LANG)", "命令行显示语言 (默认: en, 环境变量: RTSCOPE_LANG)")},
             {"flag": "--json", "description": tr("Print pretty-formatted raw JSON on stdout", "在标准输出打印格式化 JSON")},
             {"flag": "--compact", "description": tr("Print single-line JSON on stdout", "在标准输出打印单行紧凑 JSON")},
             {"flag": "--no-color", "description": tr("Disable ANSI terminal colors", "禁用终端 ANSI 颜色")},
-            {"flag": "--output-file <path>", "description": tr("Write analysis output to UTF-8 file (JSON when path ends in .json)", "将分析结果写入 UTF-8 文件 (.json 后缀自动输出 JSON)")}
+            {"flag": "--output-file <path>", "description": tr("Write analysis output to UTF-8 file (JSON when path ends in .json)", "将分析结果写入 UTF-8 文件 (.json 后缀自动输出 JSON)")},
+            {"flag": "--quiet", "description": tr("Suppress progress logs on stderr", "静默模式, 不输出 stderr 进度日志")}
         ],
         "commands": [
             {

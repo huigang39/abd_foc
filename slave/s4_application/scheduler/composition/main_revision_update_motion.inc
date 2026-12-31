@@ -1,1 +1,1 @@
-        control_sdo_revision = sdo.revision;
+control_sdo_revision = sdo.revision;

@@ -42,6 +42,19 @@ pub(super) fn make_prereq_opt(value: &str, label: &str, missing_reason: Option<&
     }
 }
 
+fn make_feature_opt(
+    value: &str,
+    label: &str,
+    missing_reason: Option<&str>,
+    tooltip: &str,
+) -> Value {
+    let mut opt = make_prereq_opt(value, label, missing_reason);
+    if !tooltip.is_empty() {
+        opt["tooltip"] = json!(tooltip);
+    }
+    opt
+}
+
 pub(super) fn build_available_feature_options(config: &Value) -> Value {
     let hw_drv = &config["instances"]["hw-drivers"]["parameters"];
     let has_encoder = hw_drv["encoderCapability"].as_str() == Some("present");
@@ -82,34 +95,6 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
     use crate::deployment::calibration_faults::{
         child_group, reason, subgroup, subgroup_order, title,
     };
-    let display_order = |kind: &str, default_code: u16| -> u16 {
-        match kind {
-            "phase_current" => 0,
-            "phase_loss" => 1,
-            "bus_overvoltage" => 0,
-            "bus_undervoltage" => 1,
-            "motor_overtemperature" => 0,
-            "inverter_overtemperature" => 1,
-            "adc" => 0,
-            "phase_current_offset" => 1,
-            "gate_driver" => 2,
-            "encoder_electrical_offset" => 0,
-            "numeric" => 1,
-            "timing" => 2,
-            "encoder_timeout" => 0,
-            "encoder_checksum" => 1,
-            "torque_timeout" => 2,
-            "torque_checksum" => 3,
-            "gw_overvelocity" => 0,
-            "gw_airgap" => 1,
-            "gw_overtemperature" => 2,
-            "command" => 0,
-            "overvelocity" => 1,
-            "control_oscillation" => 2,
-            "stall" => 3,
-            _ => default_code,
-        }
-    };
     let cat = configuration::catalog();
     let presets = configuration::items(&cat["faults"]);
     let mut fault_ranked: Vec<(usize, u8, bool, u16, usize, Value)> = presets
@@ -139,6 +124,7 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
                 opt["childGroup"] = json!(name);
             }
             let default_code = deployment::fault_codes::default_code(kind).unwrap_or(0xffff);
+            opt["codeHex"] = json!(format!("0x{default_code:04X}"));
             if let Some(r) = reason(kind) {
                 let code = r.code;
                 opt["codeHex"] = json!(format!("0x{code:04X}"));
@@ -149,6 +135,15 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
                     ""
                 };
                 opt["tooltip"] = json!(format!("0x{code:04X} · {}{note}", r.message));
+            } else {
+                let desc = firmware_policy::fault_description(kind);
+                let body = if desc.is_empty() {
+                    configuration::label(&p["description"])
+                } else {
+                    desc
+                };
+                let body = if body.is_empty() { label } else { body };
+                opt["tooltip"] = json!(format!("0x{default_code:04X} · {body}"));
             }
             let category_rank = firmware_policy::FAULT_CATEGORIES
                 .iter()
@@ -157,7 +152,7 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
                 category_rank,
                 subgroup_order(sub),
                 child.is_some(),
-                display_order(kind, default_code),
+                default_code,
                 idx,
                 opt,
             ))
@@ -173,70 +168,131 @@ pub(super) fn build_available_feature_options(config: &Value) -> Value {
 
     json!({
         "observer": [
-            make_prereq_opt("sensorless", "无感控制", None),
-            make_prereq_opt("torque_dob", "负载力矩扰动观测器", need_tq)
+            make_feature_opt(
+                "sensorless",
+                "无感控制",
+                None,
+                "使用磁链或滑模观测器估算转子电角度与转速, 支持强拖或高频注入启动"
+            )
         ],
         "filter": [
-            make_prereq_opt("temperature_low_pass", "温度低通滤波器", None),
-            make_prereq_opt("load_torque_low_pass", "负载力矩低通滤波器", need_tq),
-            make_prereq_opt(
+            make_feature_opt(
+                "temperature_low_pass",
+                "温度低通滤波器",
+                None,
+                "对电机与驱动板温度采样进行一阶低通滤波, 抑制采样噪声"
+            ),
+            make_feature_opt(
+                "load_torque_low_pass",
+                "负载力矩低通滤波器",
+                need_tq,
+                "对力矩传感器反馈进行低通滤波, 抑制高频测量噪声"
+            ),
+            make_feature_opt(
                 "harmonic_reducer_load_torque_motor_velocity_notch",
-                "谐波减速机力矩动态陷波器",
-                need_tq.or(need_enc)
+                "谐波减速机力矩倍频动态陷波器",
+                need_tq.or(need_enc),
+                "随电机转速动态跟踪并滤除谐波减速机各阶倍频力矩脉动"
             )
         ],
         "compensator": [
-            make_prereq_opt("friction", "摩擦与齿槽补偿", None),
-            make_prereq_opt(
+            make_feature_opt(
+                "friction",
+                "摩擦与齿槽补偿",
+                None,
+                "根据辨识模型前馈补偿关节静摩擦, 黏滞摩擦及电机齿槽转矩"
+            ),
+            make_feature_opt(
                 "harmonic_reducer_torque_harmonic",
                 "谐波减速机力矩倍频补偿",
-                need_tq
+                need_tq,
+                "按电机与输出轴角度谐波分量前馈补偿谐波减速机周期性力矩脉动"
             ),
-            make_prereq_opt(
+            make_feature_opt(
                 "torque_thermal_gradient",
                 "力矩传感器热梯度补偿",
-                need_tq
-            ),
-            make_prereq_opt("vibration_damping", "振动抑制", need_tq)
+                need_tq,
+                "补偿电机温升与减速机摩擦生热引起的力矩传感器热零漂"
+            )
         ],
         "controlLoops": [
-            make_prereq_opt("torque", "力矩环", need_tq),
-            make_prereq_opt("pd", "PD 环", None),
-            make_prereq_opt("velocity", "速度环", None),
-            make_prereq_opt(
+            make_feature_opt(
+                "torque",
+                "力矩环",
+                need_tq,
+                "基于力矩传感器反馈的关节输出力矩闭环控制"
+            ),
+            make_feature_opt(
+                "pd",
+                "PD 环",
+                None,
+                "关节位置比例-速度阻尼 (Kp/Kd) 复合控制环"
+            ),
+            make_feature_opt(
+                "velocity",
+                "速度环",
+                None,
+                "基于编码器或无感速度反馈的转速 PI 闭环控制"
+            ),
+            make_feature_opt(
                 "position",
                 "位置环",
-                (!has_velocity_loop).then_some("需先启用\"速度环\"")
+                (!has_velocity_loop).then_some("需先启用\"速度环\""),
+                "基于电机轴或输出轴角度反馈的位置 P 闭环控制"
             )
         ],
         "calibration": [
-            make_prereq_opt("nonlinear", "编码器校准", need_enc),
-            make_prereq_opt("electrical_zero", "电角度零位校准", need_enc),
-            make_prereq_opt(
+            make_feature_opt(
+                "nonlinear",
+                "编码器校准",
+                need_enc,
+                "标定电机轴编码器码道安装偏心与非线性误差"
+            ),
+            make_feature_opt(
+                "electrical_zero",
+                "电角度零位校准",
+                need_enc,
+                "标定电机相序方向与编码器电角度零位偏置"
+            ),
+            make_feature_opt(
                 "friction",
                 "摩擦与齿槽辨识",
                 need_enc_or_hfi.or(
                     (!has_friction_comp).then_some("需先在\"补偿器\"中启用\"摩擦与齿槽补偿\""),
-                )
+                ),
+                "自动扫描辨识关节摩擦模型参数与电机齿槽转矩表"
             ),
-            make_prereq_opt(
+            make_feature_opt(
                 "harmonic_reducer_torque_ripple",
                 "谐波减速机力矩倍频辨识",
                 need_tq.or(need_enc).or((!has_harmonic_comp)
-                    .then_some("需先在\"补偿器\"中启用\"谐波减速机力矩倍频补偿\""))
+                    .then_some("需先在\"补偿器\"中启用\"谐波减速机力矩倍频补偿\"")),
+                "正反转慢速扫描辨识谐波减速机各阶力矩脉动幅值与相位"
+            ),
+            make_feature_opt(
+                "torque_zero",
+                "力矩传感器零位校准",
+                need_tq.or(need_enc),
+                "正反往返消除传动滞回并标定力矩传感器零点偏置与残余刚度"
             )
         ],
         "scheduleTasks": [
-            make_prereq_opt("sound", "电机发声", None)
+            make_feature_opt(
+                "sound",
+                "电机发声",
+                None,
+                "启用绕组音频电流注入调度任务, 支持开机提示音与 MIDI 播放"
+            )
         ],
         "communication": [
-            make_prereq_opt("canfd", "CAN-FD", None),
-            make_prereq_opt("ethercat", "EtherCAT", None),
-            make_prereq_opt(
+            make_feature_opt("canfd", "CAN-FD", None, "启用 CAN-FD 总线实时通信协议"),
+            make_feature_opt("ethercat", "EtherCAT", None, "启用 EtherCAT 从站实时以太网通信协议"),
+            make_feature_opt(
                 "shared_memory",
                 "共享内存",
                 (!crate::communication::supports_shared_memory(config))
-                    .then_some("共享内存通信仅适用于多核 MCU")
+                    .then_some("共享内存通信仅适用于多核 MCU"),
+                "启用多核 MCU 核间共享内存高速实时通信"
             )
         ],
         "faults": fault_options

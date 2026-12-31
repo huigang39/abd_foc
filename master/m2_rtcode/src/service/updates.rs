@@ -15,12 +15,11 @@ use url::Url;
 const SOURCE: &str =
     "https://github.com/huigang39/ABD-FOC-Releases/releases/latest/download/components.json";
 const LIMIT: u64 = 256 * 1024;
-const COMPONENTS: [(&str, &str); 6] = [
+const COMPONENTS: [(&str, &str); 5] = [
     ("app", "ABD-FOC"),
     ("codebase", "源码库"),
     ("stm32h7", "STM32H7 SDK"),
     ("hpm5e", "HPM5E SDK"),
-    ("psc3", "PSC3 SDK"),
     ("ethercat-ssc", "EtherCAT SSC"),
 ];
 
@@ -39,29 +38,13 @@ struct Manifest {
     components: BTreeMap<String, Asset>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Asset {
     version: String,
     sha256: String,
     size: u64,
     url: String,
-}
-
-const STM32H7_V001_SHA256: &str =
-    "359c84fd43e4eda3e8fe957ba377ea4dc08e8f3cf60ad0e68fa1fd95283a5346";
-const HPM5E_V001_SHA256: &str = "7b97e9816c95d620b36c32d9c68e19b6cffd5ce81ee647aa581da39e5f069b9a";
-
-impl Asset {
-    fn display_version(&self, id: &str) -> &str {
-        match (id, self.version.as_str()) {
-            ("stm32h7", "0.0.1") if self.sha256.eq_ignore_ascii_case(STM32H7_V001_SHA256) => {
-                "1.13.1"
-            }
-            ("hpm5e", "0.0.1") if self.sha256.eq_ignore_ascii_case(HPM5E_V001_SHA256) => "1.13.0",
-            _ => &self.version,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -249,6 +232,26 @@ fn app_dir() -> Result<PathBuf, String> {
         .ok_or("无法确定应用目录".into())
 }
 
+fn merge_checked_assets(
+    existing: &BTreeMap<String, Asset>,
+    mut incoming: BTreeMap<String, Asset>,
+) -> (BTreeMap<String, Asset>, bool) {
+    let mut kept_newer = false;
+    for (id, prev) in existing {
+        if let Some(next) = incoming.get(id)
+            && let (Ok(prev_ver), Ok(next_ver)) = (
+                semver::Version::parse(&prev.version),
+                semver::Version::parse(&next.version),
+            )
+            && next_ver < prev_ver
+        {
+            incoming.insert(id.clone(), prev.clone());
+            kept_newer = true;
+        }
+    }
+    (incoming, kept_newer)
+}
+
 impl Updates {
     pub(super) fn new(root: &Path) -> Self {
         let mut result = Self {
@@ -258,12 +261,15 @@ impl Updates {
         if let Ok(app) = app_dir()
             && source(&app).is_ok_and(|url| url.as_str() == SOURCE)
         {
-            result.assets = signed_assets(&component_cache(&app))
-                .or_else(|_| signed_assets(&app.join("master/m2_rtcode/catalog/components.json")))
+            let bundled = signed_assets(&app.join("master/m2_rtcode/catalog/components.json"))
                 .or_else(|_| signed_assets(&app.join("catalog/components.json")))
                 .or_else(|_| signed_assets(&root.join("master/m2_rtcode/catalog/components.json")))
                 .or_else(|_| signed_assets(&root.join("catalog/components.json")))
                 .unwrap_or_default();
+            result.assets = match signed_assets(&component_cache(&app)) {
+                Ok(cached) => merge_checked_assets(&bundled, cached).0,
+                Err(_) => bundled,
+            };
         }
         result.refresh();
         result
@@ -289,8 +295,14 @@ impl Updates {
         let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let path = tmp.path().join("components.json");
         fetch(&url, &path, LIMIT)?;
-        self.assets = if url.as_str() == SOURCE {
-            let assets = signed_assets(&path)?;
+        let (assets, persist_cache) = if url.as_str() == SOURCE {
+            let fetched = signed_assets(&path)?;
+            let (merged, kept_newer) = merge_checked_assets(&self.assets, fetched);
+            (merged, !kept_newer)
+        } else {
+            (validate_manifest(read_json(&path)?, &url)?, false)
+        };
+        if persist_cache {
             let dest = component_cache(&app);
             if let Some(parent) = dest.parent()
                 && fs::create_dir_all(parent).is_ok()
@@ -300,17 +312,22 @@ impl Updates {
             {
                 let _ = cache.persist(dest);
             }
-            assets
-        } else {
-            validate_manifest(read_json(&path)?, &url)?
-        };
+        }
+        self.assets = assets;
         self.checked = true;
         self.refresh();
         let n = self.rows.iter().filter(|r| r["available"] == true).count();
-        Ok(if n == 0 {
-            "在线组件均为最新版本".into()
-        } else {
+        let missing_online = self.rows.iter().any(|r| {
+            r["ready"] != true
+                && r["available"] != true
+                && r["version"].as_str().is_some_and(|v| !v.is_empty())
+        });
+        Ok(if n > 0 {
             format!("有 {n} 个组件可以下载")
+        } else if missing_online {
+            "当前暂无可下载的兼容在线组件".into()
+        } else {
+            "在线组件均为最新版本".into()
         })
     }
 
@@ -438,7 +455,7 @@ impl Updates {
                     }
                     if ready
                         && let (Ok(asset_ver), Ok(inst_ver)) = (
-                            semver::Version::parse(asset.display_version(id)),
+                            semver::Version::parse(&asset.version),
                             semver::Version::parse(&installed.version),
                         )
                         && asset_ver < inst_ver
@@ -472,7 +489,7 @@ impl Updates {
                 "id":id, "label":label, "ready":ready, "installed":installed.version, "versions":versions,
                 "local": ready && installed.sha256.is_empty(),
                 "previous":previous,
-                "version":asset.map(|a|a.display_version(id)), "size":asset.map(|a|a.size), "available":available
+                "version":asset.map(|a|a.version.as_str()), "size":asset.map(|a|a.size), "available":available
             }));
         }
     }
@@ -678,27 +695,6 @@ mod tests {
     }
 
     #[test]
-    fn sdk_labels_for_the_original_release_only_apply_to_the_same_archives() {
-        for (id, digest, version) in [
-            ("stm32h7", STM32H7_V001_SHA256, "1.13.1"),
-            ("hpm5e", HPM5E_V001_SHA256, "1.13.0"),
-        ] {
-            let mut asset = Asset {
-                version: "0.0.1".into(),
-                sha256: digest.to_uppercase(),
-                size: 1,
-                url: String::new(),
-            };
-            assert_eq!(asset.display_version(id), version);
-            asset.version = "1.14.0".into();
-            assert_eq!(asset.display_version(id), "1.14.0");
-            asset.version = "0.0.1".into();
-            asset.sha256 = "a".repeat(64);
-            assert_eq!(asset.display_version(id), "0.0.1");
-        }
-    }
-
-    #[test]
     fn only_accept_valid_components_from_the_configured_https_origin() {
         let source = secure_url("https://example.com/releases/components.json").unwrap();
         assert!(validate_manifest(manifest(), &source).is_ok());
@@ -755,5 +751,46 @@ mod tests {
             .find(|r| r["id"] == "codebase")
             .expect("codebase row");
         assert_eq!(row["available"], false);
+    }
+
+    #[test]
+    fn checking_older_online_manifest_never_downgrades_newer_bundled_asset() {
+        let mut existing = BTreeMap::new();
+        existing.insert(
+            "codebase".into(),
+            Asset {
+                version: "0.0.2".into(),
+                sha256: "b".repeat(64),
+                size: 500,
+                url: "https://github.com/huigang39/ABD-FOC-Releases/releases/download/v0.0.2/ABD-FOC-Codebase-0.0.2.zip".into(),
+            },
+        );
+        let mut older = BTreeMap::new();
+        older.insert(
+            "codebase".into(),
+            Asset {
+                version: "0.0.1".into(),
+                sha256: "a".repeat(64),
+                size: 400,
+                url: "https://github.com/huigang39/ABD-FOC-Releases/releases/download/v0.0.1/ABD-FOC-Codebase-0.0.1.zip".into(),
+            },
+        );
+        let (merged, kept_newer) = merge_checked_assets(&existing, older);
+        assert!(kept_newer);
+        assert_eq!(merged["codebase"].version, "0.0.2");
+
+        let mut same_ver_new_hash = BTreeMap::new();
+        same_ver_new_hash.insert(
+            "codebase".into(),
+            Asset {
+                version: "0.0.2".into(),
+                sha256: "c".repeat(64),
+                size: 510,
+                url: "https://github.com/huigang39/ABD-FOC-Releases/releases/download/v0.0.2/ABD-FOC-Codebase-0.0.2.zip".into(),
+            },
+        );
+        let (merged_same, kept_same) = merge_checked_assets(&existing, same_ver_new_hash);
+        assert!(!kept_same);
+        assert_eq!(merged_same["codebase"].sha256, "c".repeat(64));
     }
 }

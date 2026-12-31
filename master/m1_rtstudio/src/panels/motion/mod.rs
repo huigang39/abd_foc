@@ -93,6 +93,63 @@ fn command_card(ctx: &StudioCtx, switches: Vec<Value>) -> AnyElement {
             draft.sync(&fast.get_untracked()["rxpdoValues"]);
         }
     });
+    {
+        let live_cmd_key = computed(move || {
+            let s = fast.get();
+            let rx = &s["rxpdoValues"];
+            let bits = |k: &str| rx[k].as_f64().filter(|v| v.is_finite()).map(f64::to_bits);
+            let ramp_run = s["manualRamp"]["running"] == true;
+            let ramp_bits = ramp_run
+                .then(|| s["manualRamp"]["durationS"].as_f64())
+                .flatten()
+                .filter(|v| v.is_finite())
+                .map(f64::to_bits);
+            (
+                s["connected"] == true,
+                s["waveforms"]["running"] == true || s["trajectory"]["running"] == true,
+                [
+                    bits("target"),
+                    bits("velocity_ff"),
+                    bits("torque_ff"),
+                    bits("id_target"),
+                ],
+                ramp_bits,
+            )
+        });
+        let init_fast = fast.get_untracked();
+        let init_rx = &init_fast["rxpdoValues"];
+        let prev_cmd = std::cell::RefCell::new([
+            init_rx["target"].as_f64().filter(|v| v.is_finite()),
+            init_rx["velocity_ff"].as_f64().filter(|v| v.is_finite()),
+            init_rx["torque_ff"].as_f64().filter(|v| v.is_finite()),
+            Some(
+                init_rx["id_target"]
+                    .as_f64()
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.0),
+            ),
+        ]);
+        let prev_ramp = std::cell::RefCell::new(None::<f64>);
+        effect(move || {
+            let (is_conn, exc_running, _, _) = live_cmd_key.get();
+            if !is_conn {
+                *prev_cmd.borrow_mut() = [None, None, None, None];
+                *prev_ramp.borrow_mut() = None;
+                return;
+            }
+            let s = fast.get_untracked();
+            let active_ramp_s = (s["manualRamp"]["running"] == true)
+                .then(|| s["manualRamp"]["durationS"].as_f64())
+                .flatten();
+            draft.sync_live_change(
+                &mut prev_cmd.borrow_mut(),
+                &mut prev_ramp.borrow_mut(),
+                exc_running,
+                &s["rxpdoValues"],
+                active_ramp_s,
+            );
+        });
+    }
     let connected = computed(move || fast.get()["connected"] == true);
     let fast_meta_key = computed(move || {
         let s = fast.get();
@@ -137,29 +194,48 @@ fn command_card(ctx: &StudioCtx, switches: Vec<Value>) -> AnyElement {
         traj_draft.reset_from(&init_meta.trajectory);
     }
     {
-        let last_traj_file = std::cell::RefCell::new((
-            meta_memo.get_untracked().trajectory["loaded"] == true,
-            meta_memo.get_untracked().trajectory["fileName"]
-                .as_str()
-                .unwrap_or("")
-                .to_owned(),
-        ));
+        let wave_cfg_snapshot = |wf: &Value| {
+            json!({
+                "target": wf["target"],
+                "velocityFf": wf["velocityFf"],
+                "torqueFf": wf["torqueFf"],
+            })
+        };
+        let traj_cfg_snapshot = |tr: &Value| {
+            json!({
+                "loaded": tr["loaded"] == true,
+                "fileName": tr["fileName"].as_str().unwrap_or(""),
+                "loopEnabled": tr["loopEnabled"] == true,
+                "interp": tr["interp"].as_str().unwrap_or("linear"),
+                "channels": tr["channels"],
+            })
+        };
+        let init_m = meta_memo.get_untracked();
+        let last_wave_cfg = std::cell::RefCell::new(wave_cfg_snapshot(&init_m.waveforms));
+        let last_traj_cfg = std::cell::RefCell::new(traj_cfg_snapshot(&init_m.trajectory));
         effect(move || {
             let m = meta_memo.get();
-            if !wave_draft.edited.get_untracked() {
-                wave_draft.sync_keep_flag(&m.waveforms);
-            }
-            let cur_file = (
-                m.trajectory["loaded"] == true,
-                m.trajectory["fileName"].as_str().unwrap_or("").to_owned(),
-            );
-            let file_changed = {
-                let mut prev = last_traj_file.borrow_mut();
-                let changed = *prev != cur_file;
-                *prev = cur_file;
+            let cur_wave = wave_cfg_snapshot(&m.waveforms);
+            let wave_changed = {
+                let mut prev = last_wave_cfg.borrow_mut();
+                let changed = *prev != cur_wave;
+                *prev = cur_wave;
                 changed
             };
-            if file_changed {
+            if wave_changed {
+                wave_draft.reset_from(&m.waveforms);
+            } else if !wave_draft.edited.get_untracked() {
+                wave_draft.sync_keep_flag(&m.waveforms);
+            }
+
+            let cur_traj = traj_cfg_snapshot(&m.trajectory);
+            let traj_changed = {
+                let mut prev = last_traj_cfg.borrow_mut();
+                let changed = *prev != cur_traj;
+                *prev = cur_traj;
+                changed
+            };
+            if traj_changed {
                 traj_draft.reset_from(&m.trajectory);
             } else if !traj_draft.edited.get_untracked() {
                 traj_draft.sync_keep_flag(&m.trajectory);
@@ -731,5 +807,70 @@ mod tests {
             !is_btn_disabled(&items, manual_send_traj),
             "manual dispatch button must be enabled while trajectory is running"
         );
+
+        let items_len_before = items.len();
+        run_step(
+            &mut core,
+            &mut items,
+            Box::new(|ctx| {
+                let mut fast = (*ctx.link_fast.get_untracked()).clone();
+                fast["trajectory"]["running"] = json!(false);
+                fast["rxpdoValues"]["target"] = json!(18.5);
+                ctx.link_fast.set(Rc::new(fast));
+            }),
+        );
+        assert!(
+            items.len() > items_len_before,
+            "manual target slider canvas must repaint on external rxpdoValues update"
+        );
+        let manual_send_synced = parent_of(
+            &items,
+            parent_of(&items, find_text_id(&core, &items, "下发指令").unwrap()),
+        );
+        assert!(
+            is_btn_disabled(&items, manual_send_synced),
+            "manual dispatch button must stay clean after syncing remote target value"
+        );
+    }
+
+    #[test]
+    fn manual_draft_follows_remote_live_updates_without_clobbering_staged_or_dragging_edits() {
+        crate::install();
+
+        #[component]
+        fn DraftSyncProbe(_props: MotionLayoutTestProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+            let draft = manual::Draft::new();
+            let mut prev_cmd = [Some(0.0), Some(0.0), Some(0.0), Some(0.0)];
+            let mut prev_ramp = None;
+
+            draft.sync_live_change(
+                &mut prev_cmd,
+                &mut prev_ramp,
+                false,
+                &json!({"target": 18.5, "velocity_ff": 1.25, "torque_ff": -2.5, "id_target": 3.0}),
+                Some(2.0),
+            );
+            assert!((draft.target.value.get_untracked() - 18.5).abs() < 1e-9);
+            assert!((draft.id_target.value.get_untracked() - 3.0).abs() < 1e-9);
+
+            draft.target.value.set(24.0);
+            draft.sync_live_change(
+                &mut prev_cmd,
+                &mut prev_ramp,
+                false,
+                &json!({"target": 18.5, "velocity_ff": 1.25, "torque_ff": -2.5, "id_target": 3.0}),
+                Some(2.0),
+            );
+            assert!(
+                (draft.target.value.get_untracked() - 24.0).abs() < 1e-9,
+                "staged local target edit must survive unchanged telemetry ticks"
+            );
+
+            view()
+        }
+
+        let mut core = Core::new(ApproxTextEngine, Size::new(px(200.0), px(200.0)));
+        core.mount_root(&Root::new::<DraftSyncProbe>(MotionLayoutTestProps::default));
+        let _ = core.commit();
     }
 }

@@ -32,6 +32,23 @@ pub struct RemotePeerSummary {
     pub path_kind: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteEventNotice {
+    pub seq: u64,
+    pub tone: String,
+    pub title: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemotePeerView {
+    pub seq: u64,
+    pub peer_label: String,
+    pub view: Value,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteStatusSnapshot {
@@ -54,6 +71,10 @@ pub struct RemoteStatusSnapshot {
     pub cloud_username: Option<String>,
     pub cloud_error: Option<String>,
     pub last_error: Option<String>,
+    #[serde(default)]
+    pub events: Vec<RemoteEventNotice>,
+    #[serde(default)]
+    pub peer_view: Option<RemotePeerView>,
 }
 
 impl Default for RemoteStatusSnapshot {
@@ -78,13 +99,19 @@ impl Default for RemoteStatusSnapshot {
             cloud_username: None,
             cloud_error: None,
             last_error: None,
+            events: Vec::new(),
+            peer_view: None,
         }
     }
 }
 
+const MAX_REMOTE_EVENTS: usize = 8;
+
 pub struct SharedRemoteStatus {
     inner: RwLock<RemoteStatusSnapshot>,
     generation: AtomicU64,
+    next_event_seq: AtomicU64,
+    next_view_seq: AtomicU64,
 }
 
 impl Default for SharedRemoteStatus {
@@ -92,6 +119,8 @@ impl Default for SharedRemoteStatus {
         Self {
             inner: RwLock::new(RemoteStatusSnapshot::default()),
             generation: AtomicU64::new(1),
+            next_event_seq: AtomicU64::new(1),
+            next_view_seq: AtomicU64::new(1),
         }
     }
 }
@@ -108,9 +137,52 @@ impl SharedRemoteStatus {
         self.update(|st| {
             let keep_perm = st.permission;
             let keep_wd = st.watchdog_enabled;
+            let keep_events = std::mem::take(&mut st.events);
             *st = RemoteStatusSnapshot::default();
             st.permission = keep_perm;
             st.watchdog_enabled = keep_wd;
+            st.events = keep_events;
+        });
+    }
+
+    pub fn push_event(
+        &self,
+        tone: &str,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+    ) -> u64 {
+        let seq = self.next_event_seq.fetch_add(1, Ordering::Relaxed);
+        let item = RemoteEventNotice {
+            seq,
+            tone: tone.to_owned(),
+            title: title.into(),
+            detail: detail.into(),
+        };
+        self.update(|st| {
+            st.events.push(item);
+            if st.events.len() > MAX_REMOTE_EVENTS {
+                let drop_n = st.events.len() - MAX_REMOTE_EVENTS;
+                st.events.drain(0..drop_n);
+            }
+        });
+        seq
+    }
+
+    pub fn set_peer_view(&self, peer_label: String, view: Value) -> u64 {
+        let seq = self.next_view_seq.fetch_add(1, Ordering::Relaxed);
+        self.update(|st| {
+            st.peer_view = Some(RemotePeerView {
+                seq,
+                peer_label,
+                view,
+            });
+        });
+        seq
+    }
+
+    pub fn clear_peer_view(&self) {
+        self.update(|st| {
+            st.peer_view = None;
         });
     }
 
@@ -170,7 +242,7 @@ pub trait HostCallbacks: Send + Sync + 'static {
     fn current_full_revision(&self) -> u64;
     fn query_full(&self) -> Option<Value>;
     fn execute_action(&self, action: &str, params: &Value) -> Result<Value, String>;
-    fn watchdog_disarm(&self, reason: &str);
+    fn watchdog_disarm(&self, reason: &str) -> bool;
     fn emergency_disable(&self, reason: &str);
     fn push_log(&self, level: &str, message: &str);
     fn notify_state_changed(&self);
@@ -530,6 +602,17 @@ impl RemoteManager {
         match *guard {
             ActiveRole::Guest(ref g) if g.is_alive() => g.call_action(action, params),
             _ => Err("当前未接入任何远端联调主机".into()),
+        }
+    }
+
+    pub fn guest_sync_view(&self, view: Value) -> Result<Value, String> {
+        let guard = self.role.lock().map_err(|_| "远程联调会话锁已损坏")?;
+        match *guard {
+            ActiveRole::Guest(ref g) if g.is_alive() => {
+                g.sync_view(view)?;
+                Ok(json!({"ok": true}))
+            }
+            _ => Ok(json!({"ok": false})),
         }
     }
 }

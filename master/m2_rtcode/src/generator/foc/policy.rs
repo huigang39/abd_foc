@@ -73,10 +73,10 @@ pub fn configure(project: &Value, config: &mut Value) -> Result<Value, String> {
         })
     };
     let temperature_period = crate::schedule::temperature_period_us(project)?;
-    let [motor_us, board_us] =
-        crate::temperature_filters::time_constants_us(project, temperature_period)?;
-    config["motor_temperature_filter_us"] = json!(motor_us);
-    config["inverter_temperature_filter_us"] = json!(board_us);
+    let [motor_hz, board_hz] =
+        crate::temperature_filters::cutoff_frequencies_hz(project, temperature_period)?;
+    config["motor_temperature_cutoff_hz"] = json!(motor_hz);
+    config["inverter_temperature_cutoff_hz"] = json!(board_hz);
     let mut periods = crate::schedule::background_periods_us(project)?;
     periods.push(temperature_period);
     config["task_period_us"] = json!(periods);
@@ -536,13 +536,6 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
         );
     }
     reject(
-        (p("hw-peripherals")["hardwareTripCapability"] == "present"
-            && !crate::platforms::for_project(project).is_some_and(|p| p.supports("hardwareTrip")))
-            || !array(&p("hw-peripherals")["tripPaths"]).is_empty(),
-        "hw-peripherals.tripPaths",
-        "外部硬件保护输入尚未接入, 请勿将配置视为已生效",
-    );
-    reject(
         p("hw-drivers")["gateDriverModel"] != "discrete"
             && !crate::generator::gate_driver::is_drv8353(project),
         "hw-drivers.gateDriverModel",
@@ -553,19 +546,13 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
         "app-sdo.commitStrategy",
         "固件掉电存储尚未实现; 当前仅支持电脑端校准备份",
     );
-    for key in ["motionCalibrationKiB", "parametersKiB", "runtimeRecordsKiB"] {
+    for key in ["calibrationKiB", "parametersKiB", "logsKiB"] {
         reject(
             p("app-sdo")[key].as_f64().is_some_and(|n| n > 0.0),
             &format!("app-sdo.{key}"),
             "存储流程尚未实现; 预留 Flash 不会自动保存数据",
         );
     }
-    reject(
-        p("app-scheduler")["scheduler"] != "cooperative"
-            || p("app-scheduler")["schedulingAlgorithm"] != "fixed_priority",
-        "app-scheduler.scheduler",
-        "当前固件使用固定 ADC 中断与后台轮询, 不支持更换调度器",
-    );
     for task in array(&project["design"]["schedule"]["tasks"]) {
         let expected = match text(&task["id"]) {
             "current" => json!([
@@ -645,25 +632,26 @@ pub fn unsupported(project: &Value) -> Vec<(String, String)> {
     reject(
         calibration["enabled"] == true
             && calibration["runtimeEnabled"] == true
-            && array(&calibration["parameters"]["enabledProcedures"])
+            && array(&calibration["parameters"]["procedures"])
                 .iter()
                 .any(|v| {
                     v != "electrical_zero"
                         && v != "motor_encoder_nonlinear"
+                        && v != "output_encoder_nonlinear"
                         && v != "friction"
                         && v != "harmonic_reducer_torque_ripple"
                 }),
-        "algo-calibration.enabledProcedures",
+        "algo-calibration.procedures",
         "当前固件支持电角度零位, 弓望标定, 摩擦与齿槽辨识和谐波减速机力矩倍频辨识",
     );
     reject(
         calibration["enabled"] == true
             && calibration["runtimeEnabled"] == true
-            && array(&calibration["parameters"]["enabledProcedures"])
+            && array(&calibration["parameters"]["procedures"])
                 .iter()
                 .any(|v| v == "motor_encoder_nonlinear")
             && project["instances"]["hw-drivers"]["parameters"]["motorEncoderVendor"] != "gongwang",
-        "algo-calibration.enabledProcedures",
+        "algo-calibration.procedures",
         "弓望标定需要配置弓望编码器驱动",
     );
     reject(

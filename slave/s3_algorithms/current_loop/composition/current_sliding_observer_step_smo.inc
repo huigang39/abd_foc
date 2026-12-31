@@ -62,11 +62,10 @@ if (run_sliding && enabled) {
                                                                    ref->encoder_direction,
                                                                    drive_config->pole_pairs,
                                                                    ref->electrical_offset_rad);
-        const float raw_vel = ref->sensorless
-                                  ? (ref->sensorless_config.startup
-                                         ? realtime->sensorless.hfi.velocity_rad_s
-                                         : realtime->sensorless.low_velocity_rad_s)
-                                  : ref->electrical_velocity_rad_s;
+        const float raw_vel = ref->sensorless ? (ref->sensorless_config.startup
+                                                     ? realtime->sensorless.hfi.velocity_rad_s
+                                                     : realtime->sensorless.low_velocity_rad_s)
+                                              : ref->electrical_velocity_rad_s;
         const float seed_vel =
             (ref->sensorless && fabsf(raw_vel) < 1.0f) ? ref->sensorless_velocity_rad_s : raw_vel;
         sliding_mode_observer_seed(&drive_config->sliding_mode_observer,

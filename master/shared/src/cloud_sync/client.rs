@@ -26,7 +26,7 @@ const SESSION_PUSH_BATCH: usize = 20;
 const PULL_PAGE_LIMIT: usize = 50;
 
 #[allow(deprecated)]
-fn ensure_tls_provider() {
+pub fn ensure_tls_provider() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
         let _ = rustls::crypto::ring::default_provider().install_default();

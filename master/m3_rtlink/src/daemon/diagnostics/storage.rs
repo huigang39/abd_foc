@@ -2,7 +2,7 @@ use crate::daemon::sdo::word;
 use rt_shared::model::status::{DiagnosticFrame, StorageUsage};
 use std::collections::BTreeMap;
 
-const REGIONS: [&str; 3] = ["parameters", "motion-calibration", "fault-records"];
+const REGIONS: [&str; 3] = ["parameters", "calibration", "logs"];
 
 fn valid(usage: StorageUsage) -> bool {
     usage.capacity_bytes != 0

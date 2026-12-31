@@ -415,10 +415,14 @@ void friction_calibration_step(DriveState *drive, uint32_t elapsed_us) {
         if (!heating && (state->phase == FRICTION_VELOCITY || state->phase == FRICTION_STOP) &&
             drive->config.torque.cogging.valid &&
             drive->config.torque.cogging.domain == cog_domain) {
-            CoggingConfig raw_cog = drive->config.torque.cogging;
-            raw_cog.gain = 1.0f;
-            raw_cog.limit_a = limit_a;
-            (void)cogging_step(&raw_cog, cog_input.phase_rad, cog_domain, &cog_ff_a);
+            const float saved_gain = drive->config.torque.cogging.gain;
+            const float saved_limit = drive->config.torque.cogging.limit_a;
+            drive->config.torque.cogging.gain = 1.0f;
+            drive->config.torque.cogging.limit_a = limit_a;
+            (void)cogging_step(
+                &drive->config.torque.cogging, cog_input.phase_rad, cog_domain, &cog_ff_a);
+            drive->config.torque.cogging.gain = saved_gain;
+            drive->config.torque.cogging.limit_a = saved_limit;
         }
         const float id = heating ? thermal->heater.id : 0.0f;
         const float iq = heating ? thermal->heater.iq

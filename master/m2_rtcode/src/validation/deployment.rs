@@ -9,14 +9,9 @@ const REGIONS: [(&str, &str, &str, &str); 6] = [
     ("hw", "硬件", "hw-platform", ""),
     ("algo", "算法", "algo-current", ""),
     ("app", "应用", "app-scheduler", ""),
-    (
-        "motion-calibration",
-        "校准",
-        "app-sdo",
-        "motionCalibrationKiB",
-    ),
+    ("calibration", "校准", "app-sdo", "calibrationKiB"),
     ("parameters", "参数", "app-sdo", "parametersKiB"),
-    ("fault-records", "日志", "app-sdo", "runtimeRecordsKiB"),
+    ("logs", "日志", "app-sdo", "logsKiB"),
 ];
 pub(super) fn exact(value: &Value, keys: &[&str]) -> Result<(), String> {
     let map = value.as_object().ok_or("部署配置必须是对象")?;

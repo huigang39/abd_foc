@@ -13,10 +13,10 @@ mod navigation;
 mod parameters;
 mod pdo;
 pub(crate) mod pdo_drag;
-mod preview;
 mod scope;
 pub(crate) use scope::history::HistoryPlot;
 mod sdo;
+mod spec_grid;
 mod statistics;
 mod tables;
 mod workflows;
@@ -32,7 +32,6 @@ use logs::*;
 use navigation::*;
 use parameters::*;
 use pdo::*;
-use preview::*;
 use scope::*;
 use sdo::render_sdo_table_block;
 pub use sdo::{render_backup_table, render_sdo_snapshot_table};
@@ -42,7 +41,7 @@ use workflows::*;
 use workspace::*;
 
 use crate::ui::{
-    canvas_plot::{paint_pdo_sparkline_canvas, paint_waveform_preview_canvas, pdo_tile_tinted_rgb},
+    canvas_plot::{paint_pdo_sparkline_canvas, pdo_tile_tinted_rgb},
     data_bind::value_to_plain_str,
     format::{format_enum_or_value, format_range_bounds, format_smart_num},
     state::{
@@ -58,13 +57,12 @@ use crate::ui::{
         compact_btn_stateful, compact_icon_btn, dropdown_select, dropdown_select_plain,
         empty_state, empty_state_compact, empty_state_overlay, empty_state_warning,
         empty_state_with_action, empty_state_with_hint, enable_select, enable_select_reactive,
-        estimate_action_btn_width, field_cell, filter_selectable_options, kpi_tile,
+        estimate_action_btn_width, field_cell, filter_selectable_options, header_pill, kpi_tile,
         multi_chip_selector, multi_chip_selector_reactive, num_input_box, page_header_bar,
-        page_header_title, render_page_toc_rail_responsive, render_proportion_bar,
-        render_usage_meters, search_filter_box, section_card, section_card_reactive,
-        section_card_with_toc, sidebar_rail_divider, sidebar_rail_tooltip, sidebar_toggle_btn,
-        status_badge, tabs_bar_reactive, text_input_box, toggle_reactive,
-        underline_tabs_bar_reactive, value_slider_box_with_bounds,
+        page_header_title, render_page_toc_rail_responsive, render_usage_meters, search_filter_box,
+        section_card, section_card_reactive, section_card_with_toc, sidebar_rail_divider,
+        sidebar_rail_tooltip, sidebar_toggle_btn, status_badge, tabs_bar_reactive, text_input_box,
+        toggle_reactive, underline_tabs_bar_reactive, value_slider_box_with_bounds,
         value_slider_box_with_commit_mode, value_slider_box_with_default_max,
     },
 };
@@ -190,12 +188,12 @@ pub(super) fn render_block_unconditional(ctx: &StudioCtx, block: &Value) -> AnyE
         "segmented_tabs" => render_segmented_tabs_block(ctx, block),
         "field" => render_field_block(ctx, block),
         "param_table" => render_param_table_block(ctx, block),
+        "spec_grid" => spec_grid::render_spec_grid_block(ctx, block),
         "dynamic_fields" => render_dynamic_fields_block(ctx, block),
         "dynamic_cards" => render_dynamic_cards_block(ctx, block),
         "catalog_module" => render_catalog_module_block(ctx, block),
         "nav_matrix" => render_nav_matrix_block(ctx, block),
         "validation_list" => render_validation_list_block(ctx, block),
-        "proportion_bar" => render_proportion_bar_block(ctx, block),
         "usage_meters" => render_usage_meters_block(ctx, block),
         "status_banner" => render_status_banner_block(ctx, block),
         "action_row" => render_action_row_block(ctx, block),
@@ -208,7 +206,6 @@ pub(super) fn render_block_unconditional(ctx: &StudioCtx, block: &Value) -> AnyE
         "workflow_list" => render_workflow_list_block(ctx, block),
         "log_table" => render_log_table_block(ctx, block),
         "stats_table" => render_stats_table_block(ctx, block),
-        "waveform_preview" => render_waveform_preview_block(ctx, block),
         "oscilloscope" => render_oscilloscope_block(
             ctx,
             block["panelId"].as_str().unwrap_or("scope"),

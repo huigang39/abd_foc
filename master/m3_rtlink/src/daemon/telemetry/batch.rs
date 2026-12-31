@@ -150,6 +150,7 @@ pub(in crate::daemon) struct Layout {
     profile_rev: u64,
     host_len: usize,
     suppress_host: bool,
+    zhifang_mask: u8,
     rx: Vec<(String, bool)>,
     host: Vec<usize>,
 }
@@ -163,12 +164,14 @@ impl Layout {
         profile_rev: u64,
         host_len: usize,
         suppress_host: bool,
+        zhifang_mask: u8,
     ) -> bool {
         self.tx_layout_gen == tx_gen
             && self.rx_layout_gen == rx_gen
             && self.profile_rev == profile_rev
             && self.host_len == host_len
             && self.suppress_host == suppress_host
+            && self.zhifang_mask == zhifang_mask
     }
 
     fn build(
@@ -177,6 +180,7 @@ impl Layout {
         profile_rev: u64,
         suppress_host: bool,
         host: &[ObjectEntry],
+        zhifang_mask: u8,
         unit_for: impl Fn(&str) -> String,
     ) -> Self {
         let mut channels: Vec<_> = tx.keys().cloned().collect();
@@ -198,6 +202,9 @@ impl Layout {
             }
         }
         channels.extend(by_key.keys().map(|k| (*k).to_owned()));
+        for (zf_id, _) in bench::zhifang_channels_for_mask(zhifang_mask) {
+            channels.push(zf_id.to_owned());
+        }
         let channels_arc: Arc<[String]> = channels.clone().into();
         let channel_meta: Arc<[SampleChannelMeta]> = channels
             .iter()
@@ -216,6 +223,7 @@ impl Layout {
             profile_rev,
             host_len: host.len(),
             suppress_host,
+            zhifang_mask,
             rx: rx_fields,
             host: by_key.into_values().collect(),
         }
@@ -389,6 +397,9 @@ impl RtlinkDaemonState {
     }
 
     pub(in crate::daemon) fn channel_unit(&self, key: &str) -> String {
+        if let Some(unit) = bench::zhifang_channel_unit(key) {
+            return unit.to_owned();
+        }
         if let Some(dev) = &self.external_device {
             let unit = dev.channel_unit(key);
             if !unit.is_empty() {
@@ -467,8 +478,9 @@ impl RtlinkDaemonState {
     }
 
     #[inline]
-    fn rebuild_scope_layout_if_needed(&mut self) {
-        let suppress_host = self.tchl_active.is_some()
+    fn rebuild_scope_layout_if_needed(&mut self, zhifang_mask: u8) {
+        let suppress_host = (self.txpdo_values.is_empty() && self.rxpdo_actual_values.is_empty())
+            || self.tchl_active.is_some()
             || self.huayan_active.is_some()
             || self.yita_active.is_some()
             || self.fsa_active.is_some()
@@ -487,6 +499,7 @@ impl RtlinkDaemonState {
             self.profile_revision,
             commands.len(),
             suppress_host,
+            zhifang_mask,
         ) {
             return;
         }
@@ -496,6 +509,7 @@ impl RtlinkDaemonState {
             self.profile_revision,
             suppress_host,
             commands,
+            zhifang_mask,
             |key| self.channel_unit(key),
         );
         let same_columns =
@@ -526,45 +540,48 @@ impl RtlinkDaemonState {
     }
 
     pub(in crate::daemon) fn queue_scope_sample(&mut self, t_s: f64) {
-        if self.txpdo_values.is_empty() && self.rxpdo_actual_values.is_empty() {
+        let zf = self.bench.latest_zhifang_scope();
+        let zf_mask = zf.map_or(0, |s| s.mask);
+        if self.txpdo_values.is_empty() && self.rxpdo_actual_values.is_empty() && zf_mask == 0 {
             return;
         }
-        self.rebuild_scope_layout_if_needed();
-        let tx = &self.txpdo_values;
-        let rx = &self.rxpdo_actual_values;
-        let commands: &[ObjectEntry] = if self.tchl_active.is_some()
-            || self.huayan_active.is_some()
-            || self.yita_active.is_some()
-            || self.fsa_active.is_some()
-            || self.canopen_active.is_some()
-            || self.external_device.is_some()
-        {
-            &[]
-        } else {
-            &self.profile.pdo.host_commands
-        };
-        let layout = &self.scope_layout;
-        let host_vals: Option<Vec<f64>> = (!layout.host.is_empty()).then(|| {
-            let packet = self.build_host_command_preview_packet(t_s);
-            layout
-                .host
-                .iter()
-                .map(|&idx| {
-                    self.host_command_value(&commands[idx], &packet)
-                        .unwrap_or(f64::NAN)
-                })
-                .collect()
-        });
-        let rows = &mut self.pending_scope_rows;
-        let start = rows.append(layout.channels.len(), t_s);
-        rows.data.extend(tx.values().copied());
-        rows.data.extend(
-            rx.values()
-                .zip(&layout.rx)
+        self.rebuild_scope_layout_if_needed(zf_mask);
+        let host_packet = (!self.scope_layout.host.is_empty())
+            .then(|| self.build_host_command_preview_packet(t_s));
+        let start = self
+            .pending_scope_rows
+            .append(self.scope_layout.channels.len(), t_s);
+        self.pending_scope_rows
+            .data
+            .extend(self.txpdo_values.values().copied());
+        self.pending_scope_rows.data.extend(
+            self.rxpdo_actual_values
+                .values()
+                .zip(&self.scope_layout.rx)
                 .filter_map(|(&v, (_, include))| include.then_some(v)),
         );
-        if let Some(vals) = host_vals {
-            rows.data.extend(vals);
+        if let Some(ref packet) = host_packet {
+            let has_commands = !(self.txpdo_values.is_empty()
+                && self.rxpdo_actual_values.is_empty())
+                && self.tchl_active.is_none()
+                && self.huayan_active.is_none()
+                && self.yita_active.is_none()
+                && self.fsa_active.is_none()
+                && self.canopen_active.is_none()
+                && self.external_device.is_none();
+            if has_commands {
+                for idx_pos in 0..self.scope_layout.host.len() {
+                    let idx = self.scope_layout.host[idx_pos];
+                    let val = self
+                        .host_command_value(&self.profile.pdo.host_commands[idx], packet)
+                        .unwrap_or(f64::NAN);
+                    self.pending_scope_rows.data.push(val);
+                }
+            }
+        }
+        let rows = &mut self.pending_scope_rows;
+        if let Some(zf_sample) = zf {
+            zf_sample.append_values(&mut rows.data);
         }
         debug_assert_eq!(rows.data.len() - start, rows.stride);
         self.last_scope_t_s = self.last_scope_t_s.max(t_s);
@@ -579,13 +596,16 @@ impl RtlinkDaemonState {
     }
 
     pub(in crate::daemon) fn snapshot_scope_row_template(&mut self, t_s: f64) -> Option<Vec<f64>> {
-        if self.txpdo_values.is_empty() && self.rxpdo_actual_values.is_empty() {
+        let zf = self.bench.latest_zhifang_scope();
+        let zf_mask = zf.map_or(0, |s| s.mask);
+        if self.txpdo_values.is_empty() && self.rxpdo_actual_values.is_empty() && zf_mask == 0 {
             return None;
         }
-        self.rebuild_scope_layout_if_needed();
+        self.rebuild_scope_layout_if_needed(zf_mask);
         let tx = &self.txpdo_values;
         let rx = &self.rxpdo_actual_values;
-        let commands: &[ObjectEntry] = if self.tchl_active.is_some()
+        let commands: &[ObjectEntry] = if (tx.is_empty() && rx.is_empty())
+            || self.tchl_active.is_some()
             || self.huayan_active.is_some()
             || self.yita_active.is_some()
             || self.fsa_active.is_some()
@@ -610,6 +630,9 @@ impl RtlinkDaemonState {
                 self.host_command_value(&commands[idx], &packet)
                     .unwrap_or(f64::NAN)
             }));
+        }
+        if let Some(zf_sample) = zf {
+            zf_sample.append_values(&mut row);
         }
         Some(row)
     }
@@ -698,5 +721,42 @@ mod tests {
         state.last_scope_t_s = 86_404.32;
         let clamped = state.clamp_monotonic_scope_time(86_400.00, 86_400.00, 1e-6);
         assert!(clamped > 86_404.32);
+    }
+
+    #[test]
+    fn zhifang_bench_channels_stream_standalone_and_alongside_dut_channels() {
+        let mut state = RtlinkDaemonState::initialize(None, None);
+        let dut = state.dut_safety_snapshot();
+        {
+            let mut rig = state.bench.zhifang.lock().unwrap();
+            let snap = rig.connect(None, true, dut).unwrap();
+            bench::store_zhifang_scope(&state.bench.zhifang_scope, &snap);
+        }
+        state.queue_scope_sample(0.5);
+        assert_eq!(
+            state.scope_layout.channels,
+            [
+                "zhifang_position_deg",
+                "zhifang_speed_rpm",
+                "zhifang_torque_nm",
+                "zhifang_target_pos_deg",
+                "zhifang_target_spd_rpm",
+                "zhifang_target_torq_nm",
+                "zhifang_load_enabled",
+                "zhifang_cylinder_locked"
+            ]
+        );
+        assert_eq!(state.pending_scope_rows.len(), 1);
+
+        state.txpdo_values.insert("iq_a".into(), 2.5);
+        state.queue_scope_sample(0.6);
+        assert_eq!(state.scope_layout.channels[0], "iq_a");
+        assert!(
+            state
+                .scope_layout
+                .channels
+                .contains(&"zhifang_speed_rpm".to_owned())
+        );
+        assert_eq!(state.pending_scope_rows.len(), 1);
     }
 }

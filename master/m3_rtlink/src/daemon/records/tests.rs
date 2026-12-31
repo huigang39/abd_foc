@@ -397,7 +397,7 @@ fn fault_clear_never_emits_phantom_error_from_stale_diagnostics() {
             "bitIndex": 6,
             "bit": 1u32 << 6,
             "slot": 70,
-            "id": "calibration_0309",
+            "id": "calibration_6202",
             "title": "无感控制失锁或转速超差",
             "category": "软件"
         }]
@@ -406,7 +406,7 @@ fn fault_clear_never_emits_phantom_error_from_stale_diagnostics() {
     s.transport = "debugger".into();
     let fault_words = [0, 0, 1u32 << 6, 0, 0, 0];
     s.txpdo_values.insert("statusword".into(), 8.);
-    s.txpdo_values.insert("error_code".into(), 0x0309 as f64);
+    s.txpdo_values.insert("error_code".into(), 0x6202 as f64);
     s.update_fault_words_txpdo(&fault_words);
     s.diagnostics
         .accept(rt_shared::model::status::DiagnosticFrame {
@@ -456,7 +456,7 @@ fn fault_clear_never_emits_phantom_error_from_stale_diagnostics() {
         .unwrap();
     assert_eq!(rows.len(), 2, "unexpected device events: {rows:?}");
     assert_eq!(rows[0].0, "error");
-    assert!(rows[0].1.contains("0x0309") && rows[0].1.contains("无感控制失锁或转速超差"));
+    assert!(rows[0].1.contains("0x6202") && rows[0].1.contains("无感控制失锁或转速超差"));
     assert_eq!(rows[1].0, "info");
     assert_eq!(rows[1].1, "设备错误和警告已清除.");
 }
@@ -496,7 +496,7 @@ fn cleared_statusword_and_reset_warnings_suppress_stale_diagnostics() {
     assert_eq!(s.compute_status_summary()["state"], "enabled");
 
     s.txpdo_values.insert("statusword".into(), 0x0021 as f64);
-    s.txpdo_values.insert("error_code".into(), 0x0309 as f64);
+    s.txpdo_values.insert("error_code".into(), 0x6202 as f64);
     s.diagnostics
         .accept(rt_shared::model::status::DiagnosticFrame {
             warnings: [0, 0, 1u32 << 6, 0, 0, 0],
@@ -550,13 +550,13 @@ fn track_device_faults_suppresses_electrical_offset_during_alignment_calibration
         "alignment calibration must not log electrical offset fault"
     );
 
-    s.txpdo_values.insert("error_code".into(), 0x0304 as f64);
+    s.txpdo_values.insert("error_code".into(), 0x8110 as f64);
     s.txpdo_values.insert("fault_bits_2".into(), 8.0);
     s.track_device_faults();
     let device_logs: Vec<_> = s.logs.iter().filter(|e| e.source == "device").collect();
     assert_eq!(device_logs.len(), 1);
     assert_eq!(device_logs[0].level, "error");
-    assert!(device_logs[0].message.contains("0x0304"));
+    assert!(device_logs[0].message.contains("0x8110"));
     disconnect(&mut s);
 }
 

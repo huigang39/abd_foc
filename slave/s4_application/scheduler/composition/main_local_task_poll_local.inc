@@ -1,1 +1,1 @@
-    ethercat_task_poll();
+ethercat_task_poll();

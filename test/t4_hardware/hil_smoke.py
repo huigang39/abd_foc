@@ -44,9 +44,9 @@ class BoardProfile:
 
 
 BOARD_PROFILES: Dict[str, BoardProfile] = {
-    "neo": BoardProfile(
-        id="neo",
-        label="NEO 代表板 (NEO_75H_LD · STM32H745)",
+    "fftai": BoardProfile(
+        id="fftai",
+        label="FFTAI 代表板 (NEO_75H_LD · STM32H745)",
         project_rel="projects/NEO_75H_LD/NEO_75H_LD.rtcode.json",
         jlink_device="STM32H745II",
     ),
@@ -528,7 +528,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 pass
 
     parser = argparse.ArgumentParser(description="第 4 层: 实机测试命令行台架冒烟工具 (支持实板与 virtual 干跑自检; 交互式验收请使用 RTStudio 左侧栏\"测试\"工作区)")
-    parser.add_argument("--board", choices=sorted(BOARD_PROFILES), default="neo", help="代表板预设 (neo / yita)")
+    parser.add_argument("--board", choices=sorted(BOARD_PROFILES), default="fftai", help="代表板预设 (fftai / yita)")
     parser.add_argument("--project", type=Path, help="覆盖默认工程 *.rtcode.json 路径")
     parser.add_argument("--bin-dir", type=Path, default=ROOT / "target" / "debug")
     parser.add_argument("--transport", choices=("debugger", "can", "ethernet", "virtual"), help="默认 virtual, 使用实机必须明确指定通信方式")

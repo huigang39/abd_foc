@@ -32,6 +32,11 @@ impl ProjectService {
                 ("currentGain", json!(1.0 / scale))
             }
             "adcBits" => ("adcBits", drv[key].clone()),
+            "adcReferenceV" | "adcClockHz" => {
+                self.configuration["instances"]["hw-peripherals"]["parameters"][key] =
+                    drv[key].clone();
+                return;
+            }
             _ => return,
         };
         let periph = &mut self.configuration["instances"]["hw-peripherals"]["parameters"];
@@ -60,20 +65,24 @@ impl ProjectService {
             return Ok(());
         }
         let canonical_target = canonical_neo_board_id(target_id);
-        let variants = neo_board_variants();
-        let variant = variants
+        let neo_variants = neo_board_variants();
+        let yita_variants = yita_board_variants();
+        let (variant, base_id, variant_name) = if let Some((_, vname, asset)) = neo_variants
             .iter()
             .find(|(vid, _, _)| vid == canonical_target)
-            .map(|(_, _, asset)| asset);
-        let effective_id = if variant.is_some() {
+        {
+            (Some(asset), "fftai", Some(vname.as_str()))
+        } else if let Some((_, vname, asset)) =
+            yita_variants.iter().find(|(vid, _, _)| vid == target_id)
+        {
+            (Some(asset), "ytd-hpm5e3y", Some(vname.as_str()))
+        } else {
+            (None, target_id, None)
+        };
+        let effective_id = if base_id == "fftai" && variant.is_some() {
             canonical_target
         } else {
             target_id
-        };
-        let base_id = if variant.is_some() {
-            "neo"
-        } else {
-            effective_id
         };
         let cat = configuration::catalog();
         let found = cat["boardPresets"]
@@ -83,9 +92,16 @@ impl ProjectService {
             .find(|preset| preset["id"].as_str() == Some(base_id))
             .ok_or_else(|| format!("找不到驱动板预设 {target_id}"))?;
         let prev_defaults = crate::project_schema::build_default_faults(&self.configuration);
-        let keep_platform = crate::neo_pins::supported(&self.configuration)
-            && found["driver"]["board"] == "NEO"
-            && (variant.is_some() || effective_id != "neo");
+        let keep_platform = (crate::neo_pins::supported(&self.configuration)
+            && found["driver"]["board"] == "FFTAI"
+            && configuration::canonical_mcu(found["driver"]["mcu"].as_str().unwrap_or(""))
+                == "STM32H745"
+            && (variant.is_some() || effective_id != "fftai"))
+            || (crate::neo_pins::is_yita(&self.configuration)
+                && found["driver"]["board"] == "YTD-DRV-HPMMAIN62H-V101"
+                && configuration::canonical_mcu(found["driver"]["mcu"].as_str().unwrap_or(""))
+                    == "HPM5E3Y"
+                && (variant.is_some() || effective_id != "ytd-hpm5e3y"));
         let prev_drv_params = self.configuration["instances"]["hw-drivers"]["parameters"].clone();
         let prev_periph_resources =
             self.configuration["instances"]["hw-peripherals"]["parameters"]["resources"].clone();
@@ -94,7 +110,9 @@ impl ProjectService {
         let mut drv = configuration::localized(found["driver"].clone());
         let preset_placements = drv.as_object_mut().and_then(|v| v.remove("placements"));
         drv["id"] = json!(effective_id);
-        drv["name"] = found["name"].clone();
+        drv["name"] = variant_name
+            .map(|n| json!(n))
+            .unwrap_or_else(|| found["name"].clone());
         let mcu = drv["mcu"]
             .as_str()
             .filter(|mcu| !mcu.is_empty())
@@ -155,6 +173,10 @@ impl ProjectService {
             }
             self.configuration["operation"]["transport"] = json!("jlink");
             apply_defaults(&mut self.configuration, defaults);
+            let auto_duty_min =
+                crate::generator::stm32_board::minimum_duty(&self.configuration, 0.0);
+            self.configuration["instances"]["algo-modulation"]["parameters"]["dutyMin"] =
+                json!(auto_duty_min);
             crate::core_policy::initialize(&mut self.configuration);
         }
 
@@ -262,9 +284,21 @@ fn apply_defaults(project: &mut Value, defaults: &Value) {
             comm["parameters"][key] = value.clone();
         }
         project["design"]["protocol"]["transport"] = json!(transport);
-    }
-    if let Some(duty) = defaults["dutyMin"].as_f64() {
-        project["instances"]["algo-modulation"]["parameters"]["dutyMin"] = json!(duty);
+        if transport == "canfd" {
+            let proto = &mut project["design"]["protocol"];
+            if proto["nodeId"].is_null() {
+                proto["nodeId"] = json!(1);
+            }
+            if proto["bitrate"].is_null() {
+                proto["bitrate"] = json!(1_000_000);
+            }
+            if proto["dataBitrate"].is_null() {
+                proto["dataBitrate"] = json!(4_000_000);
+            }
+            if proto["timeoutMs"].is_null() {
+                proto["timeoutMs"] = json!(50);
+            }
+        }
     }
 }
 
@@ -287,7 +321,7 @@ mod tests {
     fn board_defaults_preserve_custom_transport_and_unrelated_settings() {
         let mut project =
             json!({"instances":{"app-communication":{"parameters":{"bus":"local","baud":42}}}});
-        let defaults = json!({"dutyMin":0.125,"communication":{"replace":["","legacy"],"parameters":{"bus":"sync","protocol":"vendor"}}});
+        let defaults = json!({"communication":{"replace":["","legacy"],"parameters":{"bus":"sync","protocol":"vendor"}}});
         apply_defaults(&mut project, &defaults);
         assert_eq!(
             project["instances"]["app-communication"]["parameters"]["bus"],
@@ -299,10 +333,6 @@ mod tests {
         assert_eq!(
             project["instances"]["app-communication"]["parameters"]["baud"],
             42
-        );
-        assert_eq!(
-            project["instances"]["algo-modulation"]["parameters"]["dutyMin"],
-            0.125
         );
     }
 }

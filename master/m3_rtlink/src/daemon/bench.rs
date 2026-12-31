@@ -1,11 +1,113 @@
 use super::*;
 use crate::serial::{SerialConfig, SerialParity, SerialPort, SerialStopBits, SerialStream};
 use crate::ts1000::{
-    DEFAULT_ADS_NET_ID, DEFAULT_ADS_PORT, DutSafetySnapshot, ZhifangControlMode, ZhifangRig,
+    DEFAULT_ADS_NET_ID, DEFAULT_ADS_PORT, DutSafetySnapshot, ZhifangControlMode,
+    ZhifangCylinderState, ZhifangRig, ZhifangStatusSnapshot,
 };
+use std::sync::RwLock;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::daemon) struct ZhifangScopeTelemetry {
+    pub mask: u8,
+    pub position_deg: f64,
+    pub speed_rpm: f64,
+    pub torque_nm: f64,
+    pub target_pos_deg: f64,
+    pub target_spd_rpm: f64,
+    pub target_torq_nm: f64,
+    pub load_enabled: f64,
+    pub cylinder_locked: f64,
+}
+
+impl ZhifangScopeTelemetry {
+    pub fn from_snapshot(snap: &ZhifangStatusSnapshot) -> Option<Self> {
+        if !snap.connected {
+            return None;
+        }
+        let fb = snap.feedback.as_ref()?;
+        let mut mask = 0x01u8;
+        if snap.position_read_available {
+            mask |= 0x02;
+        }
+        if snap.position_write_available {
+            mask |= 0x04;
+        }
+        let cyl_locked =
+            fb.cylinder_commanded_lock || fb.cylinder_state == ZhifangCylinderState::Locked;
+        Some(Self {
+            mask,
+            position_deg: fb.position_deg.unwrap_or(f64::NAN),
+            speed_rpm: fb.speed_rpm,
+            torque_nm: fb.torque_nm,
+            target_pos_deg: fb.target_pos_deg.unwrap_or(0.0),
+            target_spd_rpm: fb.target_spd_rpm.unwrap_or(0.0),
+            target_torq_nm: fb.target_torq_nm.unwrap_or(0.0),
+            load_enabled: if fb.load_running { 1.0 } else { 0.0 },
+            cylinder_locked: if cyl_locked { 1.0 } else { 0.0 },
+        })
+    }
+
+    pub fn append_values(&self, out: &mut Vec<f64>) {
+        if (self.mask & 0x01) == 0 {
+            return;
+        }
+        if (self.mask & 0x02) != 0 {
+            out.push(self.position_deg);
+        }
+        out.push(self.speed_rpm);
+        out.push(self.torque_nm);
+        if (self.mask & 0x04) != 0 {
+            out.push(self.target_pos_deg);
+        }
+        out.push(self.target_spd_rpm);
+        out.push(self.target_torq_nm);
+        out.push(self.load_enabled);
+        out.push(self.cylinder_locked);
+    }
+}
+
+pub(in crate::daemon) fn zhifang_channels_for_mask(mask: u8) -> Vec<(&'static str, &'static str)> {
+    if (mask & 0x01) == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(8);
+    if (mask & 0x02) != 0 {
+        out.push(("zhifang_position_deg", "deg"));
+    }
+    out.push(("zhifang_speed_rpm", "rpm"));
+    out.push(("zhifang_torque_nm", "N·m"));
+    if (mask & 0x04) != 0 {
+        out.push(("zhifang_target_pos_deg", "deg"));
+    }
+    out.push(("zhifang_target_spd_rpm", "rpm"));
+    out.push(("zhifang_target_torq_nm", "N·m"));
+    out.push(("zhifang_load_enabled", ""));
+    out.push(("zhifang_cylinder_locked", ""));
+    out
+}
+
+pub(in crate::daemon) fn zhifang_channel_unit(key: &str) -> Option<&'static str> {
+    match key {
+        "zhifang_position_deg" | "zhifang_target_pos_deg" => Some("deg"),
+        "zhifang_speed_rpm" | "zhifang_target_spd_rpm" => Some("rpm"),
+        "zhifang_torque_nm" | "zhifang_target_torq_nm" => Some("N·m"),
+        "zhifang_load_enabled" | "zhifang_cylinder_locked" => Some(""),
+        _ => None,
+    }
+}
+
+pub(in crate::daemon) fn store_zhifang_scope(
+    slot: &RwLock<Option<ZhifangScopeTelemetry>>,
+    snap: &ZhifangStatusSnapshot,
+) {
+    if let Ok(mut w) = slot.write() {
+        *w = ZhifangScopeTelemetry::from_snapshot(snap);
+    }
+}
 
 pub(in crate::daemon) struct BenchRigController {
     pub(in crate::daemon) zhifang: Arc<Mutex<ZhifangRig>>,
+    pub(in crate::daemon) zhifang_scope: Arc<RwLock<Option<ZhifangScopeTelemetry>>>,
     ads_net_id: String,
     ads_port: u16,
     load_mode: String,
@@ -38,6 +140,7 @@ impl Default for BenchRigController {
     fn default() -> Self {
         Self {
             zhifang: Arc::new(Mutex::new(ZhifangRig::default())),
+            zhifang_scope: Arc::new(RwLock::new(None)),
             ads_net_id: DEFAULT_ADS_NET_ID.into(),
             ads_port: DEFAULT_ADS_PORT,
             load_mode: "dual_motor".into(),
@@ -246,6 +349,10 @@ fn call_companion_shm(endpoint: &str, action: &str, params: Value) -> Result<Val
 }
 
 impl BenchRigController {
+    pub(in crate::daemon) fn latest_zhifang_scope(&self) -> Option<ZhifangScopeTelemetry> {
+        self.zhifang_scope.try_read().ok().and_then(|g| *g)
+    }
+
     pub fn release_all(&mut self, virtual_dev: &Option<Arc<virtual_device::VirtualActuator>>) {
         if let Some(stream) = self.dyno_stream.as_mut() {
             let zero = build_modbus_write_single(self.dyno_slave_addr, self.dyno_reg_setpoint, 0);
@@ -541,6 +648,14 @@ impl BenchRigController {
                         .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
                     if rig.is_connected() {
                         rig.stop_load(DutSafetySnapshot::default())?;
+                        if self.load_mode == "locked_rotor"
+                            && rig
+                                .status(DutSafetySnapshot::default())
+                                .feedback
+                                .is_some_and(|f| f.cylinder_commanded_lock)
+                        {
+                            let _ = rig.set_cylinder(false, DutSafetySnapshot::default());
+                        }
                     }
                     self.companion_armed = false;
                 }
@@ -885,6 +1000,7 @@ impl BenchRigController {
 
 pub(in crate::daemon) fn dispatch_zhifang_action(
     rig_mutex: &Mutex<ZhifangRig>,
+    scope_cache: &RwLock<Option<ZhifangScopeTelemetry>>,
     action: &str,
     params: &Value,
     dut: DutSafetySnapshot,
@@ -937,6 +1053,7 @@ pub(in crate::daemon) fn dispatch_zhifang_action(
         }
         other => return Err(format!("未知的志方台架动作: {other}")),
     };
+    store_zhifang_scope(scope_cache, &snap);
     serde_json::to_value(snap).map_err(|e| e.to_string())
 }
 

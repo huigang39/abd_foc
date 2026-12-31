@@ -9,13 +9,16 @@ name = "rt-publish"
 path = "src/updates/bin/rt_publish.rs"
 required-features = ["updates"]
 
+[[bin]]
+name = "rt-crates"
+path = "src/updates/bin/rt_crates.rs"
+required-features = ["updates", "cloud-sync"]
+
 [features]
 tui = ["dep:ratatui", "dep:crossterm"]
 sound = ["dep:midly", "dep:symphonia"]
 updates = ["dep:base64", "dep:ring", "dep:roxmltree", "dep:semver", "dep:sha2", "dep:tempfile", "dep:zip"]
-cloud-protocol = ["dep:sha2", "dep:uuid"]
-cloud-schema = ["cloud-protocol", "dep:rusqlite"]
-cloud-sync = ["cloud-schema", "dep:rustls", "dep:tempfile", "dep:ureq"]
+cloud-sync = ["dep:rusqlite", "dep:rustls", "dep:sha2", "dep:tempfile", "dep:ureq", "dep:uuid"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

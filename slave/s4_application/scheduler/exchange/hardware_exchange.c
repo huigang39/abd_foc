@@ -89,7 +89,6 @@ bool hardware_exchange_read(HardwareExchange *exchange, uint32_t (*clock_us)(voi
 
 void hardware_exchange_capture(const HardwareExchange *exchange, DriveFrame *frame) {
     const HardwareCalibration calibration = exchange->calibration;
-    frame->encoder_calibration_active = (calibration.flags & HARDWARE_CALIBRATION_ACTIVE) != 0;
     frame->encoder_calibration_completed =
         (calibration.flags & HARDWARE_CALIBRATION_COMPLETED) != 0;
     frame->encoder_calibration_failed = (calibration.flags & HARDWARE_CALIBRATION_FAILED) != 0;

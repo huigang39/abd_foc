@@ -330,11 +330,7 @@ impl DatabaseState {
     }
 
     pub fn open_model_project(&self, ctx: &StudioCtx, path: PathBuf) {
-        if ctx.has_unsaved_changes() {
-            ctx.push_toast("warning", "请先保存当前工程", "");
-            return;
-        }
-        ctx.call_rtcode("project.open", json!({ "path": path }), None);
+        ctx.confirm_or_run_unsaved_action(crate::ui::state::PendingUnsavedAction::OpenPath(path));
     }
 
     pub fn import_report_dialog(

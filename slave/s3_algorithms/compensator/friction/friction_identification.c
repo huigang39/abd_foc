@@ -2,17 +2,10 @@
 #include "fault_bits.h"
 #include "friction_identification.h"
 #include "calibration.h"
+#include "math_constants.h"
 #include <math.h>
 
 static const float levels[FRICTION_LEVELS] = {.02f, .05f, .10f, .20f, .50f, 1, 2, 3.5f, 5};
-
-static float clamp(float value, float lo, float hi) {
-    return fminf(hi, fmaxf(lo, value));
-}
-
-static bool positive(float value) {
-    return isfinite(value) && value > 0;
-}
 
 bool friction_identification_validate(const FrictionIdentificationConfig *config) {
     if (!config || config->model > FRICTION_MODEL_LUGRE)
@@ -21,10 +14,10 @@ bool friction_identification_validate(const FrictionIdentificationConfig *config
                                      ? 0u
                                      : (FRICTION_STATIC_TRIALS + FRICTION_PRELOAD_TRIALS) *
                                            (config->settle_us + (uint64_t)FRICTION_RAMP_US);
-    return positive(config->current_a) && positive(config->velocity_rad_s) &&
-           positive(config->acceleration_rad_s2) && positive(config->velocity_kp * 12) &&
+    return positive_f32(config->current_a) && positive_f32(config->velocity_rad_s) &&
+           positive_f32(config->acceleration_rad_s2) && positive_f32(config->velocity_kp * 12) &&
            isfinite(config->velocity_ki * 12) && config->velocity_ki >= 0 &&
-           positive(config->residual_a) && config->settle_us >= 100000u &&
+           positive_f32(config->residual_a) && config->settle_us >= 100000u &&
            config->sample_us >= 500000u && config->timeout_us < 0x80000000u &&
            FRICTION_VELOCITY_SAMPLES * (config->settle_us + (uint64_t)config->sample_us) +
                    static_time <
@@ -41,7 +34,7 @@ static bool valid(const FrictionIdentificationInput *input) {
     return input && input->valid && isfinite(input->position_rad) &&
            (uint32_t)(input->now_us - input->position_sample_us) <= FRICTION_FEEDBACK_US &&
            isfinite(input->velocity_rad_s) && isfinite(input->id_a) && isfinite(input->iq_a) &&
-           positive(input->limit_a);
+           positive_f32(input->limit_a);
 }
 
 bool friction_identification_begin(const FrictionIdentificationConfig *config,
@@ -353,8 +346,8 @@ static void static_step(const FrictionIdentificationConfig *config,
             return;
         const bool settled = coast_us >= 48000u;
         if (settled || travel < .0001)
-            state->recoil_rad = fmaxf(state->recoil_rad,
-                                      clamp(state->release_travel_rad - (float)travel, 0, .0015f));
+            state->recoil_rad = fmaxf(
+                state->recoil_rad, clamp_f32(state->release_travel_rad - (float)travel, 0, .0015f));
         if (travel < .0001 || (settled && travel < .0003)) {
             state->moving_us = 0;
             state->ramp_a = 0;
@@ -537,20 +530,20 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
         fail(state, CAL_REASON_FRICTION_STABILITY);
         return false;
     }
-    const float scale = clamp(sqrtf(.25f / fmaxf(.02f, fabsf(state->reference_rad_s))), 1, 4);
+    const float scale = clamp_f32(sqrtf(.25f / fmaxf(.02f, fabsf(state->reference_rad_s))), 1, 4);
     const float kp = config->velocity_kp * scale;
     const float ki = config->velocity_ki * scale * scale * sqrtf(scale);
-    state->integral_a =
-        clamp(state->integral_a + config->velocity_kp * (state->controller_scale - scale) * error,
-              -limit_a,
-              limit_a);
+    state->integral_a = clamp_f32(state->integral_a + config->velocity_kp *
+                                                          (state->controller_scale - scale) * error,
+                                  -limit_a,
+                                  limit_a);
     state->controller_scale = scale;
     const float increment = (float)(ki * (state->reference_rad_s * dt - displacement));
-    const float integral = clamp(state->integral_a + increment, -limit_a, limit_a);
+    const float integral = clamp_f32(state->integral_a + increment, -limit_a, limit_a);
     const float effort = kp * error + integral;
     if (!((effort > limit_a && increment > 0) || (effort < -limit_a && increment < 0)))
         state->integral_a = integral;
-    state->effort_a = clamp(kp * error + state->integral_a, -limit_a, limit_a);
+    state->effort_a = clamp_f32(kp * error + state->integral_a, -limit_a, limit_a);
     if (stopping)
         return false;
     const float tolerance = fabsf(target) * FRICTION_VELOCITY_TOLERANCE;
@@ -569,18 +562,13 @@ bool friction_identification_step(const FrictionIdentificationConfig *config,
         state->sample_started_us = input->now_us;
         state->sample_rad = input->position_rad;
         state->count = 0;
-        state->velocity_mean = state->current_mean = state->velocity_square =
-            state->current_square = 0;
+        state->current_mean = state->current_square = 0;
         state->have_sequence = false;
     }
     if (!state->have_sequence || state->sequence != input->sequence) {
         state->have_sequence = true;
         state->sequence = input->sequence;
         ++state->count;
-        const double velocity_delta = state->filtered_velocity_rad_s - state->velocity_mean;
-        state->velocity_mean += velocity_delta / state->count;
-        state->velocity_square +=
-            velocity_delta * (state->filtered_velocity_rad_s - state->velocity_mean);
         const double current = input->iq_a;
         const double current_delta = current - state->current_mean;
         state->current_mean += current_delta / state->count;

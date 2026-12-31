@@ -490,7 +490,7 @@ void sdo_init(
 }
 
 bool sdo_saving(const SdoService *sdo) {
-    return sdo_control_saving(sdo) || sdo->fault_store.phase || sdo->backup_log_preparing;
+    return sdo_control_saving(sdo) || sdo->log_store.phase || sdo->backup_log_preparing;
 }
 
 bool sdo_control_saving(const SdoService *sdo) {

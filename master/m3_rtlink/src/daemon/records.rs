@@ -280,18 +280,7 @@ impl DeviceSession {
         }
     }
 
-    pub fn sample_versioned(&mut self, version: u64, channels: &Arc<[String]>, row: &[f64]) {
-        if self.error.get().is_some() {
-            return;
-        }
-        let effective_version = version.max(1);
-        if self.channel_version != effective_version {
-            if !self.channels.is_empty() && self.channels.as_ref() != channels.as_ref() {
-                self.flush();
-            }
-            self.channel_version = effective_version;
-            self.channels = Arc::clone(channels);
-        }
+    fn push_sample_row(&mut self, row: &[f64]) {
         debug_assert_eq!(row.len(), self.channels.len() + 1);
         let needed = codec::ROWS * row.len();
         if self.buffer.is_empty() && self.buffer.capacity() < needed {
@@ -304,7 +293,21 @@ impl DeviceSession {
         }
     }
 
-    #[allow(dead_code)]
+    pub fn sample_versioned(&mut self, version: u64, channels: &Arc<[String]>, row: &[f64]) {
+        if self.error.get().is_some() {
+            return;
+        }
+        let effective_version = version.max(1);
+        if self.channel_version != effective_version {
+            if !self.channels.is_empty() && self.channels.as_ref() != channels.as_ref() {
+                self.flush();
+            }
+            self.channel_version = effective_version;
+            self.channels = Arc::clone(channels);
+        }
+        self.push_sample_row(row);
+    }
+
     pub fn sample(&mut self, channels: &[String], row: &[f64]) {
         if self.error.get().is_some() {
             return;
@@ -314,16 +317,7 @@ impl DeviceSession {
             self.channel_version = self.channel_version.wrapping_add(1).max(1);
             self.channels = Arc::from(channels);
         }
-        debug_assert_eq!(row.len(), channels.len() + 1);
-        let needed = codec::ROWS * row.len();
-        if self.buffer.is_empty() && self.buffer.capacity() < needed {
-            self.buffer.reserve(needed - self.buffer.capacity());
-        }
-        self.buffer.extend_from_slice(row);
-        self.count += 1;
-        if self.buffer.len() >= needed || row[0] - self.buffer[0] >= 1. {
-            self.flush();
-        }
+        self.push_sample_row(row);
     }
 
     pub fn save_curve(

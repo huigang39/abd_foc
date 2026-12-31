@@ -31,7 +31,6 @@ pub(super) fn is_mirrored_dual_encoder_output_key(key: &str) -> bool {
             | "outputEncoderRateHz"
             | "outputEncoderTimeoutUs"
             | "outputEncoderBitrate"
-            | "hallCapability"
     )
 }
 
@@ -64,8 +63,6 @@ pub(super) fn dual_encoder_localized_label(mod_id: &str, key: &str, default_lbl:
         "outputEncoderCountsPerRev" => "外圈每圈计数".into(),
         "motorEncoderModel" => "内圈器件型号".into(),
         "outputEncoderModel" => "外圈器件型号".into(),
-        "motorEncoderDirection" => "内圈方向处理".into(),
-        "outputEncoderDirection" => "外圈方向处理".into(),
         _ => default_lbl.to_owned(),
     }
 }
@@ -216,7 +213,7 @@ pub(super) fn canonical_neo_board_id(id: &str) -> &str {
     if !id.starts_with("neo_") {
         return id;
     }
-    for suffix in ["_kw", "_ld", "_smh", "_xh"] {
+    for suffix in ["_kw", "_ld", "_smh"] {
         if let Some(stem) = id.strip_suffix(suffix) {
             return stem;
         }
@@ -228,12 +225,37 @@ pub(super) fn canonical_neo_board_name(name: &str) -> &str {
     if !name.starts_with("NEO_") {
         return name;
     }
-    for suffix in ["_KW", "_LD", "_SMH", "_XH"] {
+    for suffix in ["_KW", "_LD", "_SMH"] {
         if let Some(stem) = name.strip_suffix(suffix) {
             return stem;
         }
     }
     name
+}
+
+fn natural_sort_key(text: &str) -> Vec<(u8, u64, String)> {
+    let mut parts = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(&ch) = chars.peek() {
+        if ch.is_ascii_digit() {
+            let mut value = 0_u64;
+            while let Some(&digit) = chars.peek().filter(|c| c.is_ascii_digit()) {
+                value = value
+                    .saturating_mul(10)
+                    .saturating_add(u64::from(digit as u8 - b'0'));
+                chars.next();
+            }
+            parts.push((0, value, String::new()));
+        } else {
+            let mut chunk = String::new();
+            while let Some(&other) = chars.peek().filter(|c| !c.is_ascii_digit()) {
+                chunk.push(other.to_ascii_lowercase());
+                chars.next();
+            }
+            parts.push((1, 0, chunk));
+        }
+    }
+    parts
 }
 
 pub(super) fn neo_board_variants() -> Vec<(String, String, Value)> {
@@ -254,14 +276,56 @@ pub(super) fn neo_board_variants() -> Vec<(String, String, Value)> {
             out.push((id.to_owned(), name.to_owned(), asset.clone()));
         }
     }
+    if let Some(fftai) = configuration::items(&cat["boardPresets"])
+        .into_iter()
+        .find(|board| board["id"] == "fftai")
+    {
+        for variant in configuration::items(&fftai["variants"]) {
+            if !variant["boardConfig"].is_object() {
+                continue;
+            }
+            let Some(raw_id) = variant["id"].as_str() else {
+                continue;
+            };
+            let id = canonical_neo_board_id(raw_id);
+            if seen.insert(id.to_owned()) {
+                let name = canonical_neo_board_name(variant["name"].as_str().unwrap_or(raw_id));
+                out.push((id.to_owned(), name.to_owned(), variant.clone()));
+            }
+        }
+    }
+    out.sort_by(|a, b| natural_sort_key(&a.1).cmp(&natural_sort_key(&b.1)));
+    out
+}
+
+pub(super) fn yita_board_variants() -> Vec<(String, String, Value)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let cat = configuration::catalog();
+    for item in configuration::items(&cat["actuatorPresets"]) {
+        let asset = item.get("asset").unwrap_or(item);
+        if !asset["boardConfig"].is_object() {
+            continue;
+        }
+        let Some(raw_id) = asset["id"].as_str().filter(|id| id.starts_with("yita_")) else {
+            continue;
+        };
+        if seen.insert(raw_id.to_owned()) {
+            let name = asset["name"].as_str().unwrap_or(raw_id);
+            out.push((raw_id.to_owned(), name.to_owned(), asset.clone()));
+        }
+    }
+    out.sort_by(|a, b| natural_sort_key(&a.1).cmp(&natural_sort_key(&b.1)));
     out
 }
 
 pub(super) fn selected_board_preset(board: &Value) -> Value {
     let raw_id = board["id"].as_str().unwrap_or_default();
     let id = canonical_neo_board_id(raw_id);
-    if id != "neo"
+    if id != "fftai"
+        && id != "ytd-hpm5e3y"
         && (neo_board_variants().iter().any(|(vid, _, _)| vid == id)
+            || yita_board_variants().iter().any(|(vid, _, _)| vid == id)
             || configuration::items(&configuration::catalog()["boardPresets"])
                 .iter()
                 .any(|b| b["id"] == id))
@@ -272,13 +336,26 @@ pub(super) fn selected_board_preset(board: &Value) -> Value {
     }
 }
 
-fn board_preset_note(mcu: &str, gate_driver: &str) -> String {
-    let gate = match gate_driver {
-        "discrete" => "分立驱动",
-        "" | "unselected" => return mcu.to_owned(),
-        model => model,
-    };
-    format!("{mcu} · {gate}")
+fn board_family_note(board_id: &str, name: &str, manufacturer: &str) -> String {
+    let upper = name.to_ascii_uppercase();
+    if upper.starts_with("NEO") || board_id == "fftai" || board_id.starts_with("neo_") {
+        return "NEO".to_owned();
+    }
+    if upper.starts_with("YITA") || board_id == "ytd-hpm5e3y" || board_id.starts_with("yita_") {
+        return "YITA".to_owned();
+    }
+    if !manufacturer.is_empty() {
+        return manufacturer.to_owned();
+    }
+    String::new()
+}
+
+fn actuator_reducer_note(asset: &Value) -> &'static str {
+    match asset["reducer"]["type"].as_str() {
+        Some("harmonic") => "谐波",
+        Some("planetary") => "行星",
+        _ => "",
+    }
 }
 
 pub(super) fn build_board_preset_list() -> Vec<Value> {
@@ -289,21 +366,29 @@ pub(super) fn build_board_preset_list() -> Vec<Value> {
         };
         let driver = &board["driver"];
         let mcu = driver["mcu"].as_str().unwrap_or_default();
-        let gate = driver["hardware"]["hw-drivers"]["gateDriverModel"]
-            .as_str()
-            .unwrap_or_default();
-        if id == "neo" {
-            out.extend(neo_board_variants().into_iter().map(|(vid, vname, asset)| {
-                let model = asset["boardConfig"]["gateDriver"].as_str().unwrap_or(gate);
+        let manufacturer = board["manufacturer"].as_str().unwrap_or_default();
+        if id == "fftai" {
+            out.extend(neo_board_variants().into_iter().map(|(vid, vname, _)| {
+                let note = board_family_note(&vid, &vname, manufacturer);
                 json!({
                     "value": vid, "label": vname, "mcu": mcu,
-                    "note": board_preset_note(mcu, model)
+                    "note": note
+                })
+            }));
+        } else if id == "ytd-hpm5e3y" {
+            out.extend(yita_board_variants().into_iter().map(|(vid, vname, _)| {
+                let note = board_family_note(&vid, &vname, manufacturer);
+                json!({
+                    "value": vid, "label": vname, "mcu": mcu,
+                    "note": note
                 })
             }));
         } else {
+            let label = board["name"].as_str().unwrap_or(id);
+            let note = board_family_note(id, label, manufacturer);
             out.push(json!({
-                "value": id, "label": board["name"].as_str().unwrap_or(id), "mcu": mcu,
-                "note": board_preset_note(mcu, gate)
+                "value": id, "label": label, "mcu": mcu,
+                "note": note
             }));
         }
     }
@@ -311,8 +396,8 @@ pub(super) fn build_board_preset_list() -> Vec<Value> {
 }
 
 pub(super) fn build_actuator_preset_list() -> Vec<Value> {
-    let mut out = vec![json!({"value": "actuator-0", "label": "自定义"})];
-    out.extend(
+    let mut out = vec![json!({"value": "actuator-0", "label": "自定义", "note": ""})];
+    let mut items: Vec<(String, String, &'static str)> =
         configuration::items(&configuration::catalog()["actuatorPresets"])
             .iter()
             .filter_map(|item| {
@@ -323,8 +408,15 @@ pub(super) fn build_actuator_preset_list() -> Vec<Value> {
                 };
                 let id = asset["id"].as_str()?;
                 let name = asset["name"].as_str().unwrap_or(id);
-                Some(json!({"value": id, "label": name}))
-            }),
+                let note = actuator_reducer_note(asset);
+                Some((id.to_owned(), name.to_owned(), note))
+            })
+            .collect();
+    items.sort_by(|a, b| natural_sort_key(&a.1).cmp(&natural_sort_key(&b.1)));
+    out.extend(
+        items
+            .into_iter()
+            .map(|(id, name, note)| json!({"value": id, "label": name, "note": note})),
     );
     out
 }
@@ -391,20 +483,49 @@ pub(super) fn build_flash_sector_options(mcu_def: &Value) -> Vec<Value> {
 }
 
 pub(super) fn build_peripheral_rows(v3_board: &Value) -> Vec<Value> {
+    const SIGNAL_ORDER: &[&str] = &[
+        "A1", "A2", "B1", "B2", "C1", "C2", "CH1", "CH1N", "CH2", "CH2N", "CH3", "CH3N", "P0",
+        "P1", "P2", "P3", "P4", "P5", "UH", "UL", "VH", "VL", "WH", "WL", "SCK", "NSS", "CS",
+        "MOSI", "MISO", "TX", "RX", "DE", "STBY",
+    ];
     v3_board["peripherals"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(|p| {
-            let pins_txt = p["pins"]
-                .as_object()
-                .map(|m| {
-                    m.iter()
-                        .map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or("-")))
+        .filter_map(|p| {
+            let instance = p["instance"].as_str().unwrap_or("").trim();
+            let pins_obj = p["pins"].as_object();
+            let has_pins = pins_obj.is_some_and(|m| !m.is_empty());
+            if instance.is_empty() && !has_pins {
+                return None;
+            }
+            let pins_txt = match pins_obj.filter(|m| !m.is_empty()) {
+                Some(m) if m.len() == 1 => {
+                    let (k, v) = m.iter().next().unwrap();
+                    let pad = v.as_str().unwrap_or("-");
+                    if k == pad || k == "IO" {
+                        pad.to_owned()
+                    } else if p["kind"] == "adc" {
+                        format!("{pad} · {k}")
+                    } else {
+                        format!("{k}: {pad}")
+                    }
+                }
+                Some(m) => {
+                    let mut keys: Vec<&str> = m.keys().map(String::as_str).collect();
+                    keys.sort_by_key(|k| {
+                        SIGNAL_ORDER
+                            .iter()
+                            .position(|s| s == k)
+                            .unwrap_or(SIGNAL_ORDER.len())
+                    });
+                    keys.into_iter()
+                        .map(|k| format!("{k}: {}", m[k].as_str().unwrap_or("-")))
                         .collect::<Vec<_>>()
                         .join(" · ")
-                })
-                .unwrap_or_else(|| "-".into());
+                }
+                None => "-".into(),
+            };
             let settings_txt = p["settings"]
                 .as_object()
                 .map(|m| {
@@ -420,29 +541,40 @@ pub(super) fn build_peripheral_rows(v3_board: &Value) -> Vec<Value> {
                         .join(", ")
                 })
                 .unwrap_or_default();
-            json!({
+            Some(json!({
                 "id": p["id"],
                 "kind": p["kind"],
                 "preset": p["preset"],
-                "name": p["name"].as_str().unwrap_or("-"),
-                "instance": p["instance"].as_str().unwrap_or("-"),
+                "name": p["name"].as_str().filter(|s| !s.is_empty()).unwrap_or("-"),
+                "instance": if instance.is_empty() { "-" } else { instance },
                 "pinsText": pins_txt,
                 "settingsText": settings_txt
-            })
+            }))
         })
         .collect()
+}
+
+const HZ_PER_MHZ: f64 = 1_000_000.0;
+
+pub(super) fn hz_value_to_mhz(value: &Value) -> Value {
+    match value.as_f64().filter(|v| v.is_finite()) {
+        Some(hz) => json!(hz / HZ_PER_MHZ),
+        None => value.clone(),
+    }
 }
 
 pub(super) fn build_clock_field_list(config: &Value, core_fields: &Value) -> Vec<Value> {
     let hw_plat = &config["instances"]["hw-platform"]["parameters"];
     let mut out = vec![json!({
+        "group": "clock",
         "key": "oscillatorHz",
         "label": "外部晶振频率",
         "type": "number",
-        "unit": "Hz",
-        "min": 1_000_000.0,
+        "unit": "MHz",
+        "rangeText": "-",
+        "min": 1.0,
         "max": Value::Null,
-        "value": hw_plat["oscillatorHz"],
+        "value": hz_value_to_mhz(&hw_plat["oscillatorHz"]),
         "op": "set_pointer",
         "pointer": "/instances/hw-platform/parameters/oscillatorHz"
     })];
@@ -456,14 +588,17 @@ pub(super) fn build_clock_field_list(config: &Value, core_fields: &Value) -> Vec
                     }
                     let cur_val = &hw_plat["coreConfigs"][cid][key];
                     if !cur_val.is_null() {
+                        let is_hz = f["unit"].as_str() == Some("Hz");
                         out.push(json!({
+                            "group": "clock",
                             "key": key,
                             "label": f["label"],
                             "type": "number",
-                            "unit": f["unit"],
-                            "min": f["min"],
-                            "max": f["max"],
-                            "value": cur_val,
+                            "unit": if is_hz { json!("MHz") } else { f["unit"].clone() },
+                            "rangeText": "-",
+                            "min": if is_hz { hz_value_to_mhz(&f["min"]) } else { f["min"].clone() },
+                            "max": if is_hz { hz_value_to_mhz(&f["max"]) } else { f["max"].clone() },
+                            "value": if is_hz { hz_value_to_mhz(cur_val) } else { cur_val.clone() },
                             "op": "set_pointer",
                             "pointer": f["pointer"]
                         }));
@@ -490,6 +625,7 @@ pub(super) fn build_clock_field_list(config: &Value, core_fields: &Value) -> Vec
                 option["note"] = json!("已占用");
             }
         }
+        timer["group"] = json!("core");
         out.push(timer);
     }
     out

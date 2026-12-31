@@ -464,31 +464,6 @@ fn diagnostic_card(
     card_el.into_element()
 }
 
-fn frequency_pill(label: impl Into<String>) -> AnyElement {
-    view()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .flex_shrink_0()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(pal::MUTED_BG)
-        .border_1()
-        .border_color(pal::BORDER)
-        .child(
-            text(label.into())
-                .app_class("tabular-nums")
-                .font_family(pal::FONT_MONO)
-                .text_xs()
-                .whitespace_nowrap()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(pal::TEXT_SECONDARY),
-        )
-        .into_element()
-}
-
 fn diagnostic_card_header(
     title: String,
     frequency: String,
@@ -518,9 +493,7 @@ fn diagnostic_card_header(
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal::TEXT_PRIMARY),
                 )
-                .when(!frequency.is_empty(), |r| {
-                    r.child(frequency_pill(frequency))
-                })
+                .when(!frequency.is_empty(), |r| r.child(header_pill(frequency)))
                 .when(columns == 3 && !meta.is_empty(), |r| {
                     r.child(
                         text(meta)

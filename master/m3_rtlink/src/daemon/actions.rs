@@ -1839,6 +1839,14 @@ pub(super) fn execute_with_progress(
                     state.manual_ramp.stop();
                     state.trajectory.running = false;
                     state.excitation_shape = "none".into();
+                } else if mode == -124
+                    && state
+                        .rxpdo_values
+                        .get("target")
+                        .and_then(as_f64)
+                        .is_none_or(|v| !v.is_finite())
+                {
+                    writes.insert("rxpdo.target".into(), json!(100.0));
                 }
                 writes.insert("rxpdo.controlword".into(), json!(15));
                 state.apply_declarative_writes(&writes);
@@ -2826,7 +2834,8 @@ pub(super) fn execute_with_progress(
             let dut = state.dut_safety_snapshot();
             let allow_virtual = state.transport == "virtual";
             let rig = Arc::clone(&state.bench.zhifang);
-            bench::dispatch_zhifang_action(&rig, a, params, dut, allow_virtual)
+            let scope_cache = Arc::clone(&state.bench.zhifang_scope);
+            bench::dispatch_zhifang_action(&rig, &scope_cache, a, params, dut, allow_virtual)
         }
         "test.virtual_state" => {
             let dev = state.ensure_virtual_device()?;
@@ -2854,7 +2863,7 @@ pub(super) fn execute_with_progress(
                         .as_str()
                         .and_then(|s| parse_hex_or_u32(s, "errorCode").ok().map(u64::from))
                 })
-                .unwrap_or(0x0202) as u16;
+                .unwrap_or(0x2310) as u16;
             let persistent = params["persistent"].as_bool().unwrap_or(false);
             dev.inject_fault(bits, code, persistent);
             state.push_log(

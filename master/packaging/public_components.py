@@ -3,14 +3,16 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "target" / "public-components"
 LIBRARY = "0.0.2"
-LIBRARY_SHA256 = "f275a8607f82dfef6ed8e7909fd4f45e7c5e70bebd3fecc57482fbba3c7900bc"
+LIBRARY_SHA256 = "aee5ec41c4ba8b2ab260e86c15a4ca1007e3ee3cde83cf411c483457f6ebb362"
 UPSTREAM = {
     "stm": ("STMicroelectronics/STM32CubeH7", "4a358b8aad71369e1af744ad54e28235c578882f"),
     "cmsis": ("STMicroelectronics/cmsis_device_h7", "277b283ad9ab79ea85ee42920e371b019d7defb0"),
@@ -119,9 +121,30 @@ def package(version, out, publisher, secret):
     subprocess.run([publisher, "sign-components", manifest, out / "components.json", secret], check=True)
 
 
+def stage_catalog(repo, dst_root):
+    for base in (repo / "master/m2_rtcode/catalog", repo / "master/shared/catalog"):
+        for src in base.rglob("*.json"):
+            rel = src.relative_to(base)
+            dst = dst_root / "catalog" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    shutil.copy2(repo / "master/workbench/ui.json", dst_root / "catalog/ui.json")
+    for proj_dir in sorted((repo / "projects").iterdir()):
+        if not proj_dir.is_dir():
+            continue
+        src = proj_dir / f"{proj_dir.name}.rtcode.json"
+        if src.is_file():
+            dst = dst_root / "catalog/projects" / proj_dir.name / src.name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("version")
-    for arg in ("out", "publisher", "secret"):
-        parser.add_argument(arg, type=Path)
-    package(**vars(parser.parse_args()))
+    if len(sys.argv) == 4 and sys.argv[1] == "--stage-catalog":
+        stage_catalog(Path(sys.argv[2]), Path(sys.argv[3]))
+    else:
+        parser = argparse.ArgumentParser()
+        parser.add_argument("version")
+        for arg in ("out", "publisher", "secret"):
+            parser.add_argument(arg, type=Path)
+        package(**vars(parser.parse_args()))

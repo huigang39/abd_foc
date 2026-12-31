@@ -166,6 +166,7 @@ async fn poll_status(ctx: StudioCtx, dock: Memo<bool>) {
             } else if let Some(crate::ui::cli_client::FastLinkPoll::Updated(mut fast)) = fast {
                 ctx.prepare_link_state(&mut fast);
                 ctx.sync_recording_error_notice(&fast);
+                ctx.sync_remote_collab_state(&fast);
                 if *ctx.link_fast.get_untracked() != fast {
                     ctx.link_fast.set(Rc::new(fast));
                 }

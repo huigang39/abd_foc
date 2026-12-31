@@ -127,13 +127,27 @@ pub(in crate::service::mutations) fn configure(
             }
         }
     }
-    if board["id"] == "neo"
+    let resolved_board = if board["id"] == "fftai"
         && let Some(raw_id) = asset["id"].as_str().filter(|id| id.starts_with("neo_"))
     {
-        let board_id = crate::service::fields::canonical_neo_board_id(raw_id);
-        let board_name = crate::service::fields::canonical_neo_board_name(
-            asset["name"].as_str().unwrap_or(raw_id),
-        );
+        Some((
+            crate::service::fields::canonical_neo_board_id(raw_id).to_owned(),
+            crate::service::fields::canonical_neo_board_name(
+                asset["name"].as_str().unwrap_or(raw_id),
+            )
+            .to_owned(),
+        ))
+    } else if board["id"] == "ytd-hpm5e3y"
+        && let Some(raw_id) = asset["id"].as_str().filter(|id| id.starts_with("yita_"))
+    {
+        Some((
+            raw_id.to_owned(),
+            asset["name"].as_str().unwrap_or(raw_id).to_owned(),
+        ))
+    } else {
+        None
+    };
+    if let Some((board_id, board_name)) = resolved_board {
         let catalog = &mut config["catalog"];
         let old_id = catalog["drivers"][driver_idx]["id"].clone();
         catalog["drivers"][driver_idx]["id"] = json!(board_id);

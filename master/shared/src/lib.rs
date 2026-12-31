@@ -1,4 +1,4 @@
-#[cfg(feature = "cloud-protocol")]
+#[cfg(feature = "cloud-sync")]
 pub mod cloud_sync;
 pub mod contracts;
 pub mod device_sn;
@@ -66,6 +66,102 @@ pub(crate) fn json_number(value: &serde_json::Value) -> Option<f64> {
         .as_f64()
         .or_else(|| strip_number_separators(value.as_str()?).parse().ok())
         .filter(|v| v.is_finite())
+}
+
+pub fn parse_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    current.push('"');
+                    chars.next();
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                current.push(ch);
+            }
+        } else if ch == '"' {
+            in_quotes = true;
+        } else if ch == ',' {
+            fields.push(current.trim().to_owned());
+            current.clear();
+        } else {
+            current.push(ch);
+        }
+    }
+    fields.push(current.trim().to_owned());
+    fields
+}
+
+pub fn format_divider_rate(hz: f64) -> String {
+    if !hz.is_finite() || hz <= 0.0 {
+        return String::new();
+    }
+    if hz >= 1000.0 {
+        let khz = hz / 1000.0;
+        let text = format!("{khz:.2}");
+        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
+        format!("{trimmed} kHz")
+    } else {
+        let text = format!("{hz:.2}");
+        let trimmed = text.trim_end_matches('0').trim_end_matches('.');
+        format!("{trimmed} Hz")
+    }
+}
+
+pub fn divider_candidates(
+    upstream_hz: f64,
+    current: Option<u64>,
+    min_out_hz: f64,
+    max_div: u64,
+) -> Vec<u64> {
+    let mut divs: Vec<u64> = [1u64, 2, 4, 5, 8, 10, 20]
+        .into_iter()
+        .filter(|&d| {
+            d <= max_div
+                && (!upstream_hz.is_finite()
+                    || upstream_hz <= 0.0
+                    || upstream_hz / d as f64 >= min_out_hz)
+        })
+        .collect();
+    if let Some(c) = current
+        && !divs.contains(&c)
+    {
+        divs.push(c);
+        divs.sort_unstable();
+    }
+    if divs.is_empty() {
+        divs.push(1);
+    }
+    divs
+}
+
+pub fn divider_options_and_notes(
+    upstream_hz: f64,
+    current: Option<u64>,
+    min_out_hz: f64,
+    max_div: u64,
+) -> (
+    serde_json::Map<String, serde_json::Value>,
+    serde_json::Map<String, serde_json::Value>,
+) {
+    let divs = divider_candidates(upstream_hz, current, min_out_hz, max_div);
+    let mut opts = serde_json::Map::new();
+    let mut notes = serde_json::Map::new();
+    for d in divs {
+        let key = d.to_string();
+        opts.insert(key.clone(), serde_json::json!(key));
+        let note = format_divider_rate(upstream_hz / d as f64);
+        if !note.is_empty() {
+            notes.insert(key, serde_json::json!(note));
+        }
+    }
+    (opts, notes)
 }
 
 #[cfg(test)]

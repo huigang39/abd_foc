@@ -65,7 +65,81 @@ static bool submit(uint8_t address, bool read, uint16_t value, uint32_t now_us) 
     return waiting;
 }
 
+enum {
+    DRV8353_SOURCE_SHIFT = 4u,
+    DRV8353_SOURCE_MASK = 0x00f0u,
+    DRV8353_SINK_MASK = 0x000fu,
+    DRV8353_DEADTIME_SHIFT = 8u,
+    DRV8353_DEADTIME_MASK = 0x0300u,
+    DRV8353_DEGLITCH_SHIFT = 4u,
+    DRV8353_DEGLITCH_MASK = 0x0030u,
+    DRV8353_VDS_MASK = 0x000fu,
+    DRV8353_GAIN_SHIFT = 6u,
+    DRV8353_GAIN_MASK = 0x00c0u
+};
+
+static bool
+drv8353_lookup_code(uint16_t value, const uint16_t *table, size_t count, uint16_t *out) {
+    for (size_t i = 0; i < count; ++i) {
+        if (table[i] == value) {
+            *out = (uint16_t)i;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool drv8353_start(const GateDriverConfig *config) {
+    static const uint16_t source_ma_table[] = {50u,
+                                               50u,
+                                               100u,
+                                               150u,
+                                               300u,
+                                               350u,
+                                               400u,
+                                               450u,
+                                               550u,
+                                               600u,
+                                               650u,
+                                               700u,
+                                               850u,
+                                               900u,
+                                               950u,
+                                               1000u};
+    static const uint16_t sink_ma_table[] = {100u,
+                                             100u,
+                                             200u,
+                                             300u,
+                                             600u,
+                                             700u,
+                                             800u,
+                                             900u,
+                                             1100u,
+                                             1200u,
+                                             1300u,
+                                             1400u,
+                                             1700u,
+                                             1800u,
+                                             1900u,
+                                             2000u};
+    static const uint16_t deadtime_ns_table[] = {50u, 100u, 200u, 400u};
+    static const uint16_t deglitch_us_table[] = {1u, 2u, 4u, 8u};
+    static const uint16_t vds_mv_table[] = {60u,
+                                            70u,
+                                            80u,
+                                            90u,
+                                            100u,
+                                            200u,
+                                            300u,
+                                            400u,
+                                            500u,
+                                            600u,
+                                            700u,
+                                            800u,
+                                            900u,
+                                            1000u,
+                                            1500u,
+                                            2000u};
     started = configured = enabled = failed = requested = waiting = false;
     if (!config || !config->enable_high)
         return false;
@@ -88,14 +162,82 @@ static bool drv8353_start(const GateDriverConfig *config) {
         active_config.spi.select_port = config->spi_nss_port;
         active_config.spi.select_pin = config->spi_nss_pin;
     }
+    uint16_t code = 0u;
+    if (config->source_high_ma) {
+        if (!drv8353_lookup_code(config->source_high_ma,
+                                 source_ma_table,
+                                 sizeof(source_ma_table) / sizeof(source_ma_table[0]),
+                                 &code))
+            return false;
+        active_config.high_side = (uint16_t)((active_config.high_side & ~DRV8353_SOURCE_MASK) |
+                                             (code << DRV8353_SOURCE_SHIFT));
+    }
+    if (config->sink_high_ma) {
+        if (!drv8353_lookup_code(config->sink_high_ma,
+                                 sink_ma_table,
+                                 sizeof(sink_ma_table) / sizeof(sink_ma_table[0]),
+                                 &code))
+            return false;
+        active_config.high_side = (uint16_t)((active_config.high_side & ~DRV8353_SINK_MASK) | code);
+    }
+    if (config->source_low_ma) {
+        if (!drv8353_lookup_code(config->source_low_ma,
+                                 source_ma_table,
+                                 sizeof(source_ma_table) / sizeof(source_ma_table[0]),
+                                 &code))
+            return false;
+        active_config.low_side = (uint16_t)((active_config.low_side & ~DRV8353_SOURCE_MASK) |
+                                            (code << DRV8353_SOURCE_SHIFT));
+    }
+    if (config->sink_low_ma) {
+        if (!drv8353_lookup_code(config->sink_low_ma,
+                                 sink_ma_table,
+                                 sizeof(sink_ma_table) / sizeof(sink_ma_table[0]),
+                                 &code))
+            return false;
+        active_config.low_side = (uint16_t)((active_config.low_side & ~DRV8353_SINK_MASK) | code);
+    }
+    if (config->deadtime_ns) {
+        if (!drv8353_lookup_code(config->deadtime_ns,
+                                 deadtime_ns_table,
+                                 sizeof(deadtime_ns_table) / sizeof(deadtime_ns_table[0]),
+                                 &code))
+            return false;
+        active_config.overcurrent =
+            (uint16_t)((active_config.overcurrent & ~DRV8353_DEADTIME_MASK) |
+                       (code << DRV8353_DEADTIME_SHIFT));
+    }
+    if (config->deglitch_us) {
+        if (!drv8353_lookup_code(config->deglitch_us,
+                                 deglitch_us_table,
+                                 sizeof(deglitch_us_table) / sizeof(deglitch_us_table[0]),
+                                 &code))
+            return false;
+        active_config.overcurrent =
+            (uint16_t)((active_config.overcurrent & ~DRV8353_DEGLITCH_MASK) |
+                       (code << DRV8353_DEGLITCH_SHIFT));
+    }
+    if (config->vds_mv) {
+        if (!drv8353_lookup_code(config->vds_mv,
+                                 vds_mv_table,
+                                 sizeof(vds_mv_table) / sizeof(vds_mv_table[0]),
+                                 &code))
+            return false;
+        active_config.overcurrent =
+            (uint16_t)((active_config.overcurrent & ~DRV8353_VDS_MASK) | code);
+    }
     if (config->amp_gain == 5.0f)
-        active_config.amplifier = (uint16_t)((active_config.amplifier & ~0xc0u) | (0u << 6u));
+        active_config.amplifier =
+            (uint16_t)((active_config.amplifier & ~DRV8353_GAIN_MASK) | (0u << DRV8353_GAIN_SHIFT));
     else if (config->amp_gain == 10.0f)
-        active_config.amplifier = (uint16_t)((active_config.amplifier & ~0xc0u) | (1u << 6u));
+        active_config.amplifier =
+            (uint16_t)((active_config.amplifier & ~DRV8353_GAIN_MASK) | (1u << DRV8353_GAIN_SHIFT));
     else if (config->amp_gain == 20.0f)
-        active_config.amplifier = (uint16_t)((active_config.amplifier & ~0xc0u) | (2u << 6u));
+        active_config.amplifier =
+            (uint16_t)((active_config.amplifier & ~DRV8353_GAIN_MASK) | (2u << DRV8353_GAIN_SHIFT));
     else if (config->amp_gain == 40.0f)
-        active_config.amplifier = (uint16_t)((active_config.amplifier & ~0xc0u) | (3u << 6u));
+        active_config.amplifier =
+            (uint16_t)((active_config.amplifier & ~DRV8353_GAIN_MASK) | (3u << DRV8353_GAIN_SHIFT));
     else if (config->amp_gain != 0.0f)
         return false;
     if (!gpio_output_start(config->port, config->pin, false) || (active_config.control & ~0x7feu) ||

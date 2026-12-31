@@ -2,12 +2,18 @@
 name = "rtstudio"
 version = "0.0.2"
 edition = "2024"
+repository = "https://github.com/huigang39/abd_foc"
 description = "Native Shell (NSH) multi-dock workbench for robotic joint actuator modules"
+
+[features]
+default = ["rtcode", "extra-fonts"]
+rtcode = ["dep:rtcode"]
+extra-fonts = []
 
 [dependencies]
 ring = "0.17.14"
 rt-shared = { workspace = true, features = ["sound", "updates", "cloud-sync"] }
-rtcode.workspace = true
+rtcode = { workspace = true, optional = true }
 rtlink.workspace = true
 rtscope.workspace = true
 nsh-core.workspace = true
@@ -26,7 +32,6 @@ flate2 = "1"
 nsh-platform-windows = { version = "0.9.0", default-features = false, features = ["svg"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
-    "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media_MediaFoundation",
     "Win32_Storage_Xps",

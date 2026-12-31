@@ -1,1 +1,1 @@
-    board_gate_off();
+board_gate_off();

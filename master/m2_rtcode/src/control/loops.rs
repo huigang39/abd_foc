@@ -86,44 +86,6 @@ pub mod control_loops {
         errors
     }
 
-    pub fn set_loop(project: &mut Value, id: &str, add: bool) {
-        initialize(project);
-        let mut loops =
-            items(&project["instances"]["algo-control"]["parameters"]["controlLoops"]).to_vec();
-        if add {
-            if !loops.contains(&json!(id)) {
-                loops.push(json!(id));
-            }
-            if id == "position" && !loops.contains(&json!("velocity")) {
-                loops.push(json!("velocity"));
-            }
-        } else {
-            loops.retain(|v| v != id && !(id == "velocity" && v == "position"));
-        }
-        loops.sort_by_key(|v| {
-            ORDER
-                .iter()
-                .position(|id| *id == string(v))
-                .unwrap_or(ORDER.len())
-        });
-        for definition in items(&crate::configuration::catalog()["motionLoops"]) {
-            if !loops.contains(&definition["id"]) {
-                continue;
-            }
-            for field in items(&definition["fields"]) {
-                let value =
-                    &mut project["instances"]["algo-control"]["parameters"][string(&field["key"])];
-                if value.is_null() && !field["defaultValue"].is_null() {
-                    *value = field["defaultValue"].clone();
-                }
-            }
-        }
-        project["instances"]["algo-control"]["parameters"]["controlLoops"] = json!(loops);
-        project["instances"]["algo-control"]["enabled"] = json!(true);
-        project["instances"]["algo-control"]["runtimeEnabled"] = json!(true);
-        reconcile_modes(project);
-    }
-
     pub fn reconcile_modes(project: &mut Value) {
         let modes: Vec<_> = items(&project["instances"]["app-state"]["parameters"]["cia402Modes"])
             .iter()
@@ -232,7 +194,6 @@ pub mod control_timing {
     use serde_json::Value;
 
     pub const MODULE: &str = "app-fault";
-    pub const BUDGET_PERCENT: &str = "controlIrqBudgetPercent";
     pub const INTERVAL_PERCENT: &str = "controlIrqIntervalLimitPercent";
     pub const TIMING_FAULT: &str = "timing";
     pub const MARGIN_PERCENT: &str = "marginPercent";
@@ -367,7 +328,7 @@ pub mod control_timing {
             budget_us: if foc_budget_us(project, period)?.is_some() {
                 period.floor() as u32
             } else {
-                limit(BUDGET_PERCENT, 80.0, true)?
+                ((period * 0.8 + 1e-9).floor().max(1.0)) as u32
             },
             interval_us: limit(INTERVAL_PERCENT, 150.0, false)?,
         })

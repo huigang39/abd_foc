@@ -34,7 +34,8 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
     };
     let generic = crate::platforms::for_project(project)
         .is_some_and(|p| p.backend == crate::platforms::Backend::Generic);
-    if (!generic && resource["instance"] != "USART3")
+    let inst_name = text(&resource["instance"]);
+    if (!generic && !matches!(inst_name, "USART2" | "USART3"))
         || resource["kind"] != "uart"
         || sensors["torqueSensorInterface"] != "rs485"
         || resource["settings"]["physical"] != "rs485"
@@ -46,7 +47,7 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             if generic {
                 "力矩传感器需要 RS-485 UART, 8N1"
             } else {
-                "当前力矩板级适配支持 USART3, RS-485, 8N1"
+                "当前力矩板级适配支持 USART2 或 USART3, RS-485, 8N1"
             },
         );
     }
@@ -57,12 +58,14 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             (0, 0)
         })
     } else {
-        match text(&pins["TX"]) {
-            "PB10" => (2, 10),
-            "PC10" => (3, 10),
-            "PD8" => (4, 8),
+        match (inst_name, text(&pins["TX"])) {
+            ("USART2", "PA2") => (1, 2),
+            ("USART2", "PD5") => (4, 5),
+            ("USART3", "PB10") => (2, 10),
+            ("USART3", "PC10") => (3, 10),
+            ("USART3", "PD8") => (4, 8),
             _ => {
-                add("torqueSensorResource", "USART3 TX 引脚不匹配");
+                add("torqueSensorResource", "力矩传感器 UART TX 引脚不匹配");
                 (0, 0)
             }
         }
@@ -73,12 +76,14 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             (0, 0)
         })
     } else {
-        match text(&pins["RX"]) {
-            "PB11" => (2, 11),
-            "PC11" => (3, 11),
-            "PD9" => (4, 9),
+        match (inst_name, text(&pins["RX"])) {
+            ("USART2", "PA3") => (1, 3),
+            ("USART2", "PD6") => (4, 6),
+            ("USART3", "PB11") => (2, 11),
+            ("USART3", "PC11") => (3, 11),
+            ("USART3", "PD9") => (4, 9),
             _ => {
-                add("torqueSensorResource", "USART3 RX 引脚不匹配");
+                add("torqueSensorResource", "力矩传感器 UART RX 引脚不匹配");
                 (0, 0)
             }
         }
@@ -89,11 +94,13 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
             (0, 0)
         })
     } else {
-        match text(&pins["DE"]) {
-            "PB14" => (2, 14),
-            "PD12" => (4, 12),
+        match (inst_name, text(&pins["DE"])) {
+            ("USART2", "PA1") => (1, 1),
+            ("USART2", "PD4") => (4, 4),
+            ("USART3", "PB14") => (2, 14),
+            ("USART3", "PD12") => (4, 12),
             _ => {
-                add("torqueSensorResource", "USART3 RS-485 DE 引脚不匹配");
+                add("torqueSensorResource", "力矩传感器 RS-485 DE 引脚不匹配");
                 (0, 0)
             }
         }
@@ -149,18 +156,14 @@ pub fn inspect(project: &Value, issues: &mut Vec<Value>) -> Value {
         );
     }
 
-    if !array(&sensors["torqueSensorCommands"]).is_empty() {
-        add(
-            "torqueSensorCommands",
-            "内置力矩驱动使用型号对应的协议; 自定义指令尚未接入此驱动",
-        );
-    }
     let instance = if generic {
         crate::generator::generic_board::instance(project, text(&resource["instance"]))
             .unwrap_or_else(|| {
                 add("torqueSensorResource", "UART 缺少平台编号映射");
                 0
             })
+    } else if inst_name == "USART2" {
+        2
     } else {
         3
     };

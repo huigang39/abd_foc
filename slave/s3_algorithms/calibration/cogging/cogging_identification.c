@@ -66,14 +66,14 @@ static unsigned phase_bin(float phase_rad) {
     return index < COGGING_MAP_SIZE ? index : 0u;
 }
 
-static bool fill_pass_bins(const CoggingPass *pass, float out_mean[COGGING_MAP_SIZE]) {
+static bool fill_pass_bins(CoggingPass *pass) {
     unsigned valid_bins = 0u;
     for (unsigned i = 0u; i < COGGING_MAP_SIZE; ++i) {
         if (pass->count[i] > 0u) {
-            out_mean[i] = pass->sum_a[i] / (float)pass->count[i];
+            pass->sum_a[i] /= (float)pass->count[i];
             ++valid_bins;
         } else {
-            out_mean[i] = NAN;
+            pass->sum_a[i] = NAN;
         }
     }
     if (valid_bins * 5u < COGGING_MAP_SIZE * 4u)
@@ -94,10 +94,10 @@ static bool fill_pass_bins(const CoggingPass *pass, float out_mean[COGGING_MAP_S
             return false;
         const unsigned idx_prev = (i + COGGING_MAP_SIZE - prev_dist) & (COGGING_MAP_SIZE - 1u);
         const unsigned idx_next = (i + next_dist) & (COGGING_MAP_SIZE - 1u);
-        const float v_prev = pass->sum_a[idx_prev] / (float)pass->count[idx_prev];
-        const float v_next = pass->sum_a[idx_next] / (float)pass->count[idx_next];
+        const float v_prev = pass->sum_a[idx_prev];
+        const float v_next = pass->sum_a[idx_next];
         const float alpha = (float)prev_dist / (float)(prev_dist + next_dist);
-        out_mean[i] = v_prev + alpha * (v_next - v_prev);
+        pass->sum_a[i] = v_prev + alpha * (v_next - v_prev);
     }
     return true;
 }
@@ -253,26 +253,32 @@ bool cogging_identification_step(const CoggingIdentificationConfig *config,
 
     state->effort_a = 0.0f;
     state->reference_rad_s = 0.0f;
-    float pos_mean[COGGING_MAP_SIZE];
-    float neg_mean[COGGING_MAP_SIZE];
-    if (!fill_pass_bins(&state->pass[0], pos_mean) || !fill_pass_bins(&state->pass[1], neg_mean))
+    if (!fill_pass_bins(&state->pass[0]) || !fill_pass_bins(&state->pass[1]))
         return fail(state, CAL_REASON_FRICTION_STABILITY);
 
-    float raw[COGGING_MAP_SIZE];
+    float *pos_mean = state->pass[0].sum_a;
+    float *neg_mean = state->pass[1].sum_a;
     double dc_sum = 0.0;
     double diff_sum = 0.0;
     for (unsigned i = 0u; i < COGGING_MAP_SIZE; ++i) {
-        raw[i] = 0.5f * (pos_mean[i] + neg_mean[i]);
-        dc_sum += (double)raw[i];
+        const float raw_i = 0.5f * (pos_mean[i] + neg_mean[i]);
+        dc_sum += (double)raw_i;
         diff_sum += 0.5 * (double)(pos_mean[i] - neg_mean[i]);
     }
     const float dc_mean = (float)(dc_sum / (double)COGGING_MAP_SIZE);
     const float friction_est = (float)(diff_sum / (double)COGGING_MAP_SIZE);
     state->bias_a = dc_mean;
 
-    float smoothed_map[COGGING_MAP_SIZE];
-    float peak_a = 0.0f;
     double residual_sq = 0.0;
+    for (unsigned i = 0u; i < COGGING_MAP_SIZE; ++i) {
+        const float half_gap = 0.5f * (pos_mean[i] - neg_mean[i]) - friction_est;
+        residual_sq += (double)half_gap * (double)half_gap;
+        pos_mean[i] = 0.5f * (pos_mean[i] + neg_mean[i]);
+    }
+
+    float *raw = pos_mean;
+    float *smoothed_map = neg_mean;
+    float peak_a = 0.0f;
     for (unsigned i = 0u; i < COGGING_MAP_SIZE; ++i) {
         const unsigned prev = (i + COGGING_MAP_SIZE - 1u) & (COGGING_MAP_SIZE - 1u);
         const unsigned next = (i + 1u) & (COGGING_MAP_SIZE - 1u);
@@ -282,8 +288,6 @@ bool cogging_identification_step(const CoggingIdentificationConfig *config,
         const float a = fabsf(smoothed);
         if (a > peak_a)
             peak_a = a;
-        const float half_gap = 0.5f * (pos_mean[i] - neg_mean[i]) - friction_est;
-        residual_sq += (double)half_gap * (double)half_gap;
     }
     state->residual_a = (float)sqrt(residual_sq / (double)COGGING_MAP_SIZE);
     const float max_allowed =

@@ -1,5 +1,3 @@
-mod workflows;
-
 use crate::project_profiles;
 use crate::ui::workbench::panels::{Activity, Playback, playback, resolve};
 use crate::ui::{state, workbench};
@@ -416,7 +414,8 @@ fn neo_communication_page_binds_shared_memory_cards_and_tables() {
         .find(|b| b["kind"] == "kpi_grid")
         .expect("shared memory kpi_grid");
     let kpi_items = kpi["items"].as_array().unwrap();
-    assert_eq!(kpi_items.len(), 4);
+    assert_eq!(kpi_items.len(), 3);
+    assert!(!kpi_items.iter().any(|it| it["label"] == "核间分工"));
     for item in kpi_items {
         let val = dc.resolve_ref(item["valuePath"].as_str().unwrap());
         let caption = dc.resolve_ref(item["captionPath"].as_str().unwrap());
@@ -843,7 +842,7 @@ fn zhifang_bench_console_mounts_and_executes_safety_interlocked_workflow() {
             _ => None,
         })
         .collect();
-    for expected_label in ["连接台架", "负载使能", "转速", "扭矩", "气缸"] {
+    for expected_label in ["连接台架", "负载使能", "位置", "速度", "力矩", "气缸"] {
         assert!(
             all_mounted_texts.iter().any(|t| t == expected_label),
             "bench dock panel missing control label: {expected_label}"
@@ -1042,4 +1041,72 @@ fn zhifang_bench_console_mounts_and_executes_safety_interlocked_workflow() {
         ctx.orch.shutdown();
     });
     let _ = core.commit();
+}
+
+fn workflow_fixture(id: &str) -> serde_json::Value {
+    let definitions: serde_json::Value = serde_json::from_str(include_str!(
+        "../../m2_rtcode/catalog/templates/joint-module.workflows.json"
+    ))
+    .unwrap();
+    let mut workflow = definitions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|def| def["workflow"]["id"] == id)
+        .unwrap()["workflow"]
+        .clone();
+    workflow["phase"] = serde_json::Value::from("running");
+    workflow
+}
+
+#[test]
+fn device_feedback_and_inferred_steps_follow_the_active_variant() {
+    use crate::ui::state::workflow::{can_confirm, segment_view};
+    let mut wf = workflow_fixture("encoder_joint");
+    wf["id"] = json!("renamed");
+    wf["progressPct"] = json!(66);
+    let progress = |w: &serde_json::Value| segment_view(w).unwrap().progress;
+    assert_eq!(progress(&wf).completed, 11);
+    wf["stage"] = json!(11);
+    wf["activeVariant"] = json!("output");
+    assert_eq!(progress(&wf).completed, 2);
+    assert_eq!(segment_view(&wf).unwrap().rows[0]["label"], "输出轴");
+    wf["stage"] = json!(0);
+    wf["progressPct"] = json!(40);
+    assert_eq!(progress(&wf).completed, 3);
+    wf["activeVariant"] = json!("motor");
+    assert_eq!(progress(&wf).completed, 3);
+    wf["feedbackSeen"] = json!(false);
+    assert!(!progress(&wf).scanning);
+    assert!(!can_confirm(&wf));
+    wf["requiresConfirm"] = json!(true);
+    assert!(can_confirm(&wf));
+}
+
+#[test]
+fn step_maps_and_offsets_are_profile_driven() {
+    use crate::ui::state::workflow::step_index;
+    let friction = workflow_fixture("friction_id");
+    assert_eq!(step_index(&friction["progressView"], 0x52), 3);
+    assert_eq!(step_index(&friction["progressView"], 0x5e), 6);
+    let ripple = workflow_fixture("harmonic_reducer_torque_ripple");
+    assert_eq!(step_index(&ripple["progressView"], 3), 2);
+    assert_eq!(step_index(&ripple["progressView"], 6), 4);
+}
+
+#[test]
+fn electrical_cycles_follow_the_motor_and_the_device_direction() {
+    use crate::ui::state::workflow::cycle_progress;
+    let workflow = workflow_fixture("electrical_zero");
+    let spec = &workflow["progressView"];
+    let project = json!({"actuator":{"motor":{"polePairs":14}},"firmware":{"policy":{"calibrationStartS":1.2,"calibrationSweepS":1,"calibrationHoldS":1,"calibrationRampS":1}}});
+    let cycles = |stage, pct| cycle_progress(spec, &project, stage, pct).unwrap();
+    assert_eq!(cycles(1, 0.).completed, 0);
+    assert_eq!(cycles(2, 50.).completed, 13);
+    assert_eq!(cycles(3, 50.).completed, 14);
+    assert_eq!(cycles(3, 74.).completed, 20);
+    assert_eq!(cycles(4, 99.).completed, 28);
+    assert!(!cycles(5, 100.).scanning);
+    let other = json!({"actuator":{"motor":{"polePairs":7}}});
+    assert_eq!(cycle_progress(spec, &other, 5, 100.).unwrap().completed, 14);
 }

@@ -488,21 +488,6 @@ BootResult boot_prepare_start(Bootloader *loader, BootManifest *manifest) {
     return BOOT_OK;
 }
 
-BootResult boot_reject_start(Bootloader *loader) {
-    if (!loader || !loader->ready || loader->receiving || loader->result != BOOT_OK)
-        return BOOT_INVALID_STATE;
-    loader->ready = false;
-    if (loader->record.phase == BOOT_CONFIRMED)
-        return fail(loader, BOOT_RECOVERY);
-    if (loader->record.phase != BOOT_TRIAL || loader->record.attempts)
-        return fail(loader, BOOT_INVALID_STATE);
-    BootRecord record = loader->record;
-    record.attempts = 1;
-    if (save_record(loader, record) != BOOT_OK)
-        return loader->result;
-    return boot_resume(loader);
-}
-
 BootResult boot_confirm(Bootloader *loader, uint32_t release) {
     if (!loader || loader->result != BOOT_OK || loader->receiving ||
         loader->record.phase != BOOT_TRIAL || loader->record.attempts != 1)

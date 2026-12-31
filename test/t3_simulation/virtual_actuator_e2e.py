@@ -167,7 +167,7 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
 
             invoke("rtlink", "device.enable")
             until(lambda s: s["linkEnabled"] is True, timeout=8.0, desc="drive enabled in UI")
-            invoke("rtlink", "test.inject_fault", {"faultBits": 2, "errorCode": 0x0202, "persistent": False})
+            invoke("rtlink", "test.inject_fault", {"faultBits": 2, "errorCode": 0x2310, "persistent": False})
             until(
                 lambda s: s["linkEnabled"] is False and int(s.get("faultBits") or 0) == 2,
                 timeout=8.0,
@@ -261,7 +261,6 @@ def run(bin_dir: Path, project: Path, work: Path) -> None:
                 ("sensorDriftDurationS", 0.45),
                 ("peakPulseMs", 80),
                 ("peakCooldownMs", 30),
-                ("rippleSamplePoints", 5),
                 ("transientWindowMs", 80),
                 ("bandwidthPoints", 5),
                 ("bandwidthDwellMs", 45),

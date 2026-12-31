@@ -20,18 +20,31 @@ impl<'a> DataContext<'a> {
 
     fn expanded_path<'p>(&self, raw: &'p str) -> Cow<'p, str> {
         let mut s = Cow::Borrowed(raw.trim());
-        if let Some(alias_map) = self.aliases.as_object()
-            && alias_map.keys().any(|key| s.contains(key))
-        {
-            let mut pairs: Vec<(&str, &str)> = alias_map
-                .iter()
-                .filter_map(|(k, v)| v.as_str().map(|vs| (k.as_str(), vs)))
-                .collect();
-            pairs.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
-            for (k, v) in pairs {
-                if s.contains(k) {
-                    s = Cow::Owned(s.replace(k, v));
+        if let Some(alias_map) = self.aliases.as_object() {
+            let mut first: Option<(&str, &str)> = None;
+            let mut multi: Option<Vec<(&str, &str)>> = None;
+            for (k, v) in alias_map {
+                if let Some(vs) = v.as_str()
+                    && s.contains(k.as_str())
+                {
+                    if let Some(ref mut vec) = multi {
+                        vec.push((k.as_str(), vs));
+                    } else if let Some(prev) = first {
+                        multi = Some(vec![prev, (k.as_str(), vs)]);
+                    } else {
+                        first = Some((k.as_str(), vs));
+                    }
                 }
+            }
+            if let Some(mut pairs) = multi {
+                pairs.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
+                for (k, v) in pairs {
+                    if s.contains(k) {
+                        s = Cow::Owned(s.replace(k, v));
+                    }
+                }
+            } else if let Some((k, v)) = first {
+                s = Cow::Owned(s.replace(k, v));
             }
         }
         for _ in 0..4 {

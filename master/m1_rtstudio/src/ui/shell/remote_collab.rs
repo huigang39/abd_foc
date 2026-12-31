@@ -1243,7 +1243,11 @@ pub(super) fn render_remote_collab_banner(ctx: &StudioCtx) -> AnyElement {
                             false,
                             true,
                             move || {
-                                c_end.call_rtlink("remote.host_stop", json!({}), None);
+                                c_end.call_rtlink(
+                                    "remote.host_stop",
+                                    json!({}),
+                                    Some("已停止共享"),
+                                );
                             },
                         )),
                 )

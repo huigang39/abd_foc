@@ -8,6 +8,7 @@
 #include "platform.h"
 #include "profiler.h"
 #include "event_log.h"
+#include "math_constants.h"
 #include <string.h>
 
 extern const EncoderConfig encoder_config;
@@ -275,6 +276,9 @@ bool hardware_runtime_init(CurrentTransport *current,
                            &effective_board.adc_channels[i],
                            &effective_board.adc_ports[i],
                            &effective_board.adc_pins[i]);
+    if (config->motor_ntc_divider_ohm >= 1.0f && config->motor_ntc_divider_ohm <= 1000000.0f) {
+        effective_board.temperature_divider_ohm[1] = config->motor_ntc_divider_ohm;
+    }
     if (config->motor_ntc_model == 0u) {
         effective_board.temperature_models[1] = 0u;
     } else if (effective_board.adc_ports[5] > 0u &&
@@ -327,6 +331,13 @@ bool hardware_runtime_init(CurrentTransport *current,
                            &effective_gate.spi_nss_pin);
         if (config->board_amp_gain > 0.0f)
             effective_gate.amp_gain = config->board_amp_gain;
+        effective_gate.source_high_ma = (uint16_t)config->gate_driver_source_high_ma;
+        effective_gate.sink_high_ma = (uint16_t)config->gate_driver_sink_high_ma;
+        effective_gate.source_low_ma = (uint16_t)config->gate_driver_source_low_ma;
+        effective_gate.sink_low_ma = (uint16_t)config->gate_driver_sink_low_ma;
+        effective_gate.deadtime_ns = (uint16_t)config->gate_driver_deadtime_ns;
+        effective_gate.vds_mv = (uint16_t)config->gate_driver_vds_mv;
+        effective_gate.deglitch_us = (uint8_t)config->gate_driver_deglitch_us;
     }
     const bool board_changed =
         memcmp(&effective_board, &board_config, sizeof(effective_board)) != 0;
@@ -358,6 +369,19 @@ bool hardware_runtime_init(CurrentTransport *current,
     EncoderConfig encoder = encoder_config;
     if (config->encoder_model)
         encoder.model = (uint8_t)config->encoder_model;
+    if (config->encoder_motor_bits >= 1u && config->encoder_motor_bits <= 24u) {
+        const uint32_t counts = UINT32_C(1) << config->encoder_motor_bits;
+        const float sign = encoder.motor_scale_rad < 0.0f ? -1.0f : 1.0f;
+        encoder.motor_counts_per_rev = counts;
+        encoder.motor_scale_rad = sign * (MATH_TAU / (float)counts);
+    }
+    if (encoder.output_offset != 0u && config->encoder_output_bits >= 1u &&
+        config->encoder_output_bits <= 24u) {
+        const uint32_t counts = UINT32_C(1) << config->encoder_output_bits;
+        const float sign = encoder.output_scale_rad < 0.0f ? -1.0f : 1.0f;
+        encoder.output_counts_per_rev = counts;
+        encoder.output_scale_rad = sign * (MATH_TAU / (float)counts);
+    }
     if (config->motor_fresh_timeout_us && config->output_fresh_timeout_us) {
         encoder.motor_fresh_timeout_us = config->motor_fresh_timeout_us;
         encoder.output_fresh_timeout_us = config->output_fresh_timeout_us;

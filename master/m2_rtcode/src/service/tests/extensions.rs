@@ -91,11 +91,44 @@ fn exercise(root: &Path) {
     mcu["prefix"] = json!("STM32H7TEST");
     mcu["mcu"] = json!("STM32H7TEST");
     fs::write(catalog.join("mcus/example.json"), mcu.to_string()).unwrap();
-    let mut platform: Value =
-        serde_json::from_slice(&fs::read(shared_catalog.join("platforms/psc3.json")).unwrap())
-            .unwrap();
-    platform["id"] = json!("fixture");
-    platform["sourceFeature"] = json!("fixture-mcu");
+    let mut platform: Value = json!({
+        "schema": 1,
+        "id": "fixture",
+        "name": "Fixture",
+        "backend": "generic",
+        "mcuPrefixes": ["HPM5E"],
+        "controlCore": "rv32",
+        "singleCore": true,
+        "sourceFeature": "fixture-mcu",
+        "capabilities": ["encoder"],
+        "debug": {
+            "device": "FIXTURE01",
+            "interface": "jtag",
+            "mailbox": 0xF020_0000u32,
+            "sdoMailbox": 0xF020_0200u32,
+            "identityAddress": 0xF020_1FC0u32,
+            "imageAddress": 0x8000_0000u32
+        },
+        "compilerTarget": "riscv32-unknown-elf",
+        "memoryPolicy": {},
+        "build": {
+            "sources": [{"path": "s2_hardware/board/platform/hpm5e/runtime.c", "module": "hw-platform"}],
+            "includeDirs": ["s2_hardware/board/platform/hpm5e"],
+            "linker": "s2_hardware/board/platform/hpm5e/rv32.ld",
+            "flags": [],
+            "sdkDirectory": "vendor/fixture",
+            "sdkSources": ["startup.c"],
+            "sdkIncludeDirs": []
+        },
+        "constraints": [
+            {
+                "path": "/instances/hw-peripherals/parameters/pwmHz",
+                "minimum": 10000.0,
+                "maximum": 100000.0,
+                "message": "PWM 范围 10–100 kHz"
+            }
+        ]
+    });
     let preflight = |state: &mut ProjectService, doc: &Value| {
         state.execute(
             "extensions.validate_platforms",
@@ -104,16 +137,10 @@ fn exercise(root: &Path) {
     };
     assert!(preflight(&mut state, &platform).is_err());
     platform["mcuPrefixes"] = json!(["FIXTURE"]);
-    platform["name"] = json!("Fixture");
-    platform["build"]["sdkEnvironment"] = Value::Null;
-    platform["build"]["sdkDirectory"] = json!("vendor/fixture");
-    platform["build"]["sdkSources"] = json!(["startup.c"]);
-    platform["build"]["sdkIncludeDirs"] = json!([]);
-    platform["build"]["armclang"] = Value::Null;
     fs::create_dir_all(root.join("vendor/fixture")).unwrap();
     fs::write(root.join("vendor/fixture/startup.c"), "/* test */").unwrap();
     let mut target: Value =
-        serde_json::from_slice(&fs::read(catalog.join("mcus/psc3m5.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(catalog.join("mcus/hpm5e3y.json")).unwrap()).unwrap();
     target["prefix"] = json!("FIXTURE");
     target["mcu"] = json!("FIXTURE01");
     fs::write(catalog.join("mcus/fixture.json"), target.to_string()).unwrap();

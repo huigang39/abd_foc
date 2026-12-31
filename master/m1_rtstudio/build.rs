@@ -5,7 +5,12 @@ use std::{
 
 fn generate_workbench_bundle(out: &Path) {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let wb_dir = manifest_dir.join("../workbench");
+    let local_wb = manifest_dir.join("workbench");
+    let wb_dir = if local_wb.is_dir() {
+        local_wb
+    } else {
+        manifest_dir.join("../workbench")
+    };
     let wb_file = wb_dir.join("workbench.rtstudio.json");
     let pages_dir = wb_dir.join("pages");
     println!("cargo:rerun-if-changed={}", wb_file.display());

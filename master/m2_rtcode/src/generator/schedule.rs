@@ -92,43 +92,7 @@ fn effective(project: &Value) -> Result<Vec<Value>, String> {
             return Err("任务配置格式不合法".into());
         }
     }
-    let mut tasks = tasks.clone();
-    if !crate::generator::foc::is_target(project)
-        && at(project, "app-scheduler", "schedulingAlgorithm") == "rate_monotonic"
-    {
-        let mut order: Vec<usize> = (0..tasks.len())
-            .filter(|index| tasks[*index]["trigger"] != "current")
-            .collect();
-        let rank = |task: &Value| {
-            if array(&task["entries"]) == [json!("diagnostics.step")] {
-                0
-            } else if task["trigger"] == "control" {
-                1
-            } else {
-                2
-            }
-        };
-        order.sort_by(|a, b| {
-            frequency(project, &tasks[*b])
-                .as_f64()
-                .unwrap_or(0.0)
-                .total_cmp(&frequency(project, &tasks[*a]).as_f64().unwrap_or(0.0))
-                .then_with(|| rank(&tasks[*a]).cmp(&rank(&tasks[*b])))
-                .then_with(|| text(&tasks[*a]["id"]).cmp(text(&tasks[*b]["id"])))
-        });
-        for (index, task) in tasks.iter_mut().enumerate() {
-            task["priority"] = json!(if task["trigger"] == "current" {
-                0
-            } else {
-                order
-                    .iter()
-                    .position(|item| *item == index)
-                    .ok_or("调度任务优先级排序缺失")?
-                    + 1
-            });
-        }
-    }
-    Ok(tasks)
+    Ok(tasks.clone())
 }
 pub fn scheduled_tasks(project: &Value) -> Result<Vec<Value>, String> {
     effective(project)?
@@ -152,20 +116,6 @@ pub fn scheduled_tasks(project: &Value) -> Result<Vec<Value>, String> {
             Ok(task)
         })
         .collect()
-}
-pub fn scheduler_tasks(project: &Value) -> Result<Vec<Value>, String> {
-    let core = module_core(project, "app-scheduler");
-    let mut tasks: Vec<_> = scheduled_tasks(project)?
-        .into_iter()
-        .filter(|task| {
-            task["trigger"] != "current"
-                && !array(&task["entries"]).is_empty()
-                && array(&task["cores"]).len() == 1
-                && task["cores"][0] == core
-        })
-        .collect();
-    tasks.sort_by_key(|task| task["priority"].as_i64().unwrap_or(0));
-    Ok(tasks)
 }
 fn field_entry(module: &str, role: &str, name: &str) -> String {
     match module {

@@ -8,7 +8,7 @@
   ],
   "controlCore": "cm7",
   "communicationCore": "cm4",
-  "sourceFeature": "stm32h745-neo",
+  "sourceFeature": "stm32h745-fftai",
   "singleCore": false,
   "bootloader": {
     "cores": [

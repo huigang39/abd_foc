@@ -112,9 +112,9 @@ fn decodes_multi_word_faults_and_warnings_one_to_one() {
         {"word": 1, "bitIndex": 3, "bit": 1u32 << 3, "slot": 35, "id": "bus_undervoltage", "title": "母线欠压", "category": "电压"},
         {"word": 2, "bitIndex": 1, "bit": 1u32 << 1, "slot": 65, "id": "timing", "title": "FOC 周期异常", "category": "软件"},
         {"word": 2, "bitIndex": 2, "bit": 1u32 << 2, "slot": 66, "id": "encoder_electrical_offset", "title": "电角度零位未校准", "category": "软件"},
-        {"word": 2, "bitIndex": 7, "bit": 1u32 << 7, "slot": 71, "id": "calibration_0309", "title": "无感控制失锁或转速超差", "category": "软件"},
-        {"word": 4, "bitIndex": 2, "bit": 1u32 << 2, "slot": 130, "id": "calibration_0503", "title": "运动或采样超时", "category": "校准"},
-        {"word": 5, "bitIndex": 2, "bit": 1u32 << 2, "slot": 162, "id": "calibration_0603", "title": "电流或速度超限", "category": "校准"}
+        {"word": 2, "bitIndex": 7, "bit": 1u32 << 7, "slot": 71, "id": "calibration_6202", "title": "无感控制失锁或转速超差", "category": "软件"},
+        {"word": 4, "bitIndex": 2, "bit": 1u32 << 2, "slot": 130, "id": "calibration_ff83", "title": "运动或采样超时", "category": "校准"},
+        {"word": 5, "bitIndex": 2, "bit": 1u32 << 2, "slot": 162, "id": "calibration_ff43", "title": "电流或速度超限", "category": "校准"}
     ]);
     let mut cards = Vec::new();
     append(
@@ -122,8 +122,8 @@ fn decodes_multi_word_faults_and_warnings_one_to_one() {
         &defs,
         &[0, 0, (1 << 1) | (1 << 2), 0, 0, 0],
         &[0; 6],
-        0x0303,
-        0x0303,
+        0x6120,
+        0x6120,
     );
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0]["title"], "故障");
@@ -142,8 +142,8 @@ fn decodes_multi_word_faults_and_warnings_one_to_one() {
         &defs,
         &[0; 6],
         &[0, 0, 1 << 7, 0, 0, 0],
-        0x0309,
-        0x0309,
+        0x6202,
+        0x6202,
     );
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0]["title"], "故障");
@@ -161,8 +161,8 @@ fn decodes_multi_word_faults_and_warnings_one_to_one() {
         &defs,
         &[0, 1 << 1, 0, 0, 0, 0],
         &[0, 0, 1 << 7, 0, 0, 0],
-        0x0101,
-        0x0101,
+        0x2320,
+        0x2320,
     );
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0]["badgeLabel"], "故障");
@@ -181,8 +181,8 @@ fn decodes_multi_word_faults_and_warnings_one_to_one() {
         &defs,
         &[0, 0, 1 << 2, 0, 0, 1 << 2],
         &[0; 6],
-        0x0303,
-        0x0303,
+        0x6120,
+        0x6120,
     );
     let texts: Vec<_> = cards[0]["items"]
         .as_array()
@@ -193,15 +193,15 @@ fn decodes_multi_word_faults_and_warnings_one_to_one() {
     assert_eq!(texts, ["软件 · 电角度零位未校准", "校准 · 电流或速度超限"]);
 
     cards.clear();
-    append(&mut cards, &defs, &[0; 6], &[0; 6], 0x0304, 0x0304);
+    append(&mut cards, &defs, &[0; 6], &[0; 6], 0x8110, 0x8110);
     assert_eq!(cards[0]["badgeLabel"], "故障");
-    assert_eq!(cards[0]["meta"], "0x0304");
+    assert_eq!(cards[0]["meta"], "0x8110");
     assert_eq!(cards[0]["items"][0]["text"], "监控 · 指令超时或无效");
 
     cards.clear();
-    append(&mut cards, &defs, &[0; 6], &[0; 6], 0x0603, 0x0603);
+    append(&mut cards, &defs, &[0; 6], &[0; 6], 0xff43, 0xff43);
     assert_eq!(cards[0]["badgeLabel"], "操作失败");
-    assert_eq!(cards[0]["meta"], "0x0603");
+    assert_eq!(cards[0]["meta"], "0xFF43");
     assert_eq!(
         cards[0]["items"][0]["text"],
         "摩擦与齿槽辨识 · 电流或速度超过辨识限制"

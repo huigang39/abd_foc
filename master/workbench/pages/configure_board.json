@@ -45,29 +45,6 @@
                   "value": "$value"
                 }
               }
-            },
-            {
-              "kind": "field",
-              "control": "select",
-              "label": "MCU 型号",
-              "valuePath": "$code/configuration/target/mcu",
-              "projectOnly": true,
-              "optionsPath": "$code/presets/mcus",
-              "maxWidth": 220,
-              "onChange": {
-                "action": "invoke",
-                "service": "rtcode",
-                "method": "project.mutate",
-                "params": {
-                  "op": "set_mcu",
-                  "mcu": "$value"
-                }
-              }
-            },
-            {
-              "kind": "dynamic_fields",
-              "fieldsPath": "$code/pinFields",
-              "group": "board"
             }
           ]
         }
@@ -83,18 +60,6 @@
           "subValuePath": "$code/project/board/power/maxCurrentA",
           "decimals": 1,
           "unit": "A"
-        }
-      ]
-    },
-    {
-      "kind": "card",
-      "title": "时钟",
-      "projectOnly": true,
-      "children": [
-        {
-          "kind": "dynamic_fields",
-          "fieldsPath": "$code/clockFields",
-          "projectOnly": true
         }
       ]
     },
@@ -202,29 +167,6 @@
             },
             {
               "kind": "field",
-              "control": "number",
-              "label": "ADC 有效位数",
-              "valuePath": "$code/project/board/power/adcBits",
-              "unit": "bit",
-              "min": 1,
-              "onChange": {
-                "action": "invoke",
-                "service": "rtcode",
-                "method": "project.mutate",
-                "params": {
-                  "op": "set_pointer",
-                  "pointer": "{{$drvPtr}}/adcBits",
-                  "value": "$value"
-                }
-              }
-            },
-            {
-              "kind": "dynamic_fields",
-              "fieldsPath": "$code/pinFields",
-              "group": "current"
-            },
-            {
-              "kind": "field",
               "control": "boolean",
               "label": "每次使能前采集零偏",
               "valuePath": "$code/currentSamplingExtras/captureOnEnable",
@@ -307,30 +249,10 @@
     {
       "kind": "card",
       "title": "电压采样",
-      "startColumn": true,
       "children": [
         {
           "kind": "param_table",
           "children": [
-            {
-              "kind": "field",
-              "control": "number",
-              "label": "母线标称电压",
-              "valuePath": "$code/project/board/power/busVoltageV",
-              "unit": "V",
-              "min": 0,
-              "exclusiveMin": true,
-              "onChange": {
-                "action": "invoke",
-                "service": "rtcode",
-                "method": "project.mutate",
-                "params": {
-                  "op": "set_pointer",
-                  "pointer": "{{$drvPtr}}/busVoltageV",
-                  "value": "$value"
-                }
-              }
-            },
             {
               "kind": "field",
               "control": "number",
@@ -372,11 +294,6 @@
                   "value": "$value"
                 }
               }
-            },
-            {
-              "kind": "dynamic_fields",
-              "fieldsPath": "$code/pinFields",
-              "group": "voltage"
             }
           ]
         }
@@ -392,7 +309,7 @@
             {
               "kind": "field",
               "control": "select",
-              "label": "驱动板 NTC 型号",
+              "label": "NTC 型号",
               "valuePath": "$code/boardNtcModel",
               "sdoEditOffline": true,
               "maxWidth": 220,
@@ -425,9 +342,27 @@
               }
             },
             {
-              "kind": "dynamic_fields",
-              "fieldsPath": "$code/pinFields",
-              "group": "temperature"
+              "kind": "field",
+              "when": {
+                "path": "$code/motorNtcDividerOhm",
+                "truthy": true
+              },
+              "control": "number",
+              "label": "电机 NTC 分压电阻",
+              "valuePath": "$code/motorNtcDividerOhm",
+              "unit": "kΩ",
+              "displayScale": 0.001,
+              "min": 0.001,
+              "max": 1000,
+              "onChange": {
+                "action": "invoke",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_motor_ntc_divider",
+                  "dividerOhm": "$value"
+                }
+              }
             }
           ]
         }
@@ -445,8 +380,9 @@
               "control": "number",
               "label": "PWM 载波频率",
               "valuePath": "$code/project/board/power/pwmHz",
-              "unit": "Hz",
-              "min": 1000,
+              "unit": "kHz",
+              "displayScale": 0.001,
+              "min": 1,
               "onChange": {
                 "action": "invoke",
                 "service": "rtcode",
@@ -475,32 +411,6 @@
                   "value": "$value"
                 }
               }
-            },
-            {
-              "kind": "field",
-              "control": "select",
-              "label": "定时器",
-              "when": {
-                "path": "$code/pwmTimer",
-                "ne": ""
-              },
-              "valuePath": "$code/pwmTimer",
-              "sdoEditOffline": true,
-              "optionsPath": "$code/pwmTimerOptions",
-              "onChange": {
-                "action": "invoke",
-                "service": "rtcode",
-                "method": "project.mutate",
-                "params": {
-                  "op": "set_pwm_timer",
-                  "timer": "$value"
-                }
-              }
-            },
-            {
-              "kind": "dynamic_fields",
-              "fieldsPath": "$code/pinFields",
-              "group": "pwm"
             }
           ]
         }
@@ -535,36 +445,30 @@
             {
               "kind": "field",
               "control": "select",
-              "label": "使能引脚",
-              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin",
+              "label": "高边开通电流",
               "sdoEditOffline": true,
-              "optionsPath": "$code/driverDevices/gpioPinOptions",
-              "onChange": {
-                "action": "invoke",
-                "service": "rtcode",
-                "method": "project.mutate",
-                "params": {
-                  "op": "set_pointer",
-                  "pointer": "/instances/hw-drivers/parameters/gateDriverEnablePin",
-                  "value": "$value"
-                }
-              }
-            },
-            {
-              "kind": "field",
-              "control": "select",
-              "label": "有效电平",
-              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel",
-              "sdoEditOffline": true,
+              "when": {
+                "path": "$code/driverDevices/gateDeviceId",
+                "eq": "drv8353"
+              },
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverSourceHighMa",
+              "maxWidth": 220,
               "options": [
-                {
-                  "value": "high",
-                  "label": "高电平"
-                },
-                {
-                  "value": "low",
-                  "label": "低电平"
-                }
+                { "value": "50", "label": "50 mA" },
+                { "value": "100", "label": "100 mA" },
+                { "value": "150", "label": "150 mA" },
+                { "value": "300", "label": "300 mA" },
+                { "value": "350", "label": "350 mA" },
+                { "value": "400", "label": "400 mA" },
+                { "value": "450", "label": "450 mA" },
+                { "value": "550", "label": "550 mA" },
+                { "value": "600", "label": "600 mA" },
+                { "value": "650", "label": "650 mA" },
+                { "value": "700", "label": "700 mA" },
+                { "value": "850", "label": "850 mA" },
+                { "value": "900", "label": "900 mA" },
+                { "value": "950", "label": "950 mA" },
+                { "value": "1000", "label": "1000 mA" }
               ],
               "onChange": {
                 "action": "invoke",
@@ -572,41 +476,222 @@
                 "method": "project.mutate",
                 "params": {
                   "op": "set_pointer",
-                  "pointer": "/instances/hw-drivers/parameters/gateDriverEnableLevel",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverSourceHighMa",
                   "value": "$value"
                 }
               }
             },
             {
               "kind": "field",
+              "control": "select",
+              "label": "高边关断电流",
+              "sdoEditOffline": true,
               "when": {
                 "path": "$code/driverDevices/gateDeviceId",
-                "ne": "discrete"
+                "eq": "drv8353"
               },
-              "control": "select",
-              "label": "通信接口",
-              "valuePath": "$code/driverDevices/gateInterfaceValue",
-              "sdoEditOffline": true,
-              "optionsPath": "$code/driverDevices/gateInterfaceOptions",
-              "maxWidth": 240,
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverSinkHighMa",
+              "maxWidth": 220,
+              "options": [
+                { "value": "100", "label": "100 mA" },
+                { "value": "200", "label": "200 mA" },
+                { "value": "300", "label": "300 mA" },
+                { "value": "600", "label": "600 mA" },
+                { "value": "700", "label": "700 mA" },
+                { "value": "800", "label": "800 mA" },
+                { "value": "900", "label": "900 mA" },
+                { "value": "1100", "label": "1100 mA" },
+                { "value": "1200", "label": "1200 mA" },
+                { "value": "1300", "label": "1300 mA" },
+                { "value": "1400", "label": "1400 mA" },
+                { "value": "1700", "label": "1700 mA" },
+                { "value": "1800", "label": "1800 mA" },
+                { "value": "1900", "label": "1900 mA" },
+                { "value": "2000", "label": "2000 mA" }
+              ],
               "onChange": {
                 "action": "invoke",
                 "service": "rtcode",
                 "method": "project.mutate",
                 "params": {
-                  "op": "bind_sensor_interface",
-                  "role": "gate",
-                  "target": "$value"
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverSinkHighMa",
+                  "value": "$value"
                 }
               }
             },
             {
-              "kind": "dynamic_fields",
-              "fieldsPath": "$code/pinFields",
-              "group": "gate",
+              "kind": "field",
+              "control": "select",
+              "label": "低边开通电流",
+              "sdoEditOffline": true,
               "when": {
-                "path": "$code/driverDevices/hasGateBus",
-                "eq": true
+                "path": "$code/driverDevices/gateDeviceId",
+                "eq": "drv8353"
+              },
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverSourceLowMa",
+              "maxWidth": 220,
+              "options": [
+                { "value": "50", "label": "50 mA" },
+                { "value": "100", "label": "100 mA" },
+                { "value": "150", "label": "150 mA" },
+                { "value": "300", "label": "300 mA" },
+                { "value": "350", "label": "350 mA" },
+                { "value": "400", "label": "400 mA" },
+                { "value": "450", "label": "450 mA" },
+                { "value": "550", "label": "550 mA" },
+                { "value": "600", "label": "600 mA" },
+                { "value": "650", "label": "650 mA" },
+                { "value": "700", "label": "700 mA" },
+                { "value": "850", "label": "850 mA" },
+                { "value": "900", "label": "900 mA" },
+                { "value": "950", "label": "950 mA" },
+                { "value": "1000", "label": "1000 mA" }
+              ],
+              "onChange": {
+                "action": "invoke",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverSourceLowMa",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "低边关断电流",
+              "sdoEditOffline": true,
+              "when": {
+                "path": "$code/driverDevices/gateDeviceId",
+                "eq": "drv8353"
+              },
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverSinkLowMa",
+              "maxWidth": 220,
+              "options": [
+                { "value": "100", "label": "100 mA" },
+                { "value": "200", "label": "200 mA" },
+                { "value": "300", "label": "300 mA" },
+                { "value": "600", "label": "600 mA" },
+                { "value": "700", "label": "700 mA" },
+                { "value": "800", "label": "800 mA" },
+                { "value": "900", "label": "900 mA" },
+                { "value": "1100", "label": "1100 mA" },
+                { "value": "1200", "label": "1200 mA" },
+                { "value": "1300", "label": "1300 mA" },
+                { "value": "1400", "label": "1400 mA" },
+                { "value": "1700", "label": "1700 mA" },
+                { "value": "1800", "label": "1800 mA" },
+                { "value": "1900", "label": "1900 mA" },
+                { "value": "2000", "label": "2000 mA" }
+              ],
+              "onChange": {
+                "action": "invoke",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverSinkLowMa",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "栅极死区",
+              "sdoEditOffline": true,
+              "when": {
+                "path": "$code/driverDevices/gateDeviceId",
+                "eq": "drv8353"
+              },
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverDeadtimeNs",
+              "maxWidth": 220,
+              "options": [
+                { "value": "50", "label": "50 ns" },
+                { "value": "100", "label": "100 ns" },
+                { "value": "200", "label": "200 ns" },
+                { "value": "400", "label": "400 ns" }
+              ],
+              "onChange": {
+                "action": "invoke",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverDeadtimeNs",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "过流压降",
+              "sdoEditOffline": true,
+              "when": {
+                "path": "$code/driverDevices/gateDeviceId",
+                "eq": "drv8353"
+              },
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverVdsMv",
+              "maxWidth": 220,
+              "options": [
+                { "value": "60", "label": "60 mV" },
+                { "value": "70", "label": "70 mV" },
+                { "value": "80", "label": "80 mV" },
+                { "value": "90", "label": "90 mV" },
+                { "value": "100", "label": "100 mV" },
+                { "value": "200", "label": "200 mV" },
+                { "value": "300", "label": "300 mV" },
+                { "value": "400", "label": "400 mV" },
+                { "value": "500", "label": "500 mV" },
+                { "value": "600", "label": "600 mV" },
+                { "value": "700", "label": "700 mV" },
+                { "value": "800", "label": "800 mV" },
+                { "value": "900", "label": "900 mV" },
+                { "value": "1000", "label": "1000 mV" },
+                { "value": "1500", "label": "1500 mV" },
+                { "value": "2000", "label": "2000 mV" }
+              ],
+              "onChange": {
+                "action": "invoke",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverVdsMv",
+                  "value": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "control": "select",
+              "label": "过流消隐时间",
+              "sdoEditOffline": true,
+              "when": {
+                "path": "$code/driverDevices/gateDeviceId",
+                "eq": "drv8353"
+              },
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/gateDriverDeglitchUs",
+              "maxWidth": 220,
+              "options": [
+                { "value": "1", "label": "1 μs" },
+                { "value": "2", "label": "2 μs" },
+                { "value": "4", "label": "4 μs" },
+                { "value": "8", "label": "8 μs" }
+              ],
+              "onChange": {
+                "action": "invoke",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_pointer",
+                  "pointer": "/instances/hw-drivers/parameters/gateDriverDeglitchUs",
+                  "value": "$value"
+                }
               }
             }
           ]
@@ -643,11 +728,6 @@
                   "target": "$value"
                 }
               }
-            },
-            {
-              "kind": "dynamic_fields",
-              "fieldsPath": "$code/pinFields",
-              "group": "encoder"
             }
           ]
         }
@@ -683,11 +763,212 @@
                   "target": "$value"
                 }
               }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "硬件规格",
+      "projectOnly": true,
+      "startColumn": true,
+      "children": [
+        {
+          "kind": "spec_grid",
+          "projectOnly": true,
+          "columns": 1,
+          "groupOrder": [
+            "core",
+            "clock",
+            "power"
+          ],
+          "groupLabels": {
+            "core": "处理器与架构",
+            "clock": "时钟树",
+            "power": "电源与采样"
+          },
+          "children": [
+            {
+              "kind": "field",
+              "group": "core",
+              "control": "text",
+              "label": "MCU 型号",
+              "valuePath": "$code/configuration/target/mcu",
+              "projectOnly": true,
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "group": "core",
+              "control": "select",
+              "label": "CPU 架构",
+              "valuePath": "$code/configuration/instances/hw-platform/parameters/architecture",
+              "projectOnly": true,
+              "readonly": true,
+              "maxWidth": 220,
+              "options": [
+                {
+                  "value": "arm",
+                  "label": "Arm"
+                },
+                {
+                  "value": "riscv",
+                  "label": "RISC-V"
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "group": "clock",
+              "control": "select",
+              "label": "主时钟来源",
+              "valuePath": "$code/configuration/instances/hw-platform/parameters/clockSource",
+              "projectOnly": true,
+              "readonly": true,
+              "options": [
+                {
+                  "value": "external",
+                  "label": "外部晶振"
+                },
+                {
+                  "value": "internal",
+                  "label": "内部振荡器"
+                },
+                {
+                  "value": "bypass",
+                  "label": "外部有源时钟"
+                }
+              ]
             },
             {
               "kind": "dynamic_fields",
+              "group": "clock",
+              "fieldsPath": "$code/clockFields",
+              "projectOnly": true,
+              "readonly": true
+            },
+            {
+              "kind": "field",
+              "group": "clock",
+              "control": "number",
+              "label": "总线时钟",
+              "valuePath": "$code/hardwareClocks/busMhz",
+              "projectOnly": true,
+              "readonly": true,
+              "unit": "MHz"
+            },
+            {
+              "kind": "field",
+              "group": "clock",
+              "control": "number",
+              "label": "控制定时器时钟",
+              "valuePath": "$code/hardwareClocks/timerMhz",
+              "projectOnly": true,
+              "readonly": true,
+              "unit": "MHz"
+            },
+            {
+              "kind": "field",
+              "group": "clock",
+              "when": {
+                "path": "$code/project/board/power/adcClockHz",
+                "gt": 0
+              },
+              "control": "number",
+              "label": "ADC 时钟",
+              "valuePath": "$code/hardwareClocks/adcMhz",
+              "projectOnly": true,
+              "readonly": true,
+              "unit": "MHz"
+            },
+            {
+              "kind": "field",
+              "group": "power",
+              "control": "number",
+              "label": "母线标称电压",
+              "valuePath": "$code/project/board/power/busVoltageV",
+              "projectOnly": true,
+              "readonly": true,
+              "unit": "V"
+            },
+            {
+              "kind": "field",
+              "group": "power",
+              "control": "select",
+              "label": "电流采样拓扑",
+              "valuePath": "$code/configuration/instances/hw-peripherals/parameters/currentTopology",
+              "projectOnly": true,
+              "readonly": true,
+              "options": [
+                {
+                  "value": "three_shunt",
+                  "label": "三电阻"
+                }
+              ]
+            },
+            {
+              "kind": "field",
+              "group": "power",
+              "control": "number",
+              "label": "ADC 有效位数",
+              "valuePath": "$code/project/board/power/adcBits",
+              "projectOnly": true,
+              "readonly": true,
+              "unit": "bit"
+            },
+            {
+              "kind": "field",
+              "group": "power",
+              "control": "number",
+              "label": "ADC 参考电压",
+              "valuePath": "$code/project/board/power/adcReferenceV",
+              "projectOnly": true,
+              "readonly": true,
+              "unit": "V"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "card",
+      "title": "引脚分配",
+      "projectOnly": true,
+      "children": [
+        {
+          "kind": "spec_grid",
+          "projectOnly": true,
+          "columns": 1,
+          "valuePill": true,
+          "groupOrder": [
+            "current",
+            "voltage",
+            "temperature",
+            "pwm",
+            "gate",
+            "encoder",
+            "torque",
+            "canfd",
+            "board"
+          ],
+          "groupLabels": {
+            "current": "电流采样",
+            "voltage": "电压采样",
+            "temperature": "温度采样",
+            "pwm": "PWM",
+            "gate": "栅极驱动器",
+            "encoder": "编码器",
+            "torque": "力矩传感器",
+            "canfd": "CAN-FD 通信",
+            "board": "其他外设"
+          },
+          "children": [
+            {
+              "kind": "dynamic_fields",
               "fieldsPath": "$code/pinFields",
-              "group": "torque"
+              "projectOnly": true,
+              "readonly": true
             }
           ]
         }

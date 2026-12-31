@@ -150,13 +150,9 @@ pub(super) fn render_catalog_module_block(ctx: &StudioCtx, block: &Value) -> Any
                         continue;
                     }
                     let g_title = dc.interpolate(group.title.as_deref().unwrap_or(title));
-                    let g_right = group.right_text.as_deref().map(|rt| {
-                        text(dc.interpolate(rt))
-                            .app_class("tabular-nums")
-                            .text_xs()
-                            .font_family(pal::FONT_MONO)
-                            .text_color(pal::TEXT_MUTED)
-                            .into_element()
+                    let g_right = group.right_text.as_deref().and_then(|rt| {
+                        let txt = dc.interpolate(rt);
+                        (!txt.trim().is_empty()).then(|| header_pill(txt))
                     });
                     stack.push((
                         matched.len(),

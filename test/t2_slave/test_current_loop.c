@@ -172,8 +172,18 @@ static void check_limiter(void) {
                 CurrentControllerOutput out;
                 gains.current_limit_a = k ? 5.f : FLT_MAX;
                 const float voltage_limit = k ? 100.f : 5.f;
-                assert(current_controller_step(
-                    &gains, &state, phase, 0, x, y, voltage_limit, 1.e-8f, &out));
+                assert(current_controller_step_ab(&gains,
+                                                  &state,
+                                                  current_clarke(phase),
+                                                  0,
+                                                  0,
+                                                  x,
+                                                  y,
+                                                  0.0f,
+                                                  0.0f,
+                                                  voltage_limit,
+                                                  1.e-8f,
+                                                  &out));
                 assert(fabsf(out.alpha_v - x * scale) < 2.e-6f);
                 assert(fabsf(out.beta_v - y * scale) < 2.e-6f);
             }
@@ -181,7 +191,18 @@ static void check_limiter(void) {
     }
     CurrentControllerState state = {0};
     CurrentControllerOutput out;
-    assert(!current_controller_step(&gains, &state, phase, 0, FLT_MAX, FLT_MAX, 48, .001f, &out));
+    assert(!current_controller_step_ab(&gains,
+                                       &state,
+                                       current_clarke(phase),
+                                       0,
+                                       0,
+                                       FLT_MAX,
+                                       FLT_MAX,
+                                       0.0f,
+                                       0.0f,
+                                       48,
+                                       .001f,
+                                       &out));
     assert(!state.configuration_valid && out.alpha_v == 0 && out.beta_v == 0);
 }
 
@@ -256,8 +277,12 @@ static void check_idle_pause_recovery(void) {
 
     DriveFrame next = frame();
     next.now_us = next.motor_sample_us = 50;
+    next.phase_adc[0] = 0.5f + 1.2f / 80.0f;
+    next.phase_adc[1] = 0.5f - 0.6f / 80.0f;
+    next.phase_adc[2] = 0.5f - 0.6f / 80.0f;
     current_loop_step(&state, &next, &ref);
     assert(!state.pending_faults && !state.monitor.events && !state.sample.output.gate_enabled);
+    assert(state.sample.output.id_a == 0.0f && state.sample.output.iq_a == 0.0f);
 
     next.now_us = next.motor_sample_us = 150050;
     next.source_faults = FAULT_TIMING;
@@ -282,6 +307,7 @@ static void check_idle_pause_recovery(void) {
     next.now_us = next.motor_sample_us = 150200;
     current_loop_step(&state, &next, &ref);
     assert(!state.sample.output.gate_enabled);
+    assert(state.sample.output.id_a == 0.0f && state.sample.output.iq_a == 0.0f);
 
     next.now_us = next.motor_sample_us = 150250;
     next.phase_adc[0] = NAN;
@@ -1235,8 +1261,13 @@ static void check_input_power_measurement(void) {
     ref.enabled = false;
     DriveFrame off_f = frame();
     off_f.now_us = off_f.motor_sample_us = 801u * 50u;
+    off_f.phase_adc[0] = 0.5f + 2.0f / 80.0f;
+    off_f.phase_adc[1] = 0.5f - 1.0f / 80.0f;
+    off_f.phase_adc[2] = 0.5f - 1.0f / 80.0f;
     current_loop_step(&state, &off_f, &ref);
     assert(!state.sample.output.gate_enabled);
+    assert(state.sample.output.id_a == 0.0f);
+    assert(state.sample.output.iq_a == 0.0f);
     assert(state.sample.output.input_power_w == 0.0f);
 }
 

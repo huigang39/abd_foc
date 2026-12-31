@@ -6,8 +6,8 @@
   "revision": 1,
   "updatedAt": "2026-12-28T00:00:00.000Z",
   "board": {
-    "presetId": "ytd-hpm5e3y",
-    "id": "ytd-hpm5e3y",
+    "presetId": "yita_93k_hdb",
+    "id": "yita_93k_hdb",
     "name": "YITA_93K_HDB",
     "boardModel": "YTD-DRV-HPMMAIN62H-V101",
     "vendor": "hpmicro",
@@ -198,8 +198,7 @@
       "currentLoopDivider": 1,
       "adcBits": 16,
       "adcClockHz": 50000000,
-      "deadtimeNs": 500,
-      "hardwareTripCapability": "absent"
+      "deadtimeNs": 500
     },
     "driverChips": {
       "gateDriverCapability": "present",
@@ -315,7 +314,6 @@
         "outputEncoderAngleDomain": "mechanical",
         "outputEncoderBits": 19,
         "outputEncoderCountsPerRev": 524288,
-        "outputEncoderDirection": "positive",
         "outputEncoderTiming": "fast",
         "outputEncoderRateHz": 15625,
         "outputEncoderTimeoutUs": 500,
@@ -372,16 +370,6 @@
           "positionKp": 10.0,
           "pdKp": 0.5,
           "pdKd": 0.05,
-          "positionFeedback": "motor_reduction",
-          "activeMode": "velocity",
-          "commandSource": "local",
-          "velocityFeedback": {
-            "motor_reduction": {
-              "method": "pll",
-              "bandwidthHz": 159.0,
-              "filterHz": 500.0
-            }
-          },
           "torqueReferenceCutoffHz": 0,
           "torqueMeasurementCutoffHz": 200,
           "torqueRateCutoffHz": 100,
@@ -389,7 +377,8 @@
           "velocityDivider": 1,
           "positionDivider": 1,
           "pdDivider": 1,
-          "controlLoopSchemaVersion": 2
+          "velocityFeedbackMethod": "pll",
+          "velocityFeedbackBandwidthHz": 159.0
         }
       },
       "app-communication": {
@@ -415,11 +404,6 @@
             "electrical_zero",
             "friction"
           ],
-          "enabledProcedures": [
-            "motor_encoder_nonlinear",
-            "electrical_zero",
-            "friction"
-          ],
           "electricalZeroCurrentA": 4.0,
           "electricalZeroVelocityRadS": 0.03,
           "nonlinearCurrentA": 4.0,
@@ -441,10 +425,6 @@
       "app-fault": {
         "enabled": true,
         "parameters": {
-          "busVoltageProtectionEnabled": true,
-          "phaseCurrentProtectionEnabled": true,
-          "faultAction": "disable",
-          "controlIrqBudgetPercent": 80.0,
           "controlIrqIntervalLimitPercent": 150.0
         }
       },
@@ -527,22 +507,22 @@
         "parameters": {
           "bankId": "xpi0",
           "sectorRange": [
+            "s8",
+            "s8"
+          ]
+        },
+        "calibration": {
+          "bankId": "xpi0",
+          "sectorRange": [
+            "s9",
+            "s9"
+          ]
+        },
+        "logs": {
+          "bankId": "xpi0",
+          "sectorRange": [
             "s10",
             "s10"
-          ]
-        },
-        "motion-calibration": {
-          "bankId": "xpi0",
-          "sectorRange": [
-            "s11",
-            "s11"
-          ]
-        },
-        "fault-records": {
-          "bankId": "xpi0",
-          "sectorRange": [
-            "s12",
-            "s12"
           ]
         }
       },
@@ -550,7 +530,7 @@
         "rv32": {
           "bankId": "xpi0",
           "sectorRange": [
-            "s13",
+            "s11",
             "s93"
           ]
         }
@@ -763,21 +743,19 @@
               "s2",
               "s3",
               "s4",
-              "s5",
-              "s6",
-              "s7"
+              "s5"
             ]
           },
           "journal-a": {
             "bankId": "xpi0",
             "sectorIds": [
-              "s8"
+              "s6"
             ]
           },
           "journal-b": {
             "bankId": "xpi0",
             "sectorIds": [
-              "s9"
+              "s7"
             ]
           },
           "package-a": {

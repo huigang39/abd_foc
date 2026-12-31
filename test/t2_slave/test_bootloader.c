@@ -1,5 +1,5 @@
 #include "boot_hash.h"
-#include "boot_service.h"
+#include "boot_trial.h"
 #include "../../slave/s2_hardware/board/platform/hpm5e/boot_flash_io.h"
 #include "../../slave/s1_boot/platform/hpm5e/boot_flash.h"
 #include "../../slave/s1_boot/platform/hpm5e/boot_start.h"

@@ -122,17 +122,17 @@ fn stage_detail(
                     let fraction = if stage == 86 { pct } else { pct - 45. };
                     let label = if stage == 86 { "正向" } else { "反向" };
                     if fraction <= 0. {
-                        Some(format!("齿槽扫描 · {label}加速, 等待稳速"))
+                        Some(format!("齿槽辨识 · {label}加速, 等待稳速"))
                     } else {
                         Some(format!(
-                            "齿槽扫描 · {label}整周采集 · {:.0}%",
+                            "齿槽辨识 · {label}整周采集 · {:.0}%",
                             (fraction * 2.5).min(100.)
                         ))
                     }
                 }
-                87 => Some("齿槽扫描 · 减速至静止, 准备反转".into()),
-                89 => Some("齿槽扫描 · 反向采集完成, 等待静止".into()),
-                90 => Some("齿槽扫描 · 合成 512 点零均值齿槽补偿表".into()),
+                87 => Some("齿槽辨识 · 减速至静止, 准备反转".into()),
+                89 => Some("齿槽辨识 · 反向采集完成, 等待静止".into()),
+                90 => Some("齿槽辨识 · 合成 512 点零均值齿槽补偿表".into()),
                 93 => Some("平滑减速, 等待静止".into()),
                 85 => Some("拟合稳态与动态摩擦 (LuGre) 参数".into()),
                 _ => None,

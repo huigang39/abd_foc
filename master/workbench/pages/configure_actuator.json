@@ -107,7 +107,8 @@
               "control": "number",
               "label": "相电阻",
               "valuePath": "$act/motor/resistanceOhm",
-              "unit": "Ω",
+              "unit": "mΩ",
+              "displayScale": 1000,
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
@@ -126,7 +127,8 @@
               "control": "number",
               "label": "d 轴电感 Ld",
               "valuePath": "$act/motor/inductanceDH",
-              "unit": "H",
+              "unit": "μH",
+              "displayScale": 1000000,
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
@@ -145,7 +147,8 @@
               "control": "number",
               "label": "q 轴电感 Lq",
               "valuePath": "$act/motor/inductanceQH",
-              "unit": "H",
+              "unit": "μH",
+              "displayScale": 1000000,
               "min": 0,
               "exclusiveMin": true,
               "onChange": {
@@ -395,11 +398,13 @@
           "options": [
             {
               "value": "encoder",
-              "label": "编码器"
+              "label": "编码器",
+              "tooltip": "接入电机轴/输出轴位置编码器, 提供闭环角度与转速反馈"
             },
             {
               "value": "torque",
-              "label": "力矩传感器"
+              "label": "力矩传感器",
+              "tooltip": "接入关节输出端力矩传感器, 支持力矩闭环, 零位校准与柔顺补偿"
             }
           ],
           "onChange": {
@@ -463,6 +468,54 @@
                 "params": {
                   "op": "set_encoder_bitrate",
                   "bitrate": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/configuration/instances/hw-drivers/parameters/encoderBits",
+                "truthy": true
+              },
+              "control": "number",
+              "label": "电机轴位数",
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/encoderBits",
+              "unit": "bit",
+              "min": 1,
+              "max": 24,
+              "integer": true,
+              "onChange": {
+                "action": "invoke",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_encoder_bits",
+                  "axis": "motor",
+                  "bits": "$value"
+                }
+              }
+            },
+            {
+              "kind": "field",
+              "when": {
+                "path": "$code/configuration/instances/hw-drivers/parameters/outputEncoderBits",
+                "truthy": true
+              },
+              "control": "number",
+              "label": "输出轴位数",
+              "valuePath": "$code/configuration/instances/hw-drivers/parameters/outputEncoderBits",
+              "unit": "bit",
+              "min": 1,
+              "max": 24,
+              "integer": true,
+              "onChange": {
+                "action": "invoke",
+                "service": "rtcode",
+                "method": "project.mutate",
+                "params": {
+                  "op": "set_encoder_bits",
+                  "axis": "output",
+                  "bits": "$value"
                 }
               }
             }

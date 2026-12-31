@@ -7,7 +7,7 @@ use super::{
         inspect_connection_path, read_json_frame, read_raw_frame, read_tag, write_json_frame,
         write_tag,
     },
-    ticket::{RemoteTicket, default_machine_label},
+    ticket::{RemotePermission, RemoteTicket, default_machine_label},
 };
 use iroh::{Endpoint, endpoint::Connection, endpoint::presets};
 use serde_json::{Value, json};
@@ -18,6 +18,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use tokio::sync::{Notify, watch};
 
 struct GuestMirror {
     fast: RwLock<Arc<Value>>,
@@ -175,6 +176,8 @@ pub struct GuestHandle {
     connection: Connection,
     client_label: String,
     mirror: Arc<GuestMirror>,
+    view_tx: watch::Sender<Option<Value>>,
+    stop_notify: Arc<Notify>,
     alive: Arc<AtomicBool>,
     stopping: Arc<AtomicBool>,
     status: Arc<SharedRemoteStatus>,
@@ -300,6 +303,7 @@ impl GuestHandle {
             st.rtt_ms = init_rtt;
             st.path_kind = init_path.into();
             st.last_error = None;
+            st.peer_view = None;
         });
 
         let initial_state = welcome.initial_full_state.unwrap_or_else(|| {
@@ -314,6 +318,8 @@ impl GuestHandle {
         callbacks.clear_local_scope();
         callbacks.publish_mirrored_fast(mirror.fast_snapshot());
 
+        let (view_tx, view_rx) = watch::channel::<Option<Value>>(None);
+        let stop_notify = Arc::new(Notify::new());
         let alive = Arc::new(AtomicBool::new(true));
         let stopping = Arc::new(AtomicBool::new(false));
 
@@ -332,11 +338,14 @@ impl GuestHandle {
         let cb_hb = Arc::clone(&callbacks);
         let alive_hb = Arc::clone(&alive);
         let stopping_hb = Arc::clone(&stopping);
+        let stop_notify_hb = Arc::clone(&stop_notify);
         runtime.spawn(async move {
             guest_heartbeat_loop(
                 conn_hb,
                 sess_send,
                 sess_recv,
+                view_rx,
+                stop_notify_hb,
                 mirror_hb,
                 status_hb,
                 cb_hb,
@@ -351,6 +360,8 @@ impl GuestHandle {
             connection,
             client_label,
             mirror,
+            view_tx,
+            stop_notify,
             alive,
             stopping,
             status,
@@ -445,8 +456,22 @@ impl GuestHandle {
         Ok(payload)
     }
 
+    pub fn sync_view(&self, view: Value) -> Result<(), String> {
+        if !self.is_alive() {
+            return Err("远程联调会话已断开".into());
+        }
+        if self.status.permission() == RemotePermission::Readonly {
+            return Ok(());
+        }
+        if view.is_object() {
+            let _ = self.view_tx.send(Some(view));
+        }
+        Ok(())
+    }
+
     pub fn leave(self) {
         self.stopping.store(true, Ordering::Release);
+        self.stop_notify.notify_waiters();
         self.alive.store(false, Ordering::Release);
         let conn = self.connection;
         let ep = self.endpoint;
@@ -537,6 +562,8 @@ async fn guest_heartbeat_loop(
     conn: Connection,
     mut sess_send: iroh::endpoint::SendStream,
     mut sess_recv: iroh::endpoint::RecvStream,
+    mut view_rx: watch::Receiver<Option<Value>>,
+    stop_notify: Arc<Notify>,
     mirror: Arc<GuestMirror>,
     status: Arc<SharedRemoteStatus>,
     callbacks: Arc<dyn GuestCallbacks>,
@@ -551,6 +578,26 @@ async fn guest_heartbeat_loop(
 
     loop {
         tokio::select! {
+            _ = stop_notify.notified() => {
+                let _ = write_json_frame(&mut sess_send, &SessionClientMsg::Bye).await;
+                let _ = sess_send.finish();
+                break;
+            }
+            changed = view_rx.changed() => {
+                if changed.is_ok() {
+                    let next_view = view_rx.borrow_and_update().clone();
+                    if let Some(view) = next_view
+                        && !stopping.load(Ordering::Acquire)
+                        && status.permission() == RemotePermission::Control
+                        && write_json_frame(&mut sess_send, &SessionClientMsg::ViewSync { view })
+                            .await
+                            .is_err()
+                    {
+                        close_reason = Some("远端主机连接已关闭".into());
+                        break;
+                    }
+                }
+            }
             _ = ticker.tick() => {
                 if stopping.load(Ordering::Acquire) {
                     let _ = write_json_frame(&mut sess_send, &SessionClientMsg::Bye).await;
@@ -591,8 +638,12 @@ async fn guest_heartbeat_loop(
                             quic_rtt
                         };
                         let mut policy_changed = false;
+                        let mut perm_changed = false;
                         status.update(|st| {
                             if st.role == "guest" {
+                                if st.permission != permission {
+                                    perm_changed = true;
+                                }
                                 if st.permission != permission
                                     || st.watchdog_enabled != watchdog_enabled
                                     || st.peer_count != peer_count
@@ -607,6 +658,15 @@ async fn guest_heartbeat_loop(
                                 st.rtt_ms = effective_rtt;
                             }
                         });
+                        if perm_changed {
+                            let (tone, detail) = match permission {
+                                RemotePermission::Readonly => {
+                                    ("warning", "主机已收回控制权, 当前切换为只读观摩模式")
+                                }
+                                RemotePermission::Control => ("info", "主机已开启协同操控权限"),
+                            };
+                            status.push_event(tone, "控制权限已变更", detail);
+                        }
                         if policy_changed {
                             let refreshed = mirror.refresh_remote_decoration(&status);
                             callbacks.publish_mirrored_fast(refreshed);
@@ -618,13 +678,26 @@ async fn guest_heartbeat_loop(
                         peer_count,
                     }) => {
                         last_pong = Instant::now();
+                        let mut perm_changed = false;
                         status.update(|st| {
                             if st.role == "guest" {
+                                if st.permission != permission {
+                                    perm_changed = true;
+                                }
                                 st.permission = permission;
                                 st.watchdog_enabled = watchdog_enabled;
                                 st.peer_count = peer_count;
                             }
                         });
+                        if perm_changed {
+                            let (tone, detail) = match permission {
+                                RemotePermission::Readonly => {
+                                    ("warning", "主机已收回控制权, 当前切换为只读观摩模式")
+                                }
+                                RemotePermission::Control => ("info", "主机已开启协同操控权限"),
+                            };
+                            status.push_event(tone, "控制权限已变更", detail);
+                        }
                         let refreshed = mirror.refresh_remote_decoration(&status);
                         callbacks.publish_mirrored_fast(refreshed);
                     }
@@ -634,7 +707,16 @@ async fn guest_heartbeat_loop(
                     }
                     Err(_) => {
                         if !stopping.load(Ordering::Acquire) {
-                            close_reason = Some("远端主机已断开远程联调连接".into());
+                            let host_stopped = matches!(
+                                conn.close_reason(),
+                                Some(iroh::endpoint::ConnectionError::ApplicationClosed(ref c))
+                                    if c.reason.as_ref() == b"host stopped"
+                            );
+                            close_reason = Some(if host_stopped {
+                                "主机已结束远程联调共享".into()
+                            } else {
+                                "远端主机已断开远程联调连接".into()
+                            });
                         }
                         break;
                     }
@@ -645,6 +727,7 @@ async fn guest_heartbeat_loop(
 
     alive.store(false, Ordering::Release);
     if !stopping.load(Ordering::Acquire) {
+        let detail = close_reason.unwrap_or_else(|| "远端主机已断开远程联调连接".into());
         status.update(|st| {
             st.role = "off".into();
             st.active = false;
@@ -653,8 +736,10 @@ async fn guest_heartbeat_loop(
             st.peer_count = 0;
             st.peers.clear();
             st.rtt_ms = None;
-            st.last_error = close_reason;
+            st.peer_view = None;
+            st.last_error = Some(detail.clone());
         });
+        status.push_event("warning", "远程控制已断开", detail);
         callbacks.on_guest_disconnected();
     }
 }

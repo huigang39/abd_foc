@@ -1,4 +1,3 @@
-mod fingerprint;
 use crate::generator::foc::TARGET;
 use crate::generator::{array, text};
 use serde_json::{Value, json};
@@ -259,27 +258,10 @@ impl Library {
                     "请检查源码清单 library.json 中 {path} 的分层设置, 无法识别 \"{layer}\""
                 ));
             }
-            if id == "bootloader" && path.starts_with("bootloader/") {
-                let version = text(&library.manifest["version"]);
-                return Err(crate::terminal::tr_format!(
-                    "Firmware library {version} is incompatible with this version of RTCode. Import a matching source ZIP or slave directory in Component Manager.\n{path} uses the old directory layout. Boot files now belong under s1_boot/.",
-                    "源码库 {version} 与当前 RTCode 不兼容. 请在\"组件管理\"中导入配套的源码库 ZIP 或 slave 目录.\n清单中的 {path} 使用了旧路径, 当前版本的引导文件应位于 s1_boot/ 目录下."
-                ));
-            }
             if !roots
                 .iter()
                 .any(|root| module_path.starts_with(&format!("{root}/")))
             {
-                if !matches!(id, "common" | "bootloader" | "actuator") && mod_def.is_null() {
-                    let version = text(&library.manifest["version"]);
-                    let app_version = env!("CARGO_PKG_VERSION");
-                    if version != app_version {
-                        return Err(crate::terminal::tr_format!(
-                            "Firmware library {version} is incompatible with RTCode {app_version} ({path} uses legacy module '{id}'). Import a matching {app_version} source library in Component Manager.",
-                            "源码库 {version} 与当前 RTCode {app_version} 版本不兼容 ({path} 使用了旧版模块 \"{id}\"). 请在\"组件管理\"中导入 {app_version} 配套的源码库."
-                        ));
-                    }
-                }
                 return Err(crate::terminal::tr_format!(
                     "The path {path} does not match module '{id}'. Check path and moduleId in library.json.",
                     "文件 {path} 的目录与模块 \"{id}\" 不匹配. 请检查源码清单 library.json 中的 path 和 moduleId."
@@ -291,6 +273,7 @@ impl Library {
                 feature,
                 "" | "velocity"
                     | "board-common"
+                    | "host-test"
                     | "ethercat"
                     | "canfd"
                     | "shared-memory"
@@ -451,42 +434,28 @@ impl Library {
         });
         Ok(library)
     }
+
+    fn fingerprint(&self, manifest: &[u8], paths: BTreeSet<String>) -> Result<String, String> {
+        let mut digest = Sha256::new();
+        digest.update(manifest);
+        digest.update(&*crate::config::catalog::catalog_bytes());
+
+        for name in paths {
+            let path = self.path(&name)?;
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            digest.update(name.as_bytes());
+            digest.update([0]);
+            digest.update(bytes);
+            digest.update([0]);
+        }
+        Ok(format!("{:x}", digest.finalize()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::generator::source::composition::{Components, Composition};
-
-    #[test]
-    fn legacy_boot_directory_points_to_the_incompatible_library() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = "bootloader/core/boot_hash.c";
-        let manifest = json!({"id":"abd-foc","version":"2.8.9","files":[{
-            "moduleId":"bootloader","layer":"hardware","feature":"bootloader","path":path
-        }]});
-        std::fs::write(dir.path().join("library.json"), manifest.to_string()).unwrap();
-        let error = Library::open(dir.path()).err().unwrap();
-        for detail in ["2.8.9", "RTCode", path, "s1_boot/"] {
-            assert!(error.contains(detail), "{error}");
-        }
-        assert!(error.contains("Component Manager") || error.contains("组件管理"));
-    }
-
-    #[test]
-    fn legacy_v001_module_id_reports_library_version_incompatibility() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = "s3_algorithms/calibration/angle/alignment.c";
-        let manifest = json!({"id":"abd-foc","version":"0.0.1","files":[{
-            "moduleId":"app-calibration","layer":"algorithm","path":path
-        }]});
-        std::fs::write(dir.path().join("library.json"), manifest.to_string()).unwrap();
-        let error = Library::open(dir.path()).err().unwrap();
-        for detail in ["0.0.1", env!("CARGO_PKG_VERSION"), "app-calibration", path] {
-            assert!(error.contains(detail), "{error}");
-        }
-        assert!(error.contains("Component Manager") || error.contains("组件管理"));
-    }
 
     #[test]
     fn invalid_source_list_identifies_slot_variant_and_index() {
@@ -575,5 +544,39 @@ mod tests {
         assert!(prof_on.contains("bool profiler_is_enabled(void);"));
         assert!(!ev_on.contains("static inline bool event_log_is_enabled"));
         assert!(ev_on.contains("bool event_log_is_enabled(void);"));
+    }
+
+    #[test]
+    fn fingerprint_preserves_sorted_byte_stream_and_reports_missing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library {
+            root: dir.path().canonicalize().unwrap(),
+            manifest: Value::Null,
+            identity: Value::Null,
+        };
+        let mut paths = BTreeSet::new();
+        for i in (0..12).rev() {
+            let name = format!("file-{i}.c");
+            std::fs::write(dir.path().join(&name), vec![i; i as usize]).unwrap();
+            paths.insert(name);
+        }
+        let mut expected = Sha256::new();
+        expected.update(b"manifest");
+        expected.update(serde_json::to_vec(&*crate::configuration::catalog()).unwrap());
+        for path in &paths {
+            expected.update(path.as_bytes());
+            expected.update([0]);
+            expected.update(std::fs::read(dir.path().join(path)).unwrap());
+            expected.update([0]);
+        }
+        let actual = library.fingerprint(b"manifest", paths.clone()).unwrap();
+        assert_eq!(actual, format!("{:x}", expected.finalize()));
+        std::fs::remove_file(dir.path().join("file-9.c")).unwrap();
+        assert!(
+            library
+                .fingerprint(b"manifest", paths)
+                .unwrap_err()
+                .contains("file-9.c")
+        );
     }
 }

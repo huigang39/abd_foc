@@ -4,7 +4,6 @@ pub const RTCODE_PROTOCOL_VERSION: u64 = 1;
 pub const RTLINK_PROTOCOL_VERSION: u64 = 2;
 pub const RTSCOPE_PROTOCOL_VERSION: u64 = 1;
 pub const SAMPLE_BATCH_SCHEMA_VERSION: u32 = 1;
-pub const WORKBENCH_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,19 +11,6 @@ pub struct SampleChannelMeta {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub unit: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SampleBatch {
-    pub schema_version: u32,
-    pub channel_version: u64,
-    pub seq: u64,
-    pub source: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub channels: Option<Vec<SampleChannelMeta>>,
-    pub row_stride: usize,
-    pub rows_b64: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,7 +74,10 @@ pub fn classify_pdo_channel_dashed(
     {
         return Some(true);
     }
-    if id.starts_with("tx_") {
+    if id.starts_with("zhifang_target_") {
+        return Some(true);
+    }
+    if id.starts_with("tx_") || id.starts_with("zhifang_") {
         return Some(false);
     }
     None

@@ -62,11 +62,10 @@ if (run_flux && enabled) {
                                                                    ref->encoder_direction,
                                                                    drive_config->pole_pairs,
                                                                    ref->electrical_offset_rad);
-        const float seed_vel =
-            ref->sensorless ? (ref->sensorless_config.startup
-                                   ? realtime->sensorless.hfi.velocity_rad_s
-                                   : realtime->sensorless.low_velocity_rad_s)
-                            : ref->electrical_velocity_rad_s;
+        const float seed_vel = ref->sensorless ? (ref->sensorless_config.startup
+                                                      ? realtime->sensorless.hfi.velocity_rad_s
+                                                      : realtime->sensorless.low_velocity_rad_s)
+                                               : ref->electrical_velocity_rad_s;
         if (flux_observer_seed(&drive_config->flux_observer,
                                &realtime->flux_observer,
                                observer_alpha_a,

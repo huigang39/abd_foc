@@ -1,15 +1,16 @@
 use super::*;
+use rt_shared::terminal::{tr, tr_format};
 use std::path::Path;
 
 fn json_input(raw: &str) -> Result<Value, String> {
-    serde_json::from_str(raw).map_err(|e| format!("JSON 格式错误, {e}"))
+    serde_json::from_str(raw).map_err(|e| tr_format!("Invalid JSON: {}", "JSON 格式错误, {}", e))
 }
 
 fn on_off(value: &str) -> Result<bool, String> {
     match value {
         "on" | "true" => Ok(true),
         "off" | "false" => Ok(false),
-        _ => Err("请输入 on 或 off".into()),
+        _ => Err(tr("Expected on or off", "请输入 on 或 off").into()),
     }
 }
 
@@ -18,13 +19,17 @@ fn number(raw: &str) -> Result<f64, String> {
         .parse::<f64>()
         .ok()
         .filter(|n| n.is_finite())
-        .ok_or_else(|| format!("无效数值 {raw}"))
+        .ok_or_else(|| tr_format!("Invalid number {}", "无效数值 {}", raw))
 }
 
 fn project_path(input: &str) -> Result<String, String> {
     let file = Path::new(input);
     if input.is_empty() {
-        return Err("缺少工程名称或文件路径".into());
+        return Err(tr(
+            "Missing project name or file path",
+            "缺少工程名称或文件路径",
+        )
+        .into());
     }
     if file.exists() || file.components().count() > 1 || input.ends_with(".json") {
         return std::path::absolute(file)
@@ -57,7 +62,13 @@ fn scope(args: &[&str]) -> Result<Value, String> {
                 .parse::<usize>()
                 .ok()
                 .filter(|n| (64..=16384).contains(n) && n.is_power_of_two())
-                .ok_or("FFT 点数需要是 64 到 16384 之间的 2 的幂")?;
+                .ok_or_else(|| {
+                    tr(
+                        "FFT points must be a power of two between 64 and 16384",
+                        "FFT 点数需要是 64 到 16384 之间的 2 的幂",
+                    )
+                    .to_owned()
+                })?;
             cmd["value"] = json!(n);
         }
         ["window", v] => cmd["value"] = number(v)?.into(),
@@ -71,7 +82,11 @@ fn scope(args: &[&str]) -> Result<Value, String> {
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>();
             if values.is_empty() {
-                return Err("请选择通道, 或使用 channels none".into());
+                return Err(tr(
+                    "Select at least one channel, or pass `channels none`",
+                    "请选择通道, 或使用 channels none",
+                )
+                .into());
             }
             cmd["value"] = json!(values);
         }
@@ -87,7 +102,13 @@ fn scope(args: &[&str]) -> Result<Value, String> {
                 cmd["edge"] = (*edge).into();
             }
         }
-        _ => return Err("示波器命令格式错误, 运行 rtstudio help scope 查看用法".into()),
+        _ => {
+            return Err(tr(
+                "Invalid scope command; run `rtstudio help scope` for usage",
+                "示波器命令格式错误, 运行 rtstudio help scope 查看用法",
+            )
+            .into());
+        }
     }
     Ok(cmd)
 }
@@ -100,7 +121,11 @@ fn navigate(args: &[&str]) -> Result<Value, String> {
     }
     let mut cmd = json!({"cmd":"navigate"});
     if args.is_empty() || !args.len().is_multiple_of(2) {
-        return Err("请指定工作区, 页面或面板".into());
+        return Err(tr(
+            "Specify a target workspace, page, or panel",
+            "请指定工作区, 页面或面板",
+        )
+        .into());
     }
     for pair in args.as_chunks::<2>().0 {
         let key = match pair[0] {
@@ -108,10 +133,16 @@ fn navigate(args: &[&str]) -> Result<Value, String> {
             "--page" => "page",
             "--panel" => "panel",
             "--preset" => "preset",
-            flag => return Err(format!("未知导航参数 {flag}")),
+            flag => {
+                return Err(tr_format!(
+                    "Unknown navigation option {}",
+                    "未知导航参数 {}",
+                    flag
+                ));
+            }
         };
         if !cmd[key].is_null() {
-            return Err(format!("重复参数 {}", pair[0]));
+            return Err(tr_format!("Duplicate option {}", "重复参数 {}", pair[0]));
         }
         cmd[key] = pair[1].into();
     }
@@ -121,7 +152,11 @@ fn navigate(args: &[&str]) -> Result<Value, String> {
         .count()
         > 1
     {
-        return Err("一次只能选择一个页面, 面板或布局".into());
+        return Err(tr(
+            "Select only one of --page, --panel, or --preset at a time",
+            "一次只能选择一个页面, 面板或布局",
+        )
+        .into());
     }
     Ok(cmd)
 }
@@ -170,7 +205,9 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
             let id = if *id == "off" {
                 0
             } else {
-                id.parse::<u64>().map_err(|_| "请输入通知 ID 或 off")?
+                id.parse::<u64>().map_err(|_| {
+                    tr("Expected notification ID or off", "请输入通知 ID 或 off").to_owned()
+                })?
             };
             Ok(json!({"cmd":"modal","notificationId":id}))
         }
@@ -184,7 +221,11 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
                 json!({})
             };
             if !params.is_object() {
-                return Err("调用参数需要 JSON 对象".into());
+                return Err(tr(
+                    "Invoke parameters must be a JSON object",
+                    "调用参数需要 JSON 对象",
+                )
+                .into());
             }
             Ok(
                 json!({"cmd":"invoke","service":service,"method":method,"params":params,"wait":true}),
@@ -192,8 +233,9 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
         }
         ["action", spec] | ["action", "--file", spec] => {
             let input = if args.len() == 3 {
-                let buf =
-                    std::fs::read_to_string(spec).map_err(|e| format!("读取 {spec} 失败, {e}"))?;
+                let buf = std::fs::read_to_string(spec).map_err(|e| {
+                    tr_format!("Failed to read {}: {}", "读取 {} 失败, {}", spec, e)
+                })?;
                 json_input(buf.trim_start_matches('\u{feff}'))?
             } else {
                 json_input(spec)?
@@ -205,13 +247,19 @@ pub(super) fn parse(raw: &[String]) -> Result<Value, String> {
                     json!({"cmd":"action","spec":input["spec"],"value":input["value"],"picked":input["picked"]}),
                 )
             } else {
-                Err("请提供包含 action 字段的工作台动作".into())
+                Err(tr(
+                    "Provide a workbench action JSON containing an `action` field",
+                    "请提供包含 action 字段的工作台动作",
+                )
+                .into())
             }
         }
-        [cmd, ..] => Err(format!(
-            "未知命令或参数有误, 运行 rtstudio help {cmd} 查看用法"
+        [cmd, ..] => Err(tr_format!(
+            "Unknown command or invalid arguments; run `rtstudio help {}` for usage",
+            "未知命令或参数有误, 运行 rtstudio help {} 查看用法",
+            cmd
         )),
-        _ => Err("缺少命令".into()),
+        _ => Err(tr("Missing command", "缺少命令").into()),
     }
 }
 

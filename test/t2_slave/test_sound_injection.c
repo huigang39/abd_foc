@@ -206,9 +206,20 @@ static void test_soft_limiter_loudness_and_inductance_feedforward(void) {
             now_us += 1000u;
             sound_prepare(&synth, &frame, &ref, now_us, 1000u, 50u, limit_a);
         }
-        float ff_v = 0.0f;
-        const float i_out = high_frequency_injection_step_with_feedforward(
-            &hfi, &frame, sample_us, limit_a, inductance_h, voltage_limit_v, &ff_v);
+        float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
+        high_frequency_injection_step_axes(&hfi,
+                                           &frame,
+                                           sample_us,
+                                           limit_a,
+                                           inductance_h,
+                                           inductance_h,
+                                           voltage_limit_v,
+                                           &out_d,
+                                           &out_q,
+                                           &ff_d,
+                                           &ff_q);
+        const float i_out = out_d + out_q;
+        const float ff_v = ff_d + ff_q;
         assert(isfinite(i_out) && isfinite(ff_v));
         assert(fabsf(i_out) < limit_a);
         assert(fabsf(ff_v) <= 0.45f * voltage_limit_v + 1e-4f);
@@ -234,10 +245,11 @@ static void test_soft_limiter_loudness_and_inductance_feedforward(void) {
     CurrentControllerState st_base = {0}, st_ff = {0};
     CurrentControllerOutput out_base = {0}, out_ff = {0};
     const float phase_a[3] = {0.0f, 0.0f, 0.0f};
-    assert(current_controller_step_with_velocity(
-        &cc_cfg, &st_base, phase_a, 0.0f, 0.0f, 0.0f, 0.0f, 24.0f, 50e-6f, &out_base));
-    assert(current_controller_step_with_feedforward(
-        &cc_cfg, &st_ff, phase_a, 0.0f, 0.0f, 0.0f, 0.0f, 3.5f, 0.0f, 24.0f, 50e-6f, &out_ff));
+    const CurrentVector zero_ab = current_clarke(phase_a);
+    assert(current_controller_step_ab(
+        &cc_cfg, &st_base, zero_ab, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 24.0f, 50e-6f, &out_base));
+    assert(current_controller_step_ab(
+        &cc_cfg, &st_ff, zero_ab, 0.0f, 0.0f, 0.0f, 0.0f, 3.5f, 0.0f, 24.0f, 50e-6f, &out_ff));
     assert(fabsf((out_ff.alpha_v - out_base.alpha_v) - 3.5f) < 1e-4f);
 }
 
@@ -308,9 +320,10 @@ static void test_drum_decode_synth_and_sidechain_ducking(void) {
     HighFrequencyInjection hfi = {0};
     uint32_t now_us = 4000u;
     sound_prepare(&synth, &frame, &cmd.sound, now_us, 1000u, 50u, 2.0f);
-    float ff_v = 0.0f;
-    float i0 = high_frequency_injection_step_with_feedforward(
-        &hfi, &frame, now_us, 2.0f, 0.0004f, 24.0f, &ff_v);
+    float out_d = 0.0f, out_q = 0.0f, ff_d = 0.0f, ff_q = 0.0f;
+    high_frequency_injection_step_axes(
+        &hfi, &frame, now_us, 2.0f, 0.0004f, 0.0004f, 24.0f, &out_d, &out_q, &ff_d, &ff_q);
+    float i0 = out_d + out_q;
     assert(isfinite(i0) && fabsf(i0) < 2.0f);
     assert(hfi.drum.duck_gain < 0.78f);
 
@@ -320,8 +333,19 @@ static void test_drum_decode_synth_and_sidechain_ducking(void) {
             now_us += 1000u;
             sound_prepare(&synth, &frame, &cmd.sound, now_us, 1000u, 50u, 2.0f);
         }
-        const float i_out = high_frequency_injection_step_with_feedforward(
-            &hfi, &frame, now_us + (k % 20u) * 50u, 2.0f, 0.0004f, 24.0f, &ff_v);
+        high_frequency_injection_step_axes(&hfi,
+                                           &frame,
+                                           now_us + (k % 20u) * 50u,
+                                           2.0f,
+                                           0.0004f,
+                                           0.0004f,
+                                           24.0f,
+                                           &out_d,
+                                           &out_q,
+                                           &ff_d,
+                                           &ff_q);
+        const float i_out = out_d + out_q;
+        const float ff_v = ff_d + ff_q;
         assert(isfinite(i_out) && isfinite(ff_v));
         assert(fabsf(i_out) < 2.0f);
         if (fabsf(i_out) > max_abs_i)

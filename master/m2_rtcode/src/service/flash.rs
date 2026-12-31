@@ -58,8 +58,8 @@ pub(super) fn ensure_layered_flash_placements(config: &mut Value) {
         let ln = l_sids.len();
         for (rk, off) in [
             ("parameters", ln - 3),
-            ("motion-calibration", ln - 2),
-            ("fault-records", ln - 1),
+            ("calibration", ln - 2),
+            ("logs", ln - 1),
         ] {
             if !config["memory"]["placements"][rk].is_object() {
                 config["memory"]["placements"][rk] =
@@ -74,8 +74,8 @@ const REGIONS: [(&str, &str, &str, bool); 6] = [
     ("algo", "算法层", "#10B981", true),
     ("app", "应用层", "#8B5CF6", true),
     ("parameters", "参数区", "#F59E0B", false),
-    ("motion-calibration", "校准区", "#EC4899", false),
-    ("fault-records", "日志区", "#EF4444", false),
+    ("calibration", "校准区", "#EC4899", false),
+    ("logs", "日志区", "#EF4444", false),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -623,8 +623,8 @@ mod tests {
         assert_eq!(segments[1]["region"], "parameters");
         assert_eq!(segments[1]["address"], 0x0802_0000);
         assert_eq!(segments[1]["capacityBytes"], 131072);
-        assert_eq!(segments[2]["region"], "motion-calibration");
-        assert_eq!(segments[3]["region"], "fault-records");
+        assert_eq!(segments[2]["region"], "calibration");
+        assert_eq!(segments[3]["region"], "logs");
         assert_eq!(segments[4]["detail"], "Bank 1 · 扇区 4");
         assert_eq!(segments[7]["detail"], "Bank 2 · 扇区 0–7");
         assert_eq!(segments[7]["offsetKib"], 1024.0);
@@ -715,12 +715,6 @@ mod tests {
         assert_eq!(configuration::items(&hpm["ramRegions"]).len(), 4);
         assert_eq!(hpm["ramRegions"][2]["capacityBytes"], 262144);
         assert!(hpm.get("flashRegions").is_none());
-        let psc = flash_plan(&project("PSC3M5"), &Value::Null, true, &[]);
-        assert_eq!(configuration::items(&psc["ramRegions"]).len(), 2);
-        assert_eq!(psc["ramRegions"][1]["capacityBytes"], 2048);
-        assert_eq!(psc["segments"][0]["kib"], 224.0);
-        assert_eq!(psc["segments"][1]["kib"], 32.0);
-        assert_eq!(psc["freeKib"], 0.0);
     }
 
     #[test]
@@ -738,10 +732,10 @@ mod tests {
             "images": [
                 {
                     "core": "rv32",
-                    "address": 0x8000_d000u64,
+                    "address": 0x8000_b000u64,
                     "bytes": 312384u64,
-                    "entry": 0x8000_d100u64,
-                    "flashRanges": [{"address": 0x8000_d000u64, "bytes": 312384u64}],
+                    "entry": 0x8000_b100u64,
+                    "flashRanges": [{"address": 0x8000_b000u64, "bytes": 312384u64}],
                     "layerBreakdown": {"hw": 72384u64, "algo": 96000u64, "app": 144000u64}
                 }
             ]

@@ -80,20 +80,6 @@ pub fn action_btn_fixed(
     )
 }
 
-#[allow(dead_code)]
-pub fn action_btn_with_tooltip(
-    label: impl Into<String>,
-    icon: Option<&str>,
-    tone: BtnTone,
-    disabled: bool,
-    tooltip: Option<&str>,
-    on_click: impl Fn() + 'static,
-) -> AnyElement {
-    action_btn_build(
-        label, icon, tone, disabled, false, false, None, tooltip, on_click,
-    )
-}
-
 pub fn action_btn_flex_with_tooltip(
     label: impl Into<String>,
     icon: Option<&str>,
@@ -957,6 +943,31 @@ pub fn status_badge(label: impl Into<String>, tone: &str) -> AnyElement {
                 .whitespace_nowrap()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg),
+        )
+        .into_element()
+}
+
+pub fn header_pill(label: impl Into<String>) -> AnyElement {
+    view()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(pal::MUTED_BG)
+        .border_1()
+        .border_color(pal::BORDER)
+        .child(
+            text(label.into())
+                .app_class("tabular-nums")
+                .font_family(pal::FONT_MONO)
+                .text_xs()
+                .whitespace_nowrap()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal::TEXT_SECONDARY),
         )
         .into_element()
 }

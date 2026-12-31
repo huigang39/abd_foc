@@ -107,14 +107,6 @@ impl DeploymentSpec {
             .iter()
             .any(|c| c.ownership == CoreOwnership::External)
     }
-
-    pub fn managed_cores(&self) -> Vec<&str> {
-        self.cores
-            .iter()
-            .filter(|c| c.ownership == CoreOwnership::Managed)
-            .map(|c| c.id.as_str())
-            .collect()
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,8 +250,10 @@ fn first_sector_kib(bank: &Value) -> usize {
         .max(1) as usize
 }
 
+const MIN_LOADER_KIB: usize = 24;
+
 fn loader_sector_count(bank: &Value) -> usize {
-    32usize.div_ceil(first_sector_kib(bank))
+    MIN_LOADER_KIB.div_ceil(first_sector_kib(bank))
 }
 
 pub(crate) fn external_boot_range(project: &Value, bank: &Value) -> Option<(u64, u64)> {
@@ -486,10 +480,7 @@ pub fn auto_configure_bootloader(project: &mut Value, spec: &DeploymentSpec) -> 
             }
             project["memory"]["firmware"] = Value::Object(fw);
             let data_start = app_end + 1;
-            for (idx, name) in ["parameters", "motion-calibration", "fault-records"]
-                .iter()
-                .enumerate()
-            {
+            for (idx, name) in ["parameters", "calibration", "logs"].iter().enumerate() {
                 project["memory"]["placements"][*name] =
                     mk_placement(&b1_id, &b1_secs[data_start + idx..=data_start + idx], true);
             }
@@ -540,20 +531,14 @@ pub fn auto_configure_bootloader(project: &mut Value, spec: &DeploymentSpec) -> 
     let j_a = loader_cnt;
     let j_b = loader_cnt + 1;
     let data_cnt = if storage_supported(project) && n >= loader_cnt + 2 + 3 + min_fw + 2 {
-        for (idx, name) in ["parameters", "motion-calibration", "fault-records"]
-            .iter()
-            .enumerate()
-        {
+        for (idx, name) in ["parameters", "calibration", "logs"].iter().enumerate() {
             let pos = loader_cnt + 2 + idx;
             project["memory"]["placements"][*name] =
                 mk_placement(&b1_id, &b1_secs[pos..=pos], true);
         }
         3
     } else {
-        clear_placements(
-            project,
-            &["parameters", "motion-calibration", "fault-records"],
-        );
+        clear_placements(project, &["parameters", "calibration", "logs"]);
         0
     };
     let rem_start = loader_cnt + 2 + data_cnt;
@@ -657,8 +642,8 @@ fn reallocate_flash_for_spec(
                     ("algo", 1, 2),
                     ("app", 3, 4),
                     ("parameters", 5, 5),
-                    ("motion-calibration", 6, 6),
-                    ("fault-records", 7, 7),
+                    ("calibration", 6, 6),
+                    ("logs", 7, 7),
                 ] {
                     project["memory"]["placements"][name] =
                         mk_placement(&b1_id, &b1_secs[first..=last], true);
@@ -714,10 +699,7 @@ fn reallocate_flash_for_spec(
                     } else {
                         (app_end + 1).min(b1_secs.len())
                     };
-                    for (idx, name) in ["parameters", "motion-calibration", "fault-records"]
-                        .iter()
-                        .enumerate()
-                    {
+                    for (idx, name) in ["parameters", "calibration", "logs"].iter().enumerate() {
                         if backup_start + idx < b1_secs.len() {
                             project["memory"]["placements"][*name] = mk_placement(
                                 &b1_id,
@@ -729,10 +711,7 @@ fn reallocate_flash_for_spec(
                         }
                     }
                 } else {
-                    clear_placements(
-                        project,
-                        &["parameters", "motion-calibration", "fault-records"],
-                    );
+                    clear_placements(project, &["parameters", "calibration", "logs"]);
                 }
             }
         }
@@ -763,8 +742,8 @@ fn reallocate_flash_for_spec(
                     ("algo", 2, 2),
                     ("app", 3, 4),
                     ("parameters", 5, 5),
-                    ("motion-calibration", 6, 6),
-                    ("fault-records", 7, 7),
+                    ("calibration", 6, 6),
+                    ("logs", 7, 7),
                 ] {
                     project["memory"]["placements"][name] =
                         mk_placement(&b1_id, &b1_secs[first..=last], true);
@@ -811,7 +790,7 @@ fn reallocate_flash_for_spec(
                     clear_placements(project, &["hw", "algo", "app"]);
                 }
                 if has_storage {
-                    for name in ["parameters", "motion-calibration", "fault-records"] {
+                    for name in ["parameters", "calibration", "logs"] {
                         let pick = if !free_before.is_empty() {
                             Some(free_before.remove(0))
                         } else if !free_after.is_empty() {
@@ -827,10 +806,7 @@ fn reallocate_flash_for_spec(
                         }
                     }
                 } else {
-                    clear_placements(
-                        project,
-                        &["parameters", "motion-calibration", "fault-records"],
-                    );
+                    clear_placements(project, &["parameters", "calibration", "logs"]);
                 }
             }
         }
@@ -1167,22 +1143,6 @@ pub fn set_core_ownership(
     Ok(())
 }
 
-pub fn set_external_boot_image(project: &mut Value, path: Option<String>) {
-    let mut spec = inspect(project);
-    spec.external_boot_image = path.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    write_spec(project, &spec);
-    sync_active_profile(project);
-}
-
-pub fn set_external_core_image(project: &mut Value, core_id: &str, path: Option<String>) {
-    let mut spec = inspect(project);
-    if let Some(core) = spec.cores.iter_mut().find(|c| c.id == core_id) {
-        core.external_image = path.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    }
-    write_spec(project, &spec);
-    sync_active_profile(project);
-}
-
 pub fn apply_template(project: &mut Value, template: &str) -> Result<(), String> {
     let mut spec = inspect(project);
     match template {
@@ -1404,7 +1364,7 @@ pub(crate) fn external_flash_ranges(project: &Value) -> Vec<(u32, u32, String)> 
 pub fn protected_flash_ranges(project: &Value) -> Vec<(u32, u32, String)> {
     let mut ranges = external_flash_ranges(project);
     let memory = &project["memory"];
-    for id in ["parameters", "motion-calibration", "fault-records"] {
+    for id in ["parameters", "calibration", "logs"] {
         let placement = &memory["placements"][id];
         if let Some(bank) = items(&memory["layout"]["banks"])
             .iter()
@@ -1651,7 +1611,7 @@ mod tests {
         set_boot_mode(&mut project, BootMode::External).unwrap();
         assert_eq!(project["memory"]["placements"], placements);
 
-        for region in ["parameters", "motion-calibration", "fault-records"] {
+        for region in ["parameters", "calibration", "logs"] {
             for sector in ["s0", "s1", "s7", "s8", "s12"] {
                 project["memory"]["placements"][region]["sectorIds"] = json!([sector]);
                 assert!(has_flash_overlap(&project));
@@ -1684,7 +1644,7 @@ mod tests {
             .unwrap()
             .expect("rv32 managed bootloader");
         assert_eq!(resolved.loader.address, 0x8000_0000);
-        assert_eq!(resolved.loader.bytes, 32 * 1024);
+        assert_eq!(resolved.loader.bytes, 24 * 1024);
         assert_eq!(resolved.data.len(), 3);
 
         set_boot_mode(&mut project, BootMode::External).unwrap();
@@ -1703,8 +1663,8 @@ mod tests {
         assert!(!has_flash_overlap(&project));
         for (region, expected) in [
             ("parameters", "s253"),
-            ("motion-calibration", "s254"),
-            ("fault-records", "s255"),
+            ("calibration", "s254"),
+            ("logs", "s255"),
         ] {
             assert_eq!(
                 project["memory"]["placements"][region]["sectorIds"],
@@ -1737,11 +1697,11 @@ mod tests {
             json!(["s253"])
         );
         assert_eq!(
-            project["memory"]["placements"]["motion-calibration"]["sectorIds"],
+            project["memory"]["placements"]["calibration"]["sectorIds"],
             json!(["s254"])
         );
         assert_eq!(
-            project["memory"]["placements"]["fault-records"]["sectorIds"],
+            project["memory"]["placements"]["logs"]["sectorIds"],
             json!(["s255"])
         );
     }
@@ -1770,11 +1730,11 @@ mod tests {
             json!(["bank1-sector5"])
         );
         assert_eq!(
-            project["memory"]["placements"]["motion-calibration"]["sectorIds"],
+            project["memory"]["placements"]["calibration"]["sectorIds"],
             json!(["bank1-sector6"])
         );
         assert_eq!(
-            project["memory"]["placements"]["fault-records"]["sectorIds"],
+            project["memory"]["placements"]["logs"]["sectorIds"],
             json!(["bank1-sector7"])
         );
         let none_layered = crate::generator::flash::resolve(&project).unwrap();

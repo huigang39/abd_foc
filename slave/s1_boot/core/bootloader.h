@@ -104,7 +104,6 @@ BootResult boot_receive_finish(Bootloader *loader);
 void boot_receive_abort(Bootloader *loader);
 BootResult boot_resume(Bootloader *loader);
 BootResult boot_prepare_start(Bootloader *loader, BootManifest *manifest);
-BootResult boot_reject_start(Bootloader *loader);
 BootResult boot_confirm(Bootloader *loader, uint32_t release);
 
 #endif

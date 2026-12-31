@@ -254,10 +254,12 @@ impl RtlinkDaemonState {
                     self.mbox_request_refreshed_at = None;
                     self.last_mbox_statusword = word(&buf, 124) as u16;
                     self.last_mbox_accepted_commit = word(&buf, 112);
-                    let fb_mode = buf[126] as i8;
-                    if matches!(fb_mode, 1 | 3 | 4 | 6 | 8 | 9 | 10 | -128 | -124) {
-                        self.rxpdo_values
-                            .insert("mode".into(), json!(i64::from(fb_mode)));
+                    let prev_mode = self.motion_mode();
+                    let adopted = i64::from(self.resolve_claim_mode(&buf));
+                    self.rxpdo_values.insert("mode".into(), json!(adopted));
+                    if adopted != prev_mode {
+                        let target = if adopted == -124 { 100.0 } else { 0.0 };
+                        self.rxpdo_values.insert("target".into(), json!(target));
                     }
                     self.record_mbox_comm_state(&spec, &buf);
                     self.record_host_capabilities(&buf);
@@ -446,6 +448,46 @@ impl RtlinkDaemonState {
         )
     }
 
+    fn mailbox_supports_mode(&self, buf: &[u8; 256], mode: i8) -> bool {
+        let cap_bit = match mode {
+            10 => 1u32 << 12,
+            9 => 1u32 << 7,
+            -128 => 1u32 << 13,
+            1 => 1u32 << 14,
+            3 => 1u32 << 15,
+            4 => 1u32 << 16,
+            6 => 1u32 << 17,
+            8 => 1u32 << 18,
+            -124 => 1u32 << 21,
+            _ => return false,
+        };
+        let caps = u32::from_le_bytes(buf[252..256].try_into().unwrap());
+        if (caps & 0xff00_0000) == 0x4300_0000 {
+            return (caps & cap_bit) != 0;
+        }
+        self.motion_catalog.options.is_empty() || self.motion_catalog.supports_mode(i64::from(mode))
+    }
+
+    fn resolve_claim_mode(&self, buf: &[u8; 256]) -> i8 {
+        let current = self
+            .rxpdo_values
+            .get("mode")
+            .and_then(as_f64)
+            .map(|v| v.round() as i64)
+            .filter(|m| (-128..=127).contains(m))
+            .map(|m| m as i8);
+        if let Some(mode) = current
+            && self.mailbox_supports_mode(buf, mode)
+        {
+            return mode;
+        }
+        let fb_mode = buf[126] as i8;
+        if matches!(fb_mode, 1 | 3 | 4 | 6 | 8 | 9 | 10 | -128 | -124) {
+            return fb_mode;
+        }
+        current.unwrap_or(9)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn write_seqlock_mailbox_command_inner(
         &mut self,
@@ -472,11 +514,8 @@ impl RtlinkDaemonState {
         }
         self.mbox_commit = (self.mbox_commit & !1).wrapping_add(2).max(2);
         let cur_statusword = word(mbox_snapshot, 124) as u16;
-        let fb_mode = mbox_snapshot[126] as i8;
-        let desired_mode = if request == Request::Claim
-            && matches!(fb_mode, 1 | 3 | 4 | 6 | 8 | 9 | 10 | -128 | -124)
-        {
-            fb_mode
+        let desired_mode = if request == Request::Claim {
+            self.resolve_claim_mode(mbox_snapshot)
         } else {
             self.rxpdo_values
                 .get("mode")
@@ -1175,10 +1214,12 @@ impl RtlinkDaemonState {
     }
 
     pub(super) fn phase_resistance_ohm_hint(&self) -> f64 {
+        const OHM_PER_MILLIOHM: f64 = 1e-3;
         self.sdo_values
             .get("sdo.1102")
             .and_then(as_f64)
             .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|mohm| mohm * OHM_PER_MILLIOHM)
             .unwrap_or(0.0)
     }
 
@@ -1836,7 +1877,8 @@ mod tests {
             assert_eq!(result.is_ok(), confirm, "{result:?}");
             assert_eq!(s.connected, confirm);
             assert_eq!(s.rxpdo_values["controlword"], 6);
-            assert_eq!(s.rxpdo_values["target"], 0.0);
+            assert_eq!(s.rxpdo_values["mode"], -124);
+            assert_eq!(s.rxpdo_values["target"], 100.0);
             assert!(s.pending_ctrl_pulses.is_empty() && s.pending_flag_pulses.is_empty());
             assert!(s.pending_sound_frame.is_none());
             assert_eq!(polls.get(), 4);

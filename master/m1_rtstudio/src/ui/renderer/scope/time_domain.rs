@@ -337,7 +337,8 @@ pub(super) fn build_time_plot_cached(
         .map(|i| buf.channel_unit(i))
         .unwrap_or("");
     let trig_lvl_disp = p.display_units.from_native(trig_native_unit, p.trig_lvl);
-    let mut trigger_level = (!normalized).then_some(trig_lvl_disp);
+    let trig_visible = p.visible.iter().any(|v| v == p.trig_ch);
+    let mut trigger_level = (!normalized && trig_visible).then_some(trig_lvl_disp);
     let mut series_arr = Vec::new();
     let mut cursor_details = Vec::new();
 
@@ -1464,5 +1465,65 @@ mod tests {
         let (plot, _, _) = build_time_plot(&buf, &panned);
         assert!(plot.curves.iter().all(|c| c.points.is_empty()));
         assert_eq!(plot.axes["hasBufferedData"], true);
+    }
+
+    #[test]
+    fn trigger_level_marker_only_renders_on_sub_scope_showing_trigger_channel() {
+        let mut buf = ScopeSampleBuffer::default();
+        buf.ingest_delta(&json!({
+            "seq": 6,
+            "channels": ["iq_a", "bus_voltage_v"],
+            "channelDefs": [
+                {"id": "iq_a", "label": "q轴电流", "unit": "A"},
+                {"id": "bus_voltage_v", "label": "母线电压", "unit": "V"}
+            ],
+            "rows": [
+                [0.0, -1.0, 48.0],
+                [0.5, 0.2, 48.1],
+                [1.0, 1.5, 48.2],
+                [1.5, 2.0, 48.0],
+                [2.0, 0.5, 47.9],
+                [2.5, -0.5, 48.0]
+            ]
+        }));
+        let vis_trig = vec!["iq_a".to_owned()];
+        let vis_other = vec!["bus_voltage_v".to_owned()];
+        let empty_styles = std::collections::BTreeMap::new();
+        let build_for = |vis: &[String]| {
+            build_time_plot(
+                &buf,
+                &LocalScopeViewParams {
+                    visible: vis,
+                    styles: &empty_styles,
+                    is_dark: false,
+                    show_value_labels: false,
+                    position_view: PositionView::default(),
+                    display_units: DisplayUnits::default(),
+                    win_s: 1.5,
+                    view_mode: ScopeViewMode::Follow,
+                    scale_mode: "dual",
+                    trig_mode: "normal",
+                    trig_ch: "iq_a",
+                    trig_edge: "rising",
+                    trig_lvl: 1.0,
+                    frozen_t: None,
+                    min_t_cut: None,
+                    cursor_a: None,
+                    cursor_b: None,
+                    px_cols: 300,
+                    show_overview: false,
+                },
+            )
+            .0
+        };
+        let p_trig = build_for(&vis_trig);
+        let p_other = build_for(&vis_other);
+        assert_eq!(p_trig.x_range(), p_other.x_range());
+        assert_eq!(
+            p_trig.axes["triggerMarker"]["t"],
+            p_other.axes["triggerMarker"]["t"]
+        );
+        assert_eq!(p_trig.axes["triggerMarker"]["level"].as_f64(), Some(1.0));
+        assert!(p_other.axes["triggerMarker"]["level"].is_null());
     }
 }

@@ -249,7 +249,37 @@ fn group_view(
     let label = group.label.clone();
     let data = source.data(ctx);
     let preview = matches!(source, Source::Project(_));
-    let fields = computed(move || data.with(|v| source.gains(v, &group)));
+    let fast_pdo_gains = computed(move || {
+        let f = fast.get();
+        if preview || f["pdoTuningSupported"] != true {
+            return None;
+        }
+        let rx = &f["rxpdoValues"];
+        if !rx.is_object() {
+            return None;
+        }
+        let mut map = serde_json::Map::new();
+        for key in [
+            "pd_kp",
+            "pd_kd",
+            "velocity_kp",
+            "velocity_ki",
+            "position_kp",
+            "torque_kt",
+            "torque_ks",
+            "torque_kv",
+            "torque_limit",
+        ] {
+            if let Some(v) = rx.get(key) {
+                map.insert(key.to_owned(), v.clone());
+            }
+        }
+        Some(Value::Object(map))
+    });
+    let fields = computed(move || {
+        let live_rx = fast_pdo_gains.get();
+        data.with(|v| source.gains_with_live_pdo(v, &group, live_rx.as_ref()))
+    });
     let specs = computed(move || fields.get().iter().map(GainSpec::from).collect::<Vec<_>>());
     let c = ctx.clone();
     dynamic(move || {

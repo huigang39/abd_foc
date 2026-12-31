@@ -7,21 +7,17 @@ void current_controller_reset(CurrentControllerState *state) {
         *state = (CurrentControllerState){0};
 }
 
-static bool positive(float value) {
-    return isfinite(value) && value > 0.0f;
-}
-
 bool current_controller_validate(const CurrentControllerConfig *controller_config) {
-    return controller_config && positive(controller_config->kp_d) &&
-           positive(controller_config->kp_q) && positive(controller_config->ki) &&
-           positive(controller_config->current_limit_a) &&
+    return controller_config && positive_f32(controller_config->kp_d) &&
+           positive_f32(controller_config->kp_q) && positive_f32(controller_config->ki) &&
+           positive_f32(controller_config->current_limit_a) &&
            isfinite(controller_config->angle_delay_cycles) &&
            controller_config->angle_delay_cycles >= 0.0f &&
            isfinite(controller_config->deadtime_compensation) &&
            controller_config->deadtime_compensation >= 0.0f &&
            controller_config->deadtime_compensation <= 2.0f &&
-           (!controller_config->feedforward ||
-            (positive(controller_config->resistance_ohm) &&
-             positive(controller_config->inductance_d_h) &&
-             positive(controller_config->inductance_q_h) && positive(controller_config->flux_wb)));
+           (!controller_config->feedforward || (positive_f32(controller_config->resistance_ohm) &&
+                                                positive_f32(controller_config->inductance_d_h) &&
+                                                positive_f32(controller_config->inductance_q_h) &&
+                                                positive_f32(controller_config->flux_wb)));
 }

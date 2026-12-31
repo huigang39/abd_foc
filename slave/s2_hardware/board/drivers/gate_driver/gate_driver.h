@@ -20,6 +20,10 @@ typedef struct {
     uint8_t spi_mosi_port, spi_mosi_pin;
     uint8_t spi_nss_port, spi_nss_pin;
     float amp_gain;
+    uint16_t source_high_ma, sink_high_ma;
+    uint16_t source_low_ma, sink_low_ma;
+    uint16_t deadtime_ns, vds_mv;
+    uint8_t deglitch_us;
 } GateDriverConfig;
 
 typedef struct {

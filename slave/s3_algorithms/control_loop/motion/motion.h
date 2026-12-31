@@ -27,7 +27,7 @@ typedef struct {
     SCurve curve;
     double position, goal, queued_goal;
     float velocity, effort;
-    float position_integral, forced_velocity;
+    float position_integral;
     uint32_t reached_us, setpoint_sequence;
     bool initialized, busy, queued, acknowledged, homed, homing_error;
 } MotionState;

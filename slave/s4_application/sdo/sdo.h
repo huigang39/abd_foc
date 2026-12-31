@@ -69,7 +69,7 @@ typedef struct {
 } SdoCpuLoad;
 
 typedef struct {
-    SdoStore store, calibration_store, fault_store;
+    SdoStore store, calibration_store, log_store;
     uint32_t backup_faults[FAULT_WORD_COUNT], backup_warnings[FAULT_WORD_COUNT];
     uint32_t backup_error, backup_context;
     uint32_t completed_calibrations;
@@ -112,7 +112,6 @@ typedef struct {
     float values[SDO_MAX_ENTRIES];
     float observed[SDO_MAX_ENTRIES];
     bool edited[SDO_MAX_ENTRIES];
-    bool reset_to_default[SDO_MAX_ENTRIES];
     bool rejected[SDO_MAX_ENTRIES];
     unsigned count;
     uint32_t boot, revision, saved_revision;

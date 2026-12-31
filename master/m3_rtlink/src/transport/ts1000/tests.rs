@@ -83,13 +83,6 @@ fn parses_ams_net_id_and_ads_symbol_entries_strictly() {
     assert_eq!(tc2_sym.name, ".RMTINT.READ.RUNNING[0]");
     assert_eq!(tc2_sym.plc_type, "BOOL");
     assert_eq!(tc2_sym.size, 1);
-
-    let tc2_padded =
-        build_raw_symbol_entry(".RMTINT.READ.RUNNING[0]\0", "BOOL\0", "\0", 0x4020, 0, 1);
-    let tc2_sym = parse_symbol_entry(&tc2_padded, Some(".RmtInt.Read.running[0]")).unwrap();
-    assert_eq!(tc2_sym.name, ".RMTINT.READ.RUNNING[0]");
-    assert_eq!(tc2_sym.plc_type, "BOOL");
-    assert_eq!(tc2_sym.size, 1);
 }
 
 #[test]
@@ -244,4 +237,37 @@ fn safety_interlocks_block_dut_motion_coasting_faults_and_plc_stop() {
     );
     assert!(!rig.is_connected());
     assert!(rig.status(dut_idle).feedback.is_none());
+}
+
+#[test]
+fn cylinder_release_succeeds_when_read_digit_out_stays_zero_and_preload_torque_is_trapped() {
+    let mut rig = ZhifangRig::default();
+    let dut_idle = DutSafetySnapshot::default();
+    let mut plc = VirtualAdsPlc::new_standard(false);
+    plc.set_auto_dynamics(false);
+
+    rig.connect_with_transport(Box::new(plc), true, dut_idle)
+        .unwrap();
+    rig.claim(dut_idle).unwrap();
+
+    let locked = rig.set_cylinder(true, dut_idle).unwrap();
+    let fb_locked = locked.feedback.as_ref().unwrap();
+    assert!(fb_locked.cylinder_output_bit);
+    assert!(fb_locked.cylinder_commanded_lock);
+    assert!(
+        rig.enable_load(dut_idle).is_err(),
+        "must block load enable while Write.digitOut[2] is commanded locked"
+    );
+
+    if let Some(tr) = rig.transport.as_mut() {
+        tr.write_bytes(0x4020, 30, &6.5f32.to_le_bytes()).unwrap();
+    }
+    let polled = rig.poll(dut_idle).unwrap();
+    assert!(!polled.feedback.as_ref().unwrap().unloaded);
+    assert!(polled.feedback.as_ref().unwrap().cylinder_commanded_lock);
+
+    let released = rig.set_cylinder(false, dut_idle).unwrap();
+    let fb_released = released.feedback.as_ref().unwrap();
+    assert!(!fb_released.cylinder_output_bit);
+    assert!(!fb_released.cylinder_commanded_lock);
 }

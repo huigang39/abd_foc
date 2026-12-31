@@ -66,7 +66,7 @@ fn rtlink_error_title(method: &str, params: &Value) -> &'static str {
         "adapter.exchange" => "通信交换失败",
         "sdo.read" => "读取参数失败",
         "sdo.write" => "写入参数失败",
-        "sdo.save" => "写入参数失败",
+        "sdo.save" => "保存参数失败",
         "sdo.restore" => "恢复参数失败",
         "workflow.start" => "启动流程失败",
         "workflow.confirm" => "写入校准结果失败",
@@ -179,11 +179,26 @@ impl StudioCtx {
             self.prepare_link_state(&mut state_obj);
             let fast_patch = super::telemetry::fast_patch(&state_obj);
             self.sync_recording_error_notice(&fast_patch);
+            self.sync_remote_collab_state(&fast_patch);
             if *self.link_fast.get_untracked() != fast_patch {
                 self.link_fast.set(Rc::new(fast_patch));
             }
 
+            if state_obj["connected"] == false {
+                self.clear_sdo_drafts(true);
+            }
+
             if state_obj.get("sdoEntries").is_some() {
+                let prev_session = self.link_full.get_untracked()["deviceSessionId"].clone();
+                let next_session = state_obj["deviceSessionId"].clone();
+                let session_changed = !prev_session.is_null()
+                    && !next_session.is_null()
+                    && prev_session != next_session;
+                if session_changed {
+                    self.clear_sdo_drafts(true);
+                } else if let Some(entries) = state_obj["sdoEntries"].as_array() {
+                    self.prune_sdo_drafts(entries);
+                }
                 self.link_full.set(Rc::new(state_obj));
             } else if state_obj.get("excitation").is_some() {
                 let current = self.link_full.get_untracked();
@@ -201,6 +216,272 @@ impl StudioCtx {
         if !had_non_success_notice && let Some(msg) = ok_msg {
             self.push_toast("success", msg, detail);
         }
+    }
+
+    pub fn set_sdo_draft(&self, entry: &Value, draft: Option<Value>) {
+        let Some(key) = entry["id"].as_str().filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let next = draft.filter(|v| !sdo::entry_matches_draft(entry, v));
+        if self
+            .sdo_drafts
+            .with_untracked(|m| m.get(key) == next.as_ref())
+        {
+            return;
+        }
+        let mut map = self.sdo_drafts.get_untracked();
+        match next {
+            Some(val) => {
+                map.insert(key.to_owned(), val);
+            }
+            None => {
+                map.remove(key);
+            }
+        }
+        self.sdo_drafts.set(map);
+    }
+
+    pub fn clear_sdo_drafts(&self, bump_reset: bool) {
+        if !self.sdo_drafts.with_untracked(BTreeMap::is_empty) {
+            self.sdo_drafts.set(BTreeMap::new());
+        }
+        if bump_reset {
+            self.sdo_draft_reset_rev
+                .set(self.sdo_draft_reset_rev.get_untracked().wrapping_add(1));
+        }
+    }
+
+    pub fn apply_sdo_template(&self, path: String, label: String) {
+        if self.sdo_pending.get_untracked().is_some() || self.connection_pending.get_untracked() {
+            self.push_keyed_toast(
+                SDO_BUSY_NOTICE,
+                "warning",
+                "当前有参数操作正在进行",
+                "请等待完成后再加载预设模板",
+            );
+            return;
+        }
+        let ctx = self.clone();
+        let orch = Arc::clone(&self.orch);
+        let fallback_name = label.clone();
+        self.spawn_task(async move {
+            let result = blocking(move || {
+                orch.call("rtcode", "project.sdo_template", json!({"path": path}))
+            })
+            .await
+            .unwrap_or_else(|_| Err("加载模板任务异常退出".into()));
+            match result {
+                Ok(resp) => {
+                    let name = resp["name"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(&fallback_name)
+                        .to_owned();
+                    let template_entries = resp["entries"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    let live_entries = ctx.link_full.get_untracked()["sdoEntries"]
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_default();
+                    let (drafts, matched) =
+                        stage_sdo_template_drafts(&live_entries, &template_entries);
+                    let changed = drafts.len();
+                    ctx.sdo_drafts.set(drafts);
+                    ctx.sdo_draft_reset_rev
+                        .set(ctx.sdo_draft_reset_rev.get_untracked().wrapping_add(1));
+                    if matched == 0 {
+                        ctx.push_toast(
+                            "warning",
+                            format!("未匹配到 {name} 的可写 SDO 参数"),
+                            "请先读取设备参数或确认固件支持在线参数",
+                        );
+                    } else if changed == 0 {
+                        ctx.push_toast("info", format!("当前设备参数已与 {name} 一致"), "");
+                    } else {
+                        ctx.push_toast(
+                            "success",
+                            format!("已载入 {name} 预设模板"),
+                            format!(
+                                "已暂存 {changed} 项参数差异, 可直接点击\"保存\"写入并固化至 Flash, 或点击\"写入\"仅下发 RAM"
+                            ),
+                        );
+                    }
+                }
+                Err(err) => {
+                    ctx.push_toast("danger", format!("加载 {fallback_name} 预设失败"), err);
+                }
+            }
+        });
+    }
+
+    pub(crate) fn prune_sdo_drafts(&self, entries: &[Value]) {
+        if self.sdo_drafts.with_untracked(BTreeMap::is_empty) {
+            return;
+        }
+        let current = self.sdo_drafts.get_untracked();
+        let mut next = BTreeMap::new();
+        for (key, draft) in &current {
+            if let Some(entry) = entries
+                .iter()
+                .find(|e| e["id"].as_str() == Some(key.as_str()))
+                && sdo::is_live_entry(entry)
+                && !sdo::entry_matches_draft(entry, draft)
+            {
+                next.insert(key.clone(), draft.clone());
+            }
+        }
+        if next != current {
+            self.sdo_drafts.set(next);
+        }
+    }
+
+    pub(crate) fn flush_sdo_drafts_to_ram(&self, save_to_flash: bool, save_params: Value) {
+        let drafts = self.sdo_drafts.get_untracked();
+        if drafts.is_empty() {
+            if save_to_flash {
+                self.call_rtlink("sdo.save", save_params, Some("SDO 已保存至 Flash"));
+            }
+            return;
+        }
+        if self.sdo_pending.get_untracked().is_some() || self.connection_pending.get_untracked() {
+            self.push_keyed_toast(
+                SDO_BUSY_NOTICE,
+                "warning",
+                "SDO 正在读写",
+                "请等待本次读写完成",
+            );
+            return;
+        }
+
+        let mut ordered_writes: Vec<(String, Value, bool)> = Vec::with_capacity(drafts.len());
+        let mut remaining = drafts;
+        if let Some(rows) = self.link_full.get_untracked()["sdoEntries"].as_array() {
+            for row in rows {
+                if let Some(key) = row["id"].as_str()
+                    && let Some(val) = remaining.remove(key)
+                {
+                    ordered_writes.push((key.to_owned(), val, row["type"] == "curve"));
+                }
+            }
+        }
+        for (key, val) in remaining {
+            let is_curve = val.is_array();
+            ordered_writes.push((key, val, is_curve));
+        }
+
+        self.sdo_pending.set(Some("SDO".to_owned()));
+        let ctx = self.clone();
+        let orch = Arc::clone(&self.orch);
+        self.spawn_task(async move {
+            let total = ordered_writes.len();
+            let mut written = 0usize;
+            let mut aborted = false;
+
+            for (key, val, is_curve) in ordered_writes {
+                let req = if is_curve {
+                    json!({"key": key, "points": val})
+                } else {
+                    json!({"key": key, "value": val})
+                };
+                let op_key = operation_key("sdo.write", &req);
+                let orch_call = Arc::clone(&orch);
+                let reply = blocking(move || orch_call.call("rtlink", "sdo.write", req)).await;
+                match reply {
+                    Ok(Ok(payload)) => {
+                        let confirmed = operation_confirmed(&payload);
+                        if confirmed && ctx.sdo_drafts.with_untracked(|m| m.contains_key(&key)) {
+                            let mut map = ctx.sdo_drafts.get_untracked();
+                            map.remove(&key);
+                            ctx.sdo_drafts.set(map);
+                        }
+                        ctx.apply_rtlink_payload(payload, None);
+                        if confirmed {
+                            ctx.resolve_errors(&op_key);
+                            written += 1;
+                        } else {
+                            aborted = true;
+                            break;
+                        }
+                    }
+                    Ok(Err(e)) if e == SDO_BUSY => {
+                        ctx.push_keyed_toast(
+                            SDO_BUSY_NOTICE,
+                            "warning",
+                            "SDO 正在读写",
+                            "请稍后重试",
+                        );
+                        aborted = true;
+                        break;
+                    }
+                    Ok(Err(e)) => {
+                        let detail = if written > 0 {
+                            format!("已写入 {written}/{total} 项. {e}")
+                        } else {
+                            e
+                        };
+                        ctx.push_keyed_toast(&op_key, "danger", "写入参数失败", detail);
+                        aborted = true;
+                        break;
+                    }
+                    Err(_) => {
+                        ctx.push_keyed_toast(&op_key, "danger", "通信任务异常退出", "");
+                        aborted = true;
+                        break;
+                    }
+                }
+            }
+
+            if !aborted && written == total {
+                ctx.resolve_keyed_notification(SDO_BUSY_NOTICE);
+                if save_to_flash {
+                    let save_op_key = operation_key("sdo.save", &save_params);
+                    let orch_save = Arc::clone(&orch);
+                    let save_reply =
+                        blocking(move || orch_save.call("rtlink", "sdo.save", save_params)).await;
+                    ctx.sdo_pending.set(None);
+                    match save_reply {
+                        Ok(Ok(payload)) => {
+                            if operation_confirmed(&payload) {
+                                ctx.resolve_errors(&save_op_key);
+                            }
+                            ctx.apply_rtlink_payload(payload, Some("SDO 已保存至 Flash".into()));
+                        }
+                        Ok(Err(e)) if e == SDO_BUSY => {
+                            ctx.push_keyed_toast(
+                                SDO_BUSY_NOTICE,
+                                "warning",
+                                "SDO 正在读写",
+                                "请稍后重试",
+                            );
+                        }
+                        Ok(Err(e)) => {
+                            ctx.push_keyed_toast(
+                                &save_op_key,
+                                "danger",
+                                "保存参数失败",
+                                format!("已写入 RAM, 保存至 Flash 失败: {e}"),
+                            );
+                        }
+                        Err(_) => {
+                            ctx.push_keyed_toast(&save_op_key, "danger", "通信任务异常退出", "");
+                        }
+                    }
+                    return;
+                }
+
+                ctx.sdo_pending.set(None);
+                let detail = if total > 1 {
+                    format!("共 {total} 项已写入设备 RAM")
+                } else {
+                    String::new()
+                };
+                ctx.push_toast("success", "SDO 已写入 RAM", detail);
+            } else {
+                ctx.sdo_pending.set(None);
+            }
+        });
     }
 }
 impl StudioCtx {
@@ -390,6 +671,7 @@ impl StudioCtx {
         let starting = method == "workflow.start";
         let err_title = rtlink_error_title(method, &params);
         let silent_sdo_refresh = method == "sdo.read" && ok_msg.is_none();
+        let reset_sdo_drafts = matches!(method, "sdo.read" | "sdo.restore") && ok_msg.is_some();
         let op_key = operation_key(method, &params);
         let staged_key = (method == "sdo.write" && params["temporary"] != true)
             .then(|| params["key"].as_str().map(str::to_owned))
@@ -469,6 +751,9 @@ impl StudioCtx {
                             msg
                         }
                     });
+                    if reset_sdo_drafts {
+                        ctx.clear_sdo_drafts(true);
+                    }
                     ctx.apply_rtlink_payload(payload, message);
                     if auto_discover_after {
                         ctx.trigger_auto_discover(None);
@@ -612,6 +897,73 @@ fn flash_result(payload: &Value, success: Option<&str>) -> (&'static str, String
     )
 }
 
+fn parse_sdo_entry_id(entry: &Value) -> Option<u64> {
+    if let Some(id) = entry["sdoId"].as_u64() {
+        return Some(id);
+    }
+    let idx = entry["index"].as_str()?.trim();
+    let hex = idx.strip_prefix("0x").or_else(|| idx.strip_prefix("0X"))?;
+    u64::from_str_radix(hex, 16).ok()
+}
+
+pub(crate) fn stage_sdo_template_drafts(
+    live_entries: &[Value],
+    template_entries: &[Value],
+) -> (BTreeMap<String, Value>, usize) {
+    let mut by_id = BTreeMap::new();
+    for item in template_entries {
+        if let Some(id) = parse_sdo_entry_id(item) {
+            by_id.insert(id, item);
+        }
+    }
+    let mut drafts = BTreeMap::new();
+    let mut matched = 0usize;
+    for entry in live_entries {
+        if !sdo::is_live_entry(entry) {
+            continue;
+        }
+        let Some(key) = entry["id"].as_str().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(id) = parse_sdo_entry_id(entry) else {
+            continue;
+        };
+        let Some(tpl) = by_id.get(&id) else {
+            continue;
+        };
+        matched += 1;
+        let candidate = if entry["type"] == "curve" {
+            let Some(pts) = tpl.get("points").filter(|v| v.is_array()) else {
+                continue;
+            };
+            pts.clone()
+        } else if entry["type"] == "bool" {
+            let Some(raw) = tpl.get("value").filter(|v| !v.is_null()) else {
+                continue;
+            };
+            match raw {
+                Value::Bool(b) => json!(*b),
+                _ => json!(raw.as_f64().is_some_and(|n| n != 0.0)),
+            }
+        } else {
+            let Some(raw) = tpl.get("value").filter(|v| !v.is_null()) else {
+                continue;
+            };
+            if entry["integer"] == true
+                && let Some(n) = raw.as_f64().filter(|n| n.is_finite())
+            {
+                json!(n.round() as i64)
+            } else {
+                raw.clone()
+            }
+        };
+        if !sdo::entry_matches_draft(entry, &candidate) {
+            drafts.insert(key.to_owned(), candidate);
+        }
+    }
+    (drafts, matched)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -680,6 +1032,7 @@ mod tests {
             rtlink_error_title("sdo.write", &json!({"key": "sdo.4202"})),
             "写入参数失败"
         );
+        assert_eq!(rtlink_error_title("sdo.save", &json!({})), "保存参数失败");
         assert_eq!(
             rtlink_error_title("gravity.start_id", &json!({})),
             "启动重力辨识失败"
@@ -714,5 +1067,29 @@ mod tests {
             "力矩闭环"
         );
         assert_eq!(switch_toast_label(None, "力矩闭环"), "力矩闭环");
+    }
+
+    #[test]
+    fn sdo_template_staging_matches_by_sdo_id_and_skips_unchanged_values() {
+        let live = vec![
+            json!({"id": "sdo.1101", "sdoId": 0x1101, "type": "f32", "integer": true, "writable": true, "preview": false, "value": 10.0}),
+            json!({"id": "sdo.1102", "sdoId": 0x1102, "type": "f32", "writable": true, "preview": false, "value": 150.0}),
+            json!({"id": "sdo.1501", "sdoId": 0x1501, "type": "curve", "writable": true, "preview": false, "points": [[0.0, 0.0], [1.0, 1.0]]}),
+            json!({"id": "sdo.readback", "sdoId": 0x9999, "type": "f32", "writable": false, "readback": true, "preview": false, "value": 1.0}),
+        ];
+        let tpl = vec![
+            json!({"sdoId": 0x1101, "value": 10.0}),
+            json!({"sdoId": 0x1102, "value": 240.0}),
+            json!({"sdoId": 0x1501, "type": "curve", "points": [[0.0, 0.0], [1.0, 2.0]]}),
+            json!({"sdoId": 0x9999, "value": 2.0}),
+        ];
+        let (drafts, matched) = stage_sdo_template_drafts(&live, &tpl);
+        assert_eq!(matched, 3);
+        assert_eq!(drafts.len(), 2);
+        assert_eq!(drafts.get("sdo.1102"), Some(&json!(240.0)));
+        assert_eq!(
+            drafts.get("sdo.1501"),
+            Some(&json!([[0.0, 0.0], [1.0, 2.0]]))
+        );
     }
 }

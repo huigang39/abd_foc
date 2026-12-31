@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::state::PendingUnsavedAction;
 
 pub(super) fn render_segmented_tabs_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let val_path = block["valuePath"].as_str().unwrap_or("").to_owned();
@@ -51,6 +52,13 @@ pub(super) fn render_segmented_tabs_block(ctx: &StudioCtx, block: &Value) -> Any
     }
 }
 
+fn clean_scaled_float(value: f64) -> f64 {
+    if !value.is_finite() {
+        return value;
+    }
+    format!("{value:.12e}").parse::<f64>().unwrap_or(value)
+}
+
 pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     let raw_lbl = block["label"].as_str().unwrap_or("").to_owned();
     let (control_kind, val_path, opts_path) = if block["projectPicker"] == true {
@@ -68,6 +76,10 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
     };
     let inline_opts = block["options"].as_array().cloned();
     let unit = block["unit"].as_str().unwrap_or("").to_owned();
+    let display_scale = block["displayScale"]
+        .as_f64()
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(1.0);
     let min = block["min"].as_f64();
     let excl = block["exclusiveMin"].as_bool().unwrap_or(false);
     let max = block["max"].as_f64();
@@ -466,7 +478,7 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
         || opts_path
             .as_deref()
             .is_some_and(|p| p.starts_with("$link/connection/"));
-    let static_binary_opts = if control_kind == "select" && !has_dynamic_opts {
+    let static_binary_opts = if control_kind == "select" && !has_dynamic_opts && !readonly {
         let filtered = filter_selectable_options(inline_opts.as_deref().unwrap_or(&[]));
         binary_choice_eligible(&filtered, max_w).then_some(filtered)
     } else {
@@ -663,11 +675,12 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                             if path == state["projectPath"] || eff_readonly {
                                 return;
                             }
-                            if state["dirty"] == true || c_act.pending_edits.get_untracked() > 0 {
-                                c_act.push_toast("warning", "请先保存当前工程再切换", "");
+                            let Some(path_str) = path.as_str() else {
                                 return;
-                            }
-                            c_act.call_rtcode("project.open", json!({"path":path}), None);
+                            };
+                            c_act.confirm_or_run_unsaved_action(PendingUnsavedAction::OpenPath(
+                                std::path::PathBuf::from(path_str),
+                            ));
                         },
                     )
                 }
@@ -711,6 +724,19 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 empty_placeholder.as_deref().unwrap_or(&placeholder),
                 max_w,
             ),
+            "select" if readonly => {
+                let label = opts
+                    .iter()
+                    .find(|o| o["value"] == cur_val)
+                    .and_then(|o| o["label"].as_str())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| value_to_plain_str(&cur_val));
+                view()
+                    .w_full()
+                    .when(max_w > 0.0, |s| s.max_w(px(max_w)))
+                    .child(text_input_box(&label, &placeholder, true, |_| {}))
+                    .into_element()
+            }
             "select" | "dropdown" => {
                 if !keep_dropdown {
                     choice_or_dropdown_select(
@@ -745,14 +771,25 @@ pub(super) fn render_field_block(ctx: &StudioCtx, block: &Value) -> AnyElement {
                 text_input_box(&placeholder, "", true, |_| {}).into_element()
             }
             "number" | "integer" => num_input_box(
-                cur_val.as_f64(),
+                cur_val.as_f64().map(|v| {
+                    if display_scale == 1.0 {
+                        v
+                    } else {
+                        clean_scaled_float(v * display_scale)
+                    }
+                }),
                 &unit,
                 min,
                 excl,
                 max,
                 eff_readonly,
                 move |n| {
-                    c_act.execute_action(&act_chg, json!(n), None);
+                    let stored = if display_scale == 1.0 {
+                        n
+                    } else {
+                        clean_scaled_float(n / display_scale)
+                    };
+                    c_act.execute_action(&act_chg, json!(stored), None);
                 },
             ),
             _ => text_input_box(&value_to_plain_str(&cur_val), "", eff_readonly, move |s| {

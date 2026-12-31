@@ -90,14 +90,14 @@ mod tests {
         let plan = json!({"valid":true, "segments":[
             {"region":"hw","isFirmware":true,"usedKib":137.4},
             {"region":"parameters","address":4096,"capacityBytes":4096,"isFirmware":false},
-            {"region":"motion-calibration","address":8192,"capacityBytes":4096,"isFirmware":false},
-            {"region":"fault-records","address":12288,"capacityBytes":4096,"isFirmware":false},
+            {"region":"calibration","address":8192,"capacityBytes":4096,"isFirmware":false},
+            {"region":"logs","address":12288,"capacityBytes":4096,"isFirmware":false},
             {"region":"","address":0,"capacityBytes":4096,"isFirmware":false}
         ]});
         let mut link = json!({"connected":true,"diagnostics":{"stale":false,"sample":{"storage":{
             "parameters":{"address":4096,"capacityBytes":4096,"writtenBytes":800},
-            "motion-calibration":{"address":8192,"capacityBytes":4096,"writtenBytes":0},
-            "fault-records":{"address":12288,"capacityBytes":4096,"writtenBytes":4096}
+            "calibration":{"address":8192,"capacityBytes":4096,"writtenBytes":0},
+            "logs":{"address":12288,"capacityBytes":4096,"writtenBytes":4096}
         }}}});
         let project = |state: &Value| {
             let mut next = plan.clone();
@@ -119,12 +119,12 @@ mod tests {
         link["connected"] = json!(true);
         let storage = &mut link["diagnostics"]["sample"]["storage"];
         storage["parameters"]["address"] = json!(8192);
-        storage["motion-calibration"]["capacityBytes"] = json!(8192);
-        storage["fault-records"]["writtenBytes"] = json!(4097);
+        storage["calibration"]["capacityBytes"] = json!(8192);
+        storage["logs"]["writtenBytes"] = json!(4097);
         assert_eq!(project(&link), plan);
 
         let ro_link = json!({"connected":true,"diagnostics":{"stale":false,"sample":{"storage":{
-            "motion-calibration":{"address":8192,"capacityBytes":4096,"writtenBytes":3800,"readonly":true}
+            "calibration":{"address":8192,"capacityBytes":4096,"writtenBytes":3800,"readonly":true}
         }}}});
         let ro_plan = project(&ro_link);
         assert_eq!(ro_plan["segments"][2]["status"], "只读保护");

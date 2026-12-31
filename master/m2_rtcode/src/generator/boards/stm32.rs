@@ -1,7 +1,7 @@
 use crate::generator::{array, text};
 use serde_json::{Value, json};
 
-pub const ADAPTER: &str = "stm32h745-neo";
+pub const ADAPTER: &str = "stm32h745-fftai";
 pub(crate) const TIMER_POINTER: &str = "/instances/hw-platform/parameters/microsecondTimer";
 
 pub(crate) fn default_microsecond_timer(project: &Value) -> &'static str {
@@ -41,15 +41,28 @@ pub fn effective_memory_policy(_project: &Value) -> Value {
 fn issue(path: &str, message: impl Into<String>) -> Value {
     json!({"id":format!("board-{path}"),"level":"error","code":"board-binding","title":"新板级适配待完成","message":message.into(),"path":path,"moduleId":path.split('.').next().unwrap_or("target")})
 }
+const DEFAULT_STM32_DUTY_MIN: f64 = 0.04;
+const DEFAULT_HPM_DUTY_MIN: f64 = 0.05;
+const HRTIM_HIGH_FREQ_THRESHOLD_HZ: f64 = 40_000.0;
+const HRTIM_TICK_NS: f64 = 5.0;
+const HRTIM_CLOCK_HZ: f64 = 200_000_000.0;
+
 pub(crate) fn minimum_duty(project: &Value, floor: f64) -> f64 {
+    let base = if floor > 0.0 {
+        floor
+    } else if crate::generator::hpm_board::is_target(project) {
+        DEFAULT_HPM_DUTY_MIN
+    } else {
+        DEFAULT_STM32_DUTY_MIN
+    };
     let board = &project["instances"]["hw-peripherals"]["parameters"];
     let hz = board["pwmHz"].as_f64().unwrap_or(0.);
-    if hz <= 40_000. || floor <= 0. || !crate::neo_pins::supported(project) {
-        return floor;
+    if hz <= HRTIM_HIGH_FREQ_THRESHOLD_HZ || !crate::neo_pins::supported(project) {
+        return base;
     }
     let deadtime = board["deadtimeNs"].as_f64().unwrap_or(0.);
-    let ticks = (2. * deadtime / 5.).ceil() + 1.;
-    floor.max(ticks * hz / 200_000_000.)
+    let ticks = (2. * deadtime / HRTIM_TICK_NS).ceil() + 1.;
+    base.max(ticks * hz / HRTIM_CLOCK_HZ)
 }
 
 pub fn inspect(project: &Value) -> Value {
@@ -77,7 +90,7 @@ pub fn inspect(project: &Value) -> Value {
         json!("STM32H745"),
         "target.mcu",
     );
-    equal(&project["target"]["board"], json!("NEO"), "target.board");
+    equal(&project["target"]["board"], json!("FFTAI"), "target.board");
     equal(
         &json!(["jlink", "ethercat"].contains(&text(&project["operation"]["transport"]))),
         json!(true),
@@ -427,10 +440,22 @@ pub fn inspect(project: &Value) -> Value {
             }
         }
     }
-    let uart: Vec<_> = resources
-        .iter()
-        .filter(|r| r["instance"] == "USART2")
-        .collect();
+    let encoder_res_id = text(&sensors["motorEncoderResource"]);
+    let torque_res_id = text(&sensors["torqueSensorResource"]);
+    let uart: Vec<_> = if !encoder_res_id.is_empty() {
+        resources
+            .iter()
+            .filter(|r| r["id"] == encoder_res_id)
+            .collect()
+    } else {
+        resources
+            .iter()
+            .filter(|r| {
+                matches!(r["instance"].as_str(), Some("USART2" | "USART3"))
+                    && (torque_res_id.is_empty() || r["id"] != torque_res_id)
+            })
+            .collect()
+    };
     let encoder_wired = ["encoderCapability", "outputEncoderCapability"]
         .iter()
         .any(|key| sensors[&key[..]] == "present");
@@ -444,6 +469,7 @@ pub fn inspect(project: &Value) -> Value {
     let mut encoder = json!({});
     if encoder_wired {
         if uart.len() != 1
+            || !matches!(uart[0]["instance"].as_str(), Some("USART2" | "USART3"))
             || uart[0]["kind"] != "uart"
             || !["TX", "RX", "DE"]
                 .iter()
@@ -460,7 +486,7 @@ pub fn inspect(project: &Value) -> Value {
         {
             issues.push(issue(
                 "hw-peripherals.resources.USART2",
-                "编码器接口须为 USART2 有效 TX/RX/DE 引脚, RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz",
+                "编码器接口须为 USART2 或 USART3 有效 TX/RX/DE 引脚, RS-485 8N1, 波特率须与驱动参数一致且整除 100 MHz",
             ));
         }
         let bits_key_for = |prefix: &str| -> String {
@@ -496,7 +522,7 @@ pub fn inspect(project: &Value) -> Value {
             issues.push(issue(
                 "hw-drivers.outputEncoderBinding",
                 format!(
-                    "编码器接线与 NEO 板不符({}). 删除编码器后重新添加即可自动修复",
+                    "编码器接线与 FFTAI 板不符({}). 删除编码器后重新添加即可自动修复",
                     binding_wrong.join(",")
                 ),
             ));
@@ -670,14 +696,6 @@ pub fn inspect(project: &Value) -> Value {
                     "编码器状态检查字段或启动延时不有效: 状态字段需为字节值, 偏移需小于 8",
                 ));
             }
-            if sensors["motorEncoderDirection"] != "calibration"
-                || sensors["outputEncoderDirection"] != "positive"
-            {
-                issues.push(issue(
-                    "hw-drivers.motorEncoderDirection",
-                    "电机方向需由本次校准确定, 输出编码器方向需为正向",
-                ));
-            }
         }
         let motor = &commands[0];
         let output = &commands[1];
@@ -821,9 +839,9 @@ pub fn inspect(project: &Value) -> Value {
     }
     let torque = crate::generator::foc_torque::inspect(project, &mut issues);
     if torque["enabled"] == true
-        && resources
-            .iter()
-            .any(|r| r["instance"] == "USART3" && !crate::neo_pins::valid(project, r))
+        && resources.iter().any(|r| {
+            r["id"] == sensors["torqueSensorResource"] && !crate::neo_pins::valid(project, r)
+        })
     {
         issues.push(issue(
             "hw-peripherals.resources.USART3",

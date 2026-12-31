@@ -9,7 +9,7 @@
     "presetId": "neo_80e_gan",
     "id": "neo_80e_gan",
     "name": "NEO_80E_GaN",
-    "boardModel": "NEO",
+    "boardModel": "FFTAI",
     "vendor": "st",
     "mcu": "STM32H745",
     "power": {
@@ -86,7 +86,7 @@
       },
       {
         "id": "ADC1",
-        "name": "U相电流",
+        "name": "U 相电流",
         "kind": "adc",
         "instance": "ADC1",
         "pins": {
@@ -102,7 +102,7 @@
       },
       {
         "id": "ADC2",
-        "name": "V相电流",
+        "name": "V 相电流",
         "kind": "adc",
         "instance": "ADC2",
         "pins": {
@@ -118,7 +118,7 @@
       },
       {
         "id": "ADC3",
-        "name": "W相电流",
+        "name": "W 相电流",
         "kind": "adc",
         "instance": "ADC3",
         "pins": {
@@ -190,8 +190,7 @@
       "pwmHz": 40000,
       "currentLoopDivider": 1,
       "adcBits": 14,
-      "deadtimeNs": 100,
-      "hardwareTripCapability": "absent"
+      "deadtimeNs": 100
     },
     "driverChips": {
       "gateDriverCapability": "present",
@@ -245,7 +244,6 @@
         "torqueCapability": "absent",
         "torqueSensorModel": "none",
         "torqueSensorUnit": "nm",
-        "torqueSensorTiming": "periodic",
         "torqueSensorGain": -1.0,
         "enabled": false
       }
@@ -296,16 +294,6 @@
           "positionKp": 3.0,
           "pdKp": 10.0,
           "pdKd": 1.0,
-          "positionFeedback": "motor_reduction",
-          "activeMode": "velocity",
-          "commandSource": "local",
-          "velocityFeedback": {
-            "motor_reduction": {
-              "method": "pll",
-              "bandwidthHz": 50,
-              "filterHz": null
-            }
-          },
           "torqueReferenceCutoffHz": 0,
           "torqueMeasurementCutoffHz": 200,
           "torqueRateCutoffHz": 100,
@@ -313,7 +301,7 @@
           "velocityDivider": 1,
           "positionDivider": 1,
           "pdDivider": 1,
-          "controlLoopSchemaVersion": 2
+          "velocityFeedbackMethod": "pll"
         }
       },
       "app-communication": {
@@ -323,9 +311,6 @@
         "enabled": true,
         "parameters": {
           "procedures": [
-            "friction"
-          ],
-          "enabledProcedures": [
             "friction"
           ],
           "frictionModel": "coulomb_viscous",
@@ -344,10 +329,6 @@
       "app-fault": {
         "enabled": true,
         "parameters": {
-          "busVoltageProtectionEnabled": true,
-          "phaseCurrentProtectionEnabled": true,
-          "faultAction": "disable",
-          "controlIrqBudgetPercent": 80.0,
           "controlIrqIntervalLimitPercent": 150.0
         }
       },
@@ -455,14 +436,14 @@
             "bank1-sector4"
           ]
         },
-        "motion-calibration": {
+        "calibration": {
           "bankId": "internal-flash-1",
           "sectorRange": [
             "bank1-sector5",
             "bank1-sector5"
           ]
         },
-        "fault-records": {
+        "logs": {
           "bankId": "internal-flash-1",
           "sectorRange": [
             "bank1-sector6",
@@ -612,7 +593,7 @@
         }
       },
       {
-        "id": "fault-calibration_0308",
+        "id": "fault-calibration_6201",
         "name": "无感控制锁定超时",
         "source": "app-fault",
         "action": "stop",
@@ -620,11 +601,11 @@
         "recovery": "command",
         "description": "无感控制锁定超时，未能在规定时间内稳定锁定",
         "detection": {
-          "kind": "calibration_0308"
+          "kind": "calibration_6201"
         }
       },
       {
-        "id": "fault-calibration_030a",
+        "id": "fault-calibration_6203",
         "name": "无感控制配置无效",
         "source": "app-fault",
         "action": "stop",
@@ -632,11 +613,11 @@
         "recovery": "command",
         "description": "无感控制配置无效，启动参数或高频注入参数未通过检查",
         "detection": {
-          "kind": "calibration_030a"
+          "kind": "calibration_6203"
         }
       },
       {
-        "id": "fault-calibration_030b",
+        "id": "fault-calibration_6204",
         "name": "无感控制输入无效",
         "source": "app-fault",
         "action": "stop",
@@ -644,11 +625,11 @@
         "recovery": "command",
         "description": "无感控制输入无效，控制周期、目标转速、电流指令或高频注入电流采样无效",
         "detection": {
-          "kind": "calibration_030b"
+          "kind": "calibration_6204"
         }
       },
       {
-        "id": "fault-calibration_030c",
+        "id": "fault-calibration_6205",
         "name": "高频注入极性辨识失败",
         "source": "app-fault",
         "action": "stop",
@@ -656,11 +637,11 @@
         "recovery": "command",
         "description": "无感控制高频注入极性辨识失败，正反向有效样本不足或电流响应对比度过低",
         "detection": {
-          "kind": "calibration_030c"
+          "kind": "calibration_6205"
         }
       },
       {
-        "id": "fault-calibration_0601",
+        "id": "fault-calibration_ff41",
         "name": "辨识启动条件不满足",
         "source": "algo-calibration",
         "action": "stop",
@@ -668,11 +649,11 @@
         "recovery": "command",
         "description": "启动条件不满足, 请检查停机状态, 编码器校准和辨识速度上限 (至少 0.10 rad/s)",
         "detection": {
-          "kind": "calibration_0601"
+          "kind": "calibration_ff41"
         }
       },
       {
-        "id": "fault-calibration_0602",
+        "id": "fault-calibration_ff42",
         "name": "稳定采样超时",
         "source": "algo-calibration",
         "action": "stop",
@@ -680,11 +661,11 @@
         "recovery": "command",
         "description": "未能在规定时间内完成稳定采样",
         "detection": {
-          "kind": "calibration_0602"
+          "kind": "calibration_ff42"
         }
       },
       {
-        "id": "fault-calibration_0603",
+        "id": "fault-calibration_ff43",
         "name": "电流或速度超限",
         "source": "algo-calibration",
         "action": "stop",
@@ -692,11 +673,11 @@
         "recovery": "command",
         "description": "电流或速度超过辨识限制",
         "detection": {
-          "kind": "calibration_0603"
+          "kind": "calibration_ff43"
         }
       },
       {
-        "id": "fault-calibration_0604",
+        "id": "fault-calibration_ff44",
         "name": "编码器或电流反馈无效",
         "source": "algo-calibration",
         "action": "stop",
@@ -704,11 +685,11 @@
         "recovery": "command",
         "description": "编码器或电流反馈无效",
         "detection": {
-          "kind": "calibration_0604"
+          "kind": "calibration_ff44"
         }
       },
       {
-        "id": "fault-calibration_0605",
+        "id": "fault-calibration_ff45",
         "name": "稳定采样不足或波动过大",
         "source": "algo-calibration",
         "action": "stop",
@@ -716,11 +697,11 @@
         "recovery": "command",
         "description": "稳定采样不足或波动过大",
         "detection": {
-          "kind": "calibration_0605"
+          "kind": "calibration_ff45"
         }
       },
       {
-        "id": "fault-calibration_0606",
+        "id": "fault-calibration_ff46",
         "name": "摩擦模型拟合失败",
         "source": "algo-calibration",
         "action": "stop",
@@ -728,11 +709,11 @@
         "recovery": "command",
         "description": "未能拟合出有效的摩擦模型",
         "detection": {
-          "kind": "calibration_0606"
+          "kind": "calibration_ff46"
         }
       },
       {
-        "id": "fault-calibration_0607",
+        "id": "fault-calibration_ff47",
         "name": "正反转一致性或拟合误差超限",
         "source": "algo-calibration",
         "action": "stop",
@@ -740,7 +721,7 @@
         "recovery": "command",
         "description": "正反转一致性或拟合误差超出限制",
         "detection": {
-          "kind": "calibration_0607"
+          "kind": "calibration_ff47"
         }
       }
     ],
@@ -832,18 +813,18 @@
       "overvelocity",
       "control_oscillation",
       "stall",
-      "calibration_0308",
-      "calibration_0309",
-      "calibration_030a",
-      "calibration_030b",
-      "calibration_030c",
-      "calibration_0601",
-      "calibration_0602",
-      "calibration_0603",
-      "calibration_0604",
-      "calibration_0605",
-      "calibration_0606",
-      "calibration_0607"
+      "calibration_6201",
+      "calibration_6202",
+      "calibration_6203",
+      "calibration_6204",
+      "calibration_6205",
+      "calibration_ff41",
+      "calibration_ff42",
+      "calibration_ff43",
+      "calibration_ff44",
+      "calibration_ff45",
+      "calibration_ff46",
+      "calibration_ff47"
     ]
   }
 }

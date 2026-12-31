@@ -39,17 +39,18 @@ fn format_us(value: f64) -> String {
 }
 
 fn render_firmware_diagnostics(doc: &Value, p: link_cli::cli_format::Palette) -> String {
+    use rt_shared::terminal::{format::section_title, is_zh, tr, tr_format};
     let mut out = String::new();
     let source = doc["source"].as_str().unwrap_or("-");
     let connected = doc["connected"].as_bool().unwrap_or(false);
     out.push_str(&format!(
         "{} ({}, {})\n",
-        p.bold("固件诊断统计"),
+        section_title(p, tr("Firmware Diagnostics", "固件诊断统计")),
         source,
         if connected {
-            p.green("在线")
+            p.green(tr("online", "在线"))
         } else {
-            p.yellow("离线")
+            p.yellow(tr("offline", "离线"))
         }
     ));
 
@@ -62,13 +63,15 @@ fn render_firmware_diagnostics(doc: &Value, p: link_cli::cli_format::Palette) ->
             } else {
                 "-".to_owned()
             };
-            out.push_str(&format!(
-                "{} ({} 个模块, 计数器 {}, 世代 {})\n",
-                p.cyan("模块耗时测量"),
+            let generation = prof["generation"].as_u64().unwrap_or(0);
+            let heading = tr_format!(
+                "Module Timing ({} modules, counter {}, gen {})",
+                "模块耗时测量 ({} 个模块, 计数器 {}, 世代 {})",
                 modules.len(),
                 hz_txt,
-                prof["generation"].as_u64().unwrap_or(0)
-            ));
+                generation
+            );
+            out.push_str(&format!("{}\n", section_title(p, &heading)));
             let rows: Vec<Vec<String>> = modules
                 .iter()
                 .map(|m| {
@@ -76,15 +79,18 @@ fn render_firmware_diagnostics(doc: &Value, p: link_cli::cli_format::Palette) ->
                     let domain = if m["domain"] == "isr" {
                         "20 kHz ISR"
                     } else {
-                        "后台"
+                        tr("Background", "后台")
                     };
                     let budget = m["budgetUs"].as_u64().unwrap_or(0);
+                    let label = m["label"].as_str().unwrap_or("-");
+                    let key = m["key"].as_str().unwrap_or("-");
+                    let mod_cell = if is_zh() || label == key {
+                        format!("{label} ({key})")
+                    } else {
+                        key.to_owned()
+                    };
                     vec![
-                        format!(
-                            "{} ({})",
-                            m["label"].as_str().unwrap_or("-"),
-                            m["key"].as_str().unwrap_or("-")
-                        ),
+                        mod_cell,
                         domain.to_owned(),
                         m["calls"].as_u64().unwrap_or(0).to_string(),
                         format_us(m["latestUs"].as_f64().unwrap_or(0.0)),
@@ -108,7 +114,16 @@ fn render_firmware_diagnostics(doc: &Value, p: link_cli::cli_format::Palette) ->
             out.push_str(&link_cli::cli_format::render_table(
                 p,
                 &[
-                    "模块", "域", "调用", "最近", "最小", "最大", "平均", "累计", "预算", "超期",
+                    tr("Module", "模块"),
+                    tr("Domain", "域"),
+                    tr("Calls", "调用"),
+                    tr("Latest", "最近"),
+                    tr("Min", "最小"),
+                    tr("Max", "最大"),
+                    tr("Avg", "平均"),
+                    tr("Total", "累计"),
+                    tr("Budget", "预算"),
+                    tr("Overruns", "超期"),
                 ],
                 &rows,
                 &[false, false, true, true, true, true, true, true, true, true],
@@ -116,8 +131,9 @@ fn render_firmware_diagnostics(doc: &Value, p: link_cli::cli_format::Palette) ->
             out.push('\n');
         } else {
             out.push_str(&format!(
-                "{}: 固件未启用或暂无数据\n",
-                p.cyan("模块耗时测量")
+                "{}: {}\n",
+                p.cyan(tr("Module Timing", "模块耗时测量")),
+                tr("not enabled in firmware or no data", "固件未启用或暂无数据")
             ));
         }
     }
@@ -130,26 +146,36 @@ fn render_firmware_diagnostics(doc: &Value, p: link_cli::cli_format::Palette) ->
             let fg_count = ev_log["fgCount"].as_u64().unwrap_or(0);
             let isr_drop = ev_log["isrDropped"].as_u64().unwrap_or(0);
             let fg_drop = ev_log["fgDropped"].as_u64().unwrap_or(0);
-            out.push_str(&format!(
-                "{} (中断 {isr_count}/{cap}, 丢弃 {isr_drop}; 前台 {fg_count}/{cap}, 丢弃 {fg_drop})\n",
-                p.cyan("固件运行事件")
-            ));
+            let heading = tr_format!(
+                "Firmware Runtime Events (ISR {}/{}, dropped {}; FG {}/{}, dropped {})",
+                "固件运行事件 (中断 {}/{}, 丢弃 {}; 前台 {}/{}, 丢弃 {})",
+                isr_count,
+                cap,
+                isr_drop,
+                fg_count,
+                cap,
+                fg_drop
+            );
+            out.push_str(&format!("{}\n", section_title(p, &heading)));
             if events.is_empty() {
-                out.push_str("  暂无事件记录\n");
+                out.push_str(&format!(
+                    "  {}\n",
+                    p.dim(tr("(no events recorded)", "(暂无事件记录)"))
+                ));
             } else {
                 let rows: Vec<Vec<String>> = events
                     .iter()
                     .map(|ev| {
                         let ts_ms = ev["timestampUs"].as_u64().unwrap_or(0) as f64 / 1000.0;
                         let dom = if ev["domain"] == "isr" {
-                            "中断"
+                            tr("ISR", "中断")
                         } else {
-                            "前台"
+                            tr("FG", "前台")
                         };
                         let lvl = match ev["level"].as_str().unwrap_or("info") {
-                            "error" => p.red("错误"),
-                            "warn" => p.yellow("告警"),
-                            _ => p.dim("信息"),
+                            "error" => p.red(tr("ERROR", "错误")),
+                            "warn" => p.yellow(tr("WARN", "告警")),
+                            _ => p.dim(tr("INFO", "信息")),
                         };
                         vec![
                             format!("#{}", ev["sequence"].as_u64().unwrap_or(0)),
@@ -163,7 +189,14 @@ fn render_firmware_diagnostics(doc: &Value, p: link_cli::cli_format::Palette) ->
                     .collect();
                 out.push_str(&link_cli::cli_format::render_table(
                     p,
-                    &["序号", "时间", "来源", "级别", "事件", "详情"],
+                    &[
+                        tr("Seq", "序号"),
+                        tr("Time", "时间"),
+                        tr("Domain", "来源"),
+                        tr("Level", "级别"),
+                        tr("Event", "事件"),
+                        tr("Detail", "详情"),
+                    ],
                     &rows,
                     &[true, true, false, false, false, false],
                 ));
@@ -171,8 +204,9 @@ fn render_firmware_diagnostics(doc: &Value, p: link_cli::cli_format::Palette) ->
             }
         } else {
             out.push_str(&format!(
-                "{}: 固件未启用或暂无数据\n",
-                p.cyan("固件运行事件")
+                "{}: {}\n",
+                p.cyan(tr("Firmware Runtime Events", "固件运行事件")),
+                tr("not enabled in firmware or no data", "固件未启用或暂无数据")
             ));
         }
     }

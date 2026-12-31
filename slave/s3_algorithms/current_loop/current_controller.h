@@ -62,36 +62,5 @@ static inline void current_controller_clear_state(CurrentControllerState *state)
 }
 
 bool current_controller_validate(const CurrentControllerConfig *config);
-bool current_controller_step(const CurrentControllerConfig *config,
-                             CurrentControllerState *state,
-                             const float phase_a[3],
-                             float angle_rad,
-                             float id_ref_a,
-                             float iq_ref_a,
-                             float voltage_limit_v,
-                             float dt_s,
-                             CurrentControllerOutput *output);
-bool current_controller_step_with_velocity(const CurrentControllerConfig *config,
-                                           CurrentControllerState *state,
-                                           const float phase_a[3],
-                                           float angle_rad,
-                                           float electrical_velocity_rad_s,
-                                           float id_ref_a,
-                                           float iq_ref_a,
-                                           float voltage_limit_v,
-                                           float dt_s,
-                                           CurrentControllerOutput *output);
-bool current_controller_step_with_feedforward(const CurrentControllerConfig *config,
-                                              CurrentControllerState *state,
-                                              const float phase_a[3],
-                                              float angle_rad,
-                                              float electrical_velocity_rad_s,
-                                              float id_ref_a,
-                                              float iq_ref_a,
-                                              float extra_vd_ff_v,
-                                              float extra_vq_ff_v,
-                                              float voltage_limit_v,
-                                              float dt_s,
-                                              CurrentControllerOutput *output);
 
 #endif

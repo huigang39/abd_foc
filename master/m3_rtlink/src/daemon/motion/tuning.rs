@@ -86,7 +86,7 @@ pub(in crate::daemon) const SLOTS: [SlotSpec; SLOT_COUNT] = [
         slot: 8,
         bit: TUNING_TORQUE_LIMIT,
         pdo_key: "torque_limit",
-        sdo_keys: &["sdo.420C"],
+        sdo_keys: &["sdo.4210"],
         min: 0.0,
         max: 1e6,
     },
@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(find_slot("sdo.4204").unwrap().slot, 6);
         assert_eq!(find_slot("torque_kv").unwrap().slot, 7);
         assert_eq!(find_slot("torque_limit").unwrap().slot, 8);
-        assert_eq!(find_slot("sdo.420C").unwrap().bit, TUNING_TORQUE_LIMIT);
+        assert_eq!(find_slot("sdo.4210").unwrap().bit, TUNING_TORQUE_LIMIT);
         assert!(find_slot("velocity_kd").is_none());
         assert!(find_slot("position_ki").is_none());
         assert!(find_slot("position_kd").is_none());

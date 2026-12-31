@@ -15,7 +15,7 @@ from t4_hardware import hil_smoke
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="T3 仿真联调: 复用 T4 实机验收脚本进行虚拟演练")
     parser.add_argument("--bin-dir", type=Path, default=ROOT / "target" / "debug")
-    parser.add_argument("--boards", nargs="+", choices=sorted(hil_smoke.BOARD_PROFILES), default=["neo", "yita"])
+    parser.add_argument("--boards", nargs="+", choices=sorted(hil_smoke.BOARD_PROFILES), default=["fftai", "yita"])
     parser.add_argument("--zero-hold-s", type=float)
     parser.add_argument("--motion-s", type=float)
     parser.add_argument("--stability-s", type=float)

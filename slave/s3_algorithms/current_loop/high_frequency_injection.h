@@ -86,7 +86,6 @@ typedef struct {
 
 enum {
     SOUND_INJ_TORQUE_AXIS = 1u << 0,
-    SOUND_INJ_HARMONICS = 1u << 1,
     SOUND_INJ_SPLIT_AXIS = 1u << 2
 };
 
@@ -145,13 +144,6 @@ void sound_pcm_push_pdo(uint32_t sample_rate_hz,
 
 void sound_pcm_stop_pdo(void);
 
-float sound_pcm_step(HighFrequencyInjection *state,
-                     float dt_s,
-                     float current_limit_a,
-                     float inductance_h,
-                     float voltage_limit_v,
-                     float *feedforward_v);
-
 void sound_pcm_step_axes(HighFrequencyInjection *state,
                          float dt_s,
                          float current_limit_a,
@@ -162,14 +154,6 @@ void sound_pcm_step_axes(HighFrequencyInjection *state,
                          float *out_q_a,
                          float *ff_d_v,
                          float *ff_q_v);
-
-float high_frequency_injection_step_with_feedforward(HighFrequencyInjection *state,
-                                                     const SoundFrame *frame,
-                                                     uint32_t now_us,
-                                                     float current_limit_a,
-                                                     float inductance_h,
-                                                     float voltage_limit_v,
-                                                     float *feedforward_v);
 
 void high_frequency_injection_step_axes(HighFrequencyInjection *state,
                                         const SoundFrame *frame,

@@ -1,5 +1,3 @@
-mod dependencies;
-use dependencies::parse_depfile;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -7,6 +5,47 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
 };
+
+fn parse_depfile(dep_path: &Path, root: &Path) -> Option<Vec<PathBuf>> {
+    let raw = std::fs::read_to_string(dep_path).ok()?;
+    parse_depfile_raw(&raw, root)
+}
+
+fn parse_depfile_raw(raw: &str, root: &Path) -> Option<Vec<PathBuf>> {
+    let joined = raw.replace("\\\r\n", " ").replace("\\\n", " ");
+    let first = joined.lines().find(|s| !s.trim().is_empty())?;
+    let start = first
+        .match_indices(':')
+        .find(|(i, _)| {
+            first
+                .as_bytes()
+                .get(i + 1)
+                .is_some_and(u8::is_ascii_whitespace)
+        })?
+        .0;
+    let mut result = Vec::new();
+    let mut name = String::new();
+    let mut chars = first[start + 1..].chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && matches!(chars.peek(), Some(' ' | '\t' | '#')) {
+            name.push(chars.next()?);
+        } else if ch == '$' && chars.peek() == Some(&'$') {
+            chars.next();
+            name.push('$');
+        } else if ch.is_whitespace() {
+            if !name.is_empty() {
+                result.push(root.join(&name));
+                name.clear();
+            }
+        } else {
+            name.push(ch);
+        }
+    }
+    if !name.is_empty() {
+        result.push(root.join(name));
+    }
+    (!result.is_empty()).then_some(result)
+}
 
 type DigestSlot = Arc<OnceLock<Option<[u8; 32]>>>;
 
@@ -282,5 +321,21 @@ mod tests {
         invalidate(&sig).unwrap();
         fs::write(&header, b"original").unwrap();
         assert!(!valid());
+    }
+
+    #[test]
+    fn resolves_escaped_header_names_and_drops_phony_rules() {
+        let base = Path::new("work");
+        let deps = parse_depfile_raw(
+            "C:/output/file.o: src/a.c \\\r\n inc/a\\ b.h inc/a\\#b.h inc/$$x.h\ninc/a\\ b.h:\n",
+            base,
+        )
+        .unwrap();
+        assert_eq!(
+            deps,
+            ["src/a.c", "inc/a b.h", "inc/a#b.h", "inc/$x.h"].map(|s| base.join(s))
+        );
+        assert!(parse_depfile_raw("missing target", base).is_none());
+        assert!(parse_depfile_raw("foo: \n", base).is_none());
     }
 }

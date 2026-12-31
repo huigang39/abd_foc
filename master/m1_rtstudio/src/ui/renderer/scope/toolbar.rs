@@ -6,7 +6,8 @@ pub(super) struct ScopeToolbar {
     pub resume_after_measurement: Signal<bool>,
     pub controls: ChannelControls,
     pub win_s_sig: Signal<f64>,
-    pub view_mode_sig: Signal<ScopeViewMode>,
+    pub x_mode_sig: Signal<ScopeXViewMode>,
+    pub y_reset_sig: Signal<u64>,
     pub trig_edge_sig: Signal<String>,
     pub trig_lvl_sig: Signal<f64>,
     pub show_fft_sig: Signal<bool>,
@@ -42,7 +43,8 @@ impl ScopeToolbar {
             is_history,
             controls,
             win_s_sig,
-            view_mode_sig,
+            x_mode_sig,
+            y_reset_sig: _,
             trig_edge_sig,
             trig_lvl_sig,
             show_fft_sig,
@@ -249,13 +251,6 @@ impl ScopeToolbar {
                                 false,
                                 move |m| {
                                     scale_mode_sig.set(m);
-                                    if let ScopeViewMode::Free(mut free) =
-                                        view_mode_sig.get_untracked()
-                                    {
-                                        free.y_left = None;
-                                        free.y_right = None;
-                                        view_mode_sig.set(ScopeViewMode::Free(free));
-                                    }
                                 },
                             )),
                     )
@@ -303,12 +298,12 @@ impl ScopeToolbar {
                                         frozen_t_sig.set(None);
                                     }
                                     if !is_history && m == "single" {
-                                        view_mode_sig.set(ScopeViewMode::Follow);
+                                        x_mode_sig.set(ScopeXViewMode::Follow);
                                         paused_sig.set(false);
                                         frozen_t_sig.set(None);
                                     }
                                     if is_history && m == "normal" {
-                                        view_mode_sig.set(ScopeViewMode::Follow);
+                                        x_mode_sig.set(ScopeXViewMode::Follow);
                                     }
                                     trig_mode_sig.set(m);
                                 },
@@ -499,28 +494,29 @@ impl ScopeToolbar {
                         move |v| {
                             let span = v.max(MIN_TIME_SPAN_S);
                             win_s_sig.set(span);
-                            match view_mode_sig.get_untracked() {
-                                ScopeViewMode::Free(mut free) => {
-                                    let (lo, hi) = free.x.unwrap_or_else(|| {
+                            match x_mode_sig.get_untracked() {
+                                ScopeXViewMode::Free(cur_x) => {
+                                    let (lo, hi) = cur_x.unwrap_or_else(|| {
                                         let (doc, _, _) = time_plot_memo.get_untracked();
                                         doc.x_range()
                                     });
                                     let center = (lo + hi) * 0.5;
-                                    free.x = Some((center - span * 0.5, center + span * 0.5));
-                                    view_mode_sig.set(ScopeViewMode::Free(free));
+                                    x_mode_sig.set(ScopeXViewMode::Free(Some((
+                                        center - span * 0.5,
+                                        center + span * 0.5,
+                                    ))));
                                 }
                                 _ if is_history => {
                                     let (doc, _, _) = time_plot_memo.get_untracked();
                                     let (lo, hi) = doc.x_range();
                                     let center = (lo + hi) * 0.5;
-                                    view_mode_sig.set(ScopeViewMode::Free(ScopeFreeView {
-                                        x: Some((center - span * 0.5, center + span * 0.5)),
-                                        y_left: None,
-                                        y_right: None,
-                                    }));
+                                    x_mode_sig.set(ScopeXViewMode::Free(Some((
+                                        center - span * 0.5,
+                                        center + span * 0.5,
+                                    ))));
                                 }
                                 _ => {
-                                    view_mode_sig.set(ScopeViewMode::Follow);
+                                    x_mode_sig.set(ScopeXViewMode::Follow);
                                 }
                             }
                         },
@@ -529,8 +525,8 @@ impl ScopeToolbar {
                         let bf = Rc::clone(&bfit);
                         choice_bar_reactive(
                             move || {
-                                match view_mode_sig.get() {
-                                    ScopeViewMode::Free(_) => "free",
+                                match x_mode_sig.get() {
+                                    ScopeXViewMode::Free(_) => "free",
                                     _ => "all",
                                 }
                                 .to_owned()
@@ -541,36 +537,30 @@ impl ScopeToolbar {
                             move |mode| {
                                 if mode == "free" {
                                     if !matches!(
-                                        view_mode_sig.get_untracked(),
-                                        ScopeViewMode::Free(_)
+                                        x_mode_sig.get_untracked(),
+                                        ScopeXViewMode::Free(_)
                                     ) {
                                         let (plot, _, _) = time_plot_memo.get_untracked();
-                                        let has_pts =
-                                            plot.curves.iter().any(|c| !c.points.is_empty());
-                                        let layout =
-                                            plot.layout(time_chart_size.get_untracked(), None);
-                                        view_mode_sig.set(ScopeViewMode::Free(snapshot_free_view(
-                                            view_mode_sig.get_untracked(),
-                                            &layout,
-                                            has_pts,
-                                        )));
+                                        let (_, _, x0, x1) =
+                                            plot.x_bounds(time_chart_size.get_untracked(), None);
+                                        x_mode_sig.set(ScopeXViewMode::Free(Some((x0, x1))));
                                     }
                                 } else {
                                     let b = bf.borrow();
                                     if let (Some(a), Some(z)) = (b.front_time(), b.back_time()) {
                                         win_s_sig.set((z - a).max(MIN_TIME_SPAN_S));
                                     }
-                                    view_mode_sig.set(ScopeViewMode::All);
+                                    x_mode_sig.set(ScopeXViewMode::All);
                                 }
                             },
                         )
                     } else {
                         choice_bar_reactive(
                             move || {
-                                match view_mode_sig.get() {
-                                    ScopeViewMode::Free(_) => "free",
-                                    ScopeViewMode::Follow => "follow",
-                                    ScopeViewMode::All => "all",
+                                match x_mode_sig.get() {
+                                    ScopeXViewMode::Free(_) => "free",
+                                    ScopeXViewMode::Follow => "follow",
+                                    ScopeXViewMode::All => "all",
                                 }
                                 .to_owned()
                             },
@@ -580,23 +570,17 @@ impl ScopeToolbar {
                             move |mode| match mode.as_str() {
                                 "free" => {
                                     if !matches!(
-                                        view_mode_sig.get_untracked(),
-                                        ScopeViewMode::Free(_)
+                                        x_mode_sig.get_untracked(),
+                                        ScopeXViewMode::Free(_)
                                     ) {
                                         let (plot, _, _) = time_plot_memo.get_untracked();
-                                        let has_pts =
-                                            plot.curves.iter().any(|c| !c.points.is_empty());
-                                        let layout =
-                                            plot.layout(time_chart_size.get_untracked(), None);
-                                        view_mode_sig.set(ScopeViewMode::Free(snapshot_free_view(
-                                            view_mode_sig.get_untracked(),
-                                            &layout,
-                                            has_pts,
-                                        )));
+                                        let (_, _, x0, x1) =
+                                            plot.x_bounds(time_chart_size.get_untracked(), None);
+                                        x_mode_sig.set(ScopeXViewMode::Free(Some((x0, x1))));
                                     }
                                 }
-                                "all" => view_mode_sig.set(ScopeViewMode::All),
-                                _ => view_mode_sig.set(ScopeViewMode::Follow),
+                                "all" => x_mode_sig.set(ScopeXViewMode::All),
+                                _ => x_mode_sig.set(ScopeXViewMode::Follow),
                             },
                         )
                     })

@@ -356,19 +356,7 @@ pub struct ScopeEngine {
 
 impl ScopeEngine {
     pub fn new(max_points: usize, window_s: f64) -> Self {
-        let mut state = RtscopeDaemonState::new(max_points, window_s);
-        let shm_path = std::env::temp_dir()
-            .join("rtscope")
-            .join(format!("rtscope-samples-{}.shm", std::process::id()));
-        state.shm_writer = rt_shared::shm::ShmSampleRingWriter::create(
-            shm_path,
-            rt_shared::shm::DEFAULT_SHM_RING_ROWS,
-            rt_shared::shm::DEFAULT_SHM_MAX_STRIDE,
-        )
-        .ok();
-        Self {
-            inner: Arc::new(Mutex::new(state)),
-        }
+        Self::new_with_shm_path(max_points, window_s, None)
     }
 
     pub fn new_with_shm_path(

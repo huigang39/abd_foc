@@ -180,8 +180,8 @@ pub(super) fn build_driver_device_state(config: &Value) -> Value {
     );
 
     if crate::neo_pins::supported(config) {
-        enc_iface_opts.retain(|v| v["value"] == "USART2");
-        tq_iface_opts.retain(|v| v["value"] == "USART3");
+        enc_iface_opts.retain(|v| matches!(v["value"].as_str(), Some("USART2" | "USART3")));
+        tq_iface_opts.retain(|v| matches!(v["value"].as_str(), Some("USART2" | "USART3")));
         gate_iface_opts.retain(|v| v["value"] == "SPI2");
     } else if crate::neo_pins::is_yita(config) {
         gate_opts.retain(|v| v["value"] == "discrete");
@@ -478,8 +478,184 @@ pub(super) fn sync_torque_uart_bitrate(config: &mut Value, explicit_bps: Option<
     }
 }
 
+fn neo_canonical_uart_pins(instance: &str) -> Option<Value> {
+    match instance {
+        "USART2" => Some(json!({"TX": "PD5", "RX": "PD6", "DE": "PD4"})),
+        "USART3" => Some(json!({"TX": "PD8", "RX": "PD9", "DE": "PD12"})),
+        _ => None,
+    }
+}
+
+fn neo_other_uart(instance: &str) -> Option<&'static str> {
+    match instance {
+        "USART2" => Some("USART3"),
+        "USART3" => Some("USART2"),
+        _ => None,
+    }
+}
+
+fn bind_neo_sensor_uart(config: &mut Value, role: &str, target_inst: &str) -> bool {
+    if !matches!(role, "encoder" | "torque") || !matches!(target_inst, "USART2" | "USART3") {
+        return false;
+    }
+    let Some(target_pins) = neo_canonical_uart_pins(target_inst) else {
+        return false;
+    };
+    let (res_keys, other_keys, other_cap_key, default_prefix, display_name) = if role == "encoder" {
+        (
+            &["motorEncoderResource", "outputEncoderResource"][..],
+            &["torqueSensorResource"][..],
+            "torqueCapability",
+            "encoder-bus",
+            "编码器通信",
+        )
+    } else {
+        (
+            &["torqueSensorResource"][..],
+            &["motorEncoderResource", "outputEncoderResource"][..],
+            "encoderCapability",
+            "torque-bus",
+            "力矩传感器通信",
+        )
+    };
+    let cur_res_id = config["instances"]["hw-drivers"]["parameters"][res_keys[0]]
+        .as_str()
+        .unwrap_or("")
+        .to_owned();
+    let other_enabled = config["instances"]["hw-drivers"]["parameters"][other_cap_key] == "present";
+    let other_res_id = if other_enabled {
+        config["instances"]["hw-drivers"]["parameters"][other_keys[0]]
+            .as_str()
+            .unwrap_or("")
+            .to_owned()
+    } else {
+        String::new()
+    };
+
+    let mut cur_id_after = cur_res_id.clone();
+    let mut other_id_after = other_res_id.clone();
+    if let Some(arr) =
+        config["instances"]["hw-peripherals"]["parameters"]["resources"].as_array_mut()
+    {
+        let other_idx = if !other_res_id.is_empty() {
+            arr.iter()
+                .position(|r| r["id"].as_str() == Some(other_res_id.as_str()))
+        } else {
+            None
+        };
+        let cur_idx = if !cur_res_id.is_empty() {
+            arr.iter()
+                .position(|r| r["id"].as_str() == Some(cur_res_id.as_str()))
+        } else {
+            arr.iter().enumerate().find_map(|(i, r)| {
+                (Some(i) != other_idx
+                    && r["kind"].as_str() == Some("uart")
+                    && r["instance"].as_str() == Some(target_inst))
+                .then_some(i)
+            })
+        };
+        let cur_inst_before = cur_idx
+            .and_then(|i| arr[i]["instance"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        if cur_idx.is_some() && cur_inst_before == target_inst {
+            if let Some(ci) = cur_idx
+                && let Some(id) = arr[ci]["id"].as_str()
+            {
+                cur_id_after = id.to_owned();
+            }
+        } else {
+            let need_swap = other_idx
+                .is_some_and(|oi| arr[oi]["instance"].as_str() == Some(target_inst))
+                && Some(cur_idx) != Some(other_idx);
+            let fallback_other_inst = if matches!(cur_inst_before.as_str(), "USART2" | "USART3") {
+                cur_inst_before.as_str()
+            } else {
+                neo_other_uart(target_inst).unwrap_or("USART2")
+            };
+            let cur_pins_before = cur_idx
+                .and_then(|i| arr[i].get("pins").cloned())
+                .filter(|v| v.is_object())
+                .or_else(|| neo_canonical_uart_pins(fallback_other_inst));
+            let other_pins_before = other_idx
+                .and_then(|i| arr[i].get("pins").cloned())
+                .filter(|v| v.is_object());
+
+            if let Some(ci) = cur_idx {
+                let next_pins = if need_swap {
+                    other_pins_before.unwrap_or(target_pins.clone())
+                } else {
+                    target_pins.clone()
+                };
+                arr[ci]["instance"] = json!(target_inst);
+                arr[ci]["pins"] = next_pins;
+                if matches!(arr[ci]["id"].as_str(), Some("USART2" | "USART3")) {
+                    cur_id_after = format!("{default_prefix}-{}", target_inst.to_ascii_lowercase());
+                    arr[ci]["id"] = json!(cur_id_after);
+                } else if let Some(id) = arr[ci]["id"].as_str() {
+                    cur_id_after = id.to_owned();
+                }
+            } else {
+                cur_id_after = format!("{default_prefix}-{}", target_inst.to_ascii_lowercase());
+                arr.push(json!({
+                    "id": cur_id_after,
+                    "name": display_name,
+                    "kind": "uart",
+                    "instance": target_inst,
+                    "pins": target_pins,
+                    "settings": {
+                        "physical": "rs485",
+                        "parity": "none",
+                        "stopBits": "1"
+                    }
+                }));
+            }
+
+            if need_swap && let Some(oi) = other_idx {
+                let swap_pins = cur_pins_before
+                    .or_else(|| neo_canonical_uart_pins(fallback_other_inst))
+                    .unwrap_or_else(|| json!({}));
+                arr[oi]["instance"] = json!(fallback_other_inst);
+                arr[oi]["pins"] = swap_pins;
+                if matches!(arr[oi]["id"].as_str(), Some("USART2" | "USART3")) {
+                    let other_prefix = if role == "encoder" {
+                        "torque-bus"
+                    } else {
+                        "encoder-bus"
+                    };
+                    other_id_after = format!(
+                        "{other_prefix}-{}",
+                        fallback_other_inst.to_ascii_lowercase()
+                    );
+                    arr[oi]["id"] = json!(other_id_after);
+                }
+            }
+        }
+    }
+
+    for rk in res_keys {
+        config["instances"]["hw-drivers"]["parameters"][*rk] = json!(cur_id_after);
+    }
+    if other_enabled && !other_id_after.is_empty() {
+        for rk in other_keys {
+            config["instances"]["hw-drivers"]["parameters"][*rk] = json!(other_id_after);
+        }
+    }
+    let enc_bps = config["instances"]["hw-drivers"]["parameters"]["motorEncoderBitrate"].as_u64();
+    sync_encoder_uart_bitrate(config, enc_bps);
+    if config["instances"]["hw-drivers"]["parameters"]["torqueCapability"] == "present" {
+        let tq_bps =
+            config["instances"]["hw-drivers"]["parameters"]["torqueSensorBitrate"].as_u64();
+        sync_torque_uart_bitrate(config, tq_bps);
+    }
+    true
+}
+
 pub(super) fn bind_board_sensor_interface(config: &mut Value, role: &str, target_inst_or_id: &str) {
     if target_inst_or_id.trim().is_empty() {
+        return;
+    }
+    if crate::neo_pins::supported(config) && bind_neo_sensor_uart(config, role, target_inst_or_id) {
         return;
     }
     let mcu = config["target"]["mcu"]

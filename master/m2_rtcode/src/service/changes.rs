@@ -189,10 +189,6 @@ fn reconcile_configuration(cur: &mut Value, saved: &Value) {
             &mut cur["instances"]["algo-calibration"]["parameters"]["procedures"],
             &saved["instances"]["algo-calibration"]["parameters"]["procedures"],
         );
-        reorder_strings_like_saved(
-            &mut cur["instances"]["algo-calibration"]["parameters"]["enabledProcedures"],
-            &saved["instances"]["algo-calibration"]["parameters"]["enabledProcedures"],
-        );
         let cur_procs: Vec<String> =
             cur["instances"]["algo-calibration"]["parameters"]["procedures"]
                 .as_array()
@@ -266,6 +262,25 @@ fn reconcile_configuration(cur: &mut Value, saved: &Value) {
                     &[
                         "harmonicReducerTorqueRippleVelocityRadS",
                         "harmonicReducerTorqueRippleCurrentA",
+                    ],
+                );
+            }
+            let cur_tq_zero =
+                crate::deployment::calibration_faults::procedure_enabled(cur, "torque_zero");
+            let saved_tq_zero =
+                crate::deployment::calibration_faults::procedure_enabled(saved, "torque_zero");
+            if !cur_tq_zero
+                && !saved_tq_zero
+                && let Some(cal_params) =
+                    cur["instances"]["algo-calibration"]["parameters"].as_object_mut()
+            {
+                sync_keys_from_saved(
+                    cal_params,
+                    &saved_cal_params,
+                    &[
+                        "torqueZeroVelocityRadS",
+                        "torqueZeroTravelRad",
+                        "torqueZeroCurrentA",
                     ],
                 );
             }

@@ -9,7 +9,9 @@ typedef struct {
     uint32_t control_budget_us, reference_timeout_us, foc_budget_us, foc_max_overruns;
     uint32_t fault_warning_mask, fault_brake_mask;
     uint32_t encoder_model, encoder_baud, torque_baud, torque_model, motor_ntc_model;
+    uint32_t encoder_motor_bits, encoder_output_bits;
     uint32_t board_ntc_model, motor_fresh_timeout_us, output_fresh_timeout_us;
+    float motor_ntc_divider_ohm;
     uint32_t checksum_failure_us, torque_fresh_us, torque_checksum_us;
     uint32_t board_hardware_profile;
     uint32_t pwm_hz, deadtime_ns, adc_bits, adc_trigger_divider;
@@ -22,6 +24,9 @@ typedef struct {
     uint32_t gate_driver_model, gate_driver_enable_pin, gate_driver_enable_level;
     uint32_t gate_driver_spi_instance;
     uint32_t gate_driver_spi_sck, gate_driver_spi_nss, gate_driver_spi_mosi, gate_driver_spi_miso;
+    uint32_t gate_driver_source_high_ma, gate_driver_sink_high_ma;
+    uint32_t gate_driver_source_low_ma, gate_driver_sink_low_ma;
+    uint32_t gate_driver_deadtime_ns, gate_driver_vds_mv, gate_driver_deglitch_us;
     uint32_t encoder_uart_instance, encoder_uart_tx, encoder_uart_rx, encoder_uart_de;
     uint32_t torque_uart_instance, torque_uart_tx, torque_uart_rx, torque_uart_de;
     bool encoder_enabled;

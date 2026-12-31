@@ -916,6 +916,10 @@ fn is_tuning_sdo(entry: &Value) -> bool {
                 | 0x4204
                 | 0x4205
                 | 0x420C
+                | 0x420D
+                | 0x420E
+                | 0x420F
+                | 0x4210
                 | 0x3104
                 | 0x4302
                 | 0x4303
@@ -968,9 +972,9 @@ fn sdo_reboot_notice(connected: bool, full: &Value) -> Option<&'static str> {
         }
     }
     if has_staged {
-        Some("SDO 需写入并重启生效")
+        Some("SDO 需保存并重启生效")
     } else if has_saved_pending {
-        Some("SDO 已写入, 重启后生效")
+        Some("SDO 已保存, 重启后生效")
     } else {
         None
     }
@@ -1233,12 +1237,12 @@ mod tests {
                 }
             ]
         });
-        assert_eq!(sdo_reboot_notice(true, &full), Some("SDO 需写入并重启生效"));
+        assert_eq!(sdo_reboot_notice(true, &full), Some("SDO 需保存并重启生效"));
         full["sdoEntries"][0]["savedValue"] = json!(1.0);
         full["sdoEntries"][0]["modified"] = json!(false);
         assert_eq!(
             sdo_reboot_notice(true, &full),
-            Some("SDO 已写入, 重启后生效")
+            Some("SDO 已保存, 重启后生效")
         );
         full["sdoEntries"][0]["activeValue"] = json!(1.0);
         assert_eq!(sdo_reboot_notice(true, &full), None);

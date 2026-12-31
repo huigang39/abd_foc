@@ -53,6 +53,9 @@ pub struct RtscopeDaemonState {
     pub visible_channels: Vec<String>,
     pub channel_version: u64,
     pub ingest_channels: Vec<String>,
+    pub(super) channel_index: std::collections::HashMap<String, usize>,
+    pub(super) cached_ingest_version: u64,
+    pub(super) cached_ingest_cols: Vec<usize>,
     pub channel_units: BTreeMap<String, String>,
     pub ingest_seq: u64,
     pub user_customized_channels: bool,
@@ -116,6 +119,9 @@ impl RtscopeDaemonState {
             visible_channels: Vec::new(),
             channel_version: 0,
             ingest_channels: Vec::new(),
+            channel_index: std::collections::HashMap::new(),
+            cached_ingest_version: 0,
+            cached_ingest_cols: Vec::new(),
             channel_units: BTreeMap::new(),
             ingest_seq: 0,
             user_customized_channels: false,
@@ -180,6 +186,9 @@ impl RtscopeDaemonState {
         {
             self.reset_capture();
             self.channels.clear();
+            self.channel_index.clear();
+            self.cached_ingest_cols.clear();
+            self.cached_ingest_version = 0;
             self.tabs = Self::default_tabs();
             self.active_tab = "main".into();
             self.paused = false;
@@ -192,6 +201,9 @@ impl RtscopeDaemonState {
             self.last_export_path = None;
         } else if self.profile.is_none() && self.samples.is_empty() {
             self.channels.clear();
+            self.channel_index.clear();
+            self.cached_ingest_cols.clear();
+            self.cached_ingest_version = 0;
         }
         let mut new_tabs = Vec::new();
         for pt in &prof.preset_tabs {
@@ -287,6 +299,29 @@ impl RtscopeDaemonState {
                 hidden: found.hidden,
             };
         }
+        if let Some((label, unit, color, axis_group, dashed)) = match id {
+            "zhifang_position_deg" => Some(("台架位置", "deg", "#0284c7", "position", false)),
+            "zhifang_speed_rpm" => Some(("台架速度", "rpm", "#059669", "velocity", false)),
+            "zhifang_torque_nm" => Some(("台架力矩", "N·m", "#d97706", "torque", false)),
+            "zhifang_target_pos_deg" => Some(("台架目标位置", "deg", "#38bdf8", "position", true)),
+            "zhifang_target_spd_rpm" => Some(("台架目标速度", "rpm", "#34d399", "velocity", true)),
+            "zhifang_target_torq_nm" => Some(("台架目标力矩", "N·m", "#fbbf24", "torque", true)),
+            "zhifang_load_enabled" => Some(("台架负载使能", "", "#6366f1", "state", false)),
+            "zhifang_cylinder_locked" => Some(("台架气缸锁死", "", "#ef4444", "state", false)),
+            _ => None,
+        } {
+            return ResolvedChannelMeta {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                group: "志方台架".to_owned(),
+                unit: unit.to_owned(),
+                color: color.to_owned(),
+                axis_group: axis_group.to_owned(),
+                default_visible: false,
+                dashed,
+                hidden: false,
+            };
+        }
         ResolvedChannelMeta {
             id: id.to_owned(),
             label: id.to_owned(),
@@ -306,7 +341,13 @@ impl RtscopeDaemonState {
         {
             return g.title.clone();
         }
-        "幅值".to_owned()
+        match group {
+            "position" => "位置".to_owned(),
+            "velocity" => "速度".to_owned(),
+            "torque" => "力矩".to_owned(),
+            "state" => "状态".to_owned(),
+            _ => "幅值".to_owned(),
+        }
     }
 
     fn is_hidden_channel(&self, id: &str, idx: usize) -> bool {

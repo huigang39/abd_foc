@@ -17,22 +17,23 @@ pub(crate) fn canonical_child_rank(mod_id: &str, kind: &str) -> usize {
         ("algo-compensator", "friction") => 0,
         ("algo-compensator", "harmonic_reducer_torque_harmonic") => 1,
         ("algo-compensator", "torque_thermal_gradient") => 2,
-        ("algo-compensator", "vibration_damping") => 3,
-        ("algo-compensator", "angle_delay") => 4,
-        ("algo-compensator", "current_calibration") => 5,
+        ("algo-compensator", "angle_delay") => 3,
+        ("algo-compensator", "current_calibration") => 4,
         ("algo-filter", "temperature_low_pass") => 0,
         ("algo-filter", "load_torque_low_pass") => 1,
         ("algo-filter", "harmonic_reducer_load_torque_motor_velocity_notch") => 2,
         ("algo-observer", "flux") => 0,
         ("algo-observer", "smo") => 1,
-        ("algo-observer", "torque_dob") => 2,
         _ => 99,
     }
 }
 
 pub(crate) fn normalize_module_children(mod_id: &str, children: &mut Vec<Value>) {
+    if mod_id == "algo-observer" {
+        children.retain(|c| c["type"].as_str() != Some("torque_dob"));
+    }
     if mod_id == "algo-compensator" {
-        children.retain(|c| c["type"].as_str() != Some("cogging"));
+        children.retain(|c| !matches!(c["type"].as_str(), Some("cogging" | "vibration_damping")));
         for child in children.iter_mut() {
             if child["type"].as_str() == Some("friction") {
                 child["name"] = json!("摩擦与齿槽补偿");
@@ -118,6 +119,7 @@ const MOTOR_REQUIRED_NULLABLE: &[&str] = &[
 ];
 
 const REDUCER_KEYS: &[&str] = &[
+    "type",
     "ratio",
     "efficiency",
     "backlashArcmin",

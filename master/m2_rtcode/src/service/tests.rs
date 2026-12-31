@@ -45,7 +45,7 @@ fn fault_views_share_selector_order_without_rewriting_rules() {
         .filter(|o| o["group"] == "温度")
         .map(|o| o["value"].as_str().unwrap())
         .collect();
-    assert_eq!(temps, ["motor_overtemperature", "inverter_overtemperature"]);
+    assert_eq!(temps, ["inverter_overtemperature", "motor_overtemperature"]);
     let hardware: Vec<_> = faults
         .iter()
         .filter(|o| o["group"] == "硬件")
@@ -137,9 +137,16 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
     let mut service = ProjectService::new(root, Some(&project)).unwrap();
     let doc = service.build_project_state();
     let options = configuration::items(&doc["availableOptions"]["faults"]);
+    assert!(options.iter().all(|o| {
+        o["codeHex"].is_string() && o["tooltip"].as_str().is_some_and(|t| !t.is_empty())
+    }));
     let detailed: Vec<_> = options
         .iter()
-        .filter(|o| o["codeHex"].is_string())
+        .filter(|o| {
+            o["value"]
+                .as_str()
+                .is_some_and(|v| v.starts_with("calibration_"))
+        })
         .collect();
     assert_eq!(detailed.len(), 54);
     assert!(!options.iter().any(|o| o["value"] == "sensorless"));
@@ -169,9 +176,9 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
             "无感控制",
             "编码器校准",
             "电角度零位校准",
-            "力矩传感器零位校准",
+            "摩擦与齿槽辨识",
             "谐波减速机力矩倍频辨识",
-            "摩擦与齿槽辨识"
+            "力矩传感器零位校准"
         ]
     );
     let encoder: Vec<_> = detailed
@@ -181,7 +188,7 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
         .collect();
     assert_eq!(
         encoder,
-        ["0x0408", "0x0409", "0x040A", "0x040B", "0x040C", "0x040D"]
+        ["0xFF01", "0xFF02", "0xFF03", "0xFF04", "0xFF05", "0xFF06"]
     );
     let gw_encoder: Vec<_> = detailed
         .iter()
@@ -191,7 +198,7 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
     assert_eq!(
         gw_encoder,
         [
-            "0x0401", "0x0402", "0x0403", "0x0404", "0x0405", "0x0406", "0x0407"
+            "0xFF11", "0xFF12", "0xFF13", "0xFF14", "0xFF15", "0xFF16", "0xFF17"
         ]
     );
     let encoder_order: Vec<_> = detailed
@@ -202,8 +209,8 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
     assert_eq!(
         encoder_order,
         [
-            "0x0408", "0x0409", "0x040A", "0x040B", "0x040C", "0x040D", "0x0401", "0x0402",
-            "0x0403", "0x0404", "0x0405", "0x0406", "0x0407"
+            "0xFF01", "0xFF02", "0xFF03", "0xFF04", "0xFF05", "0xFF06", "0xFF11", "0xFF12",
+            "0xFF13", "0xFF14", "0xFF15", "0xFF16", "0xFF17"
         ]
     );
     assert!(doc.get("softwareFaultRows").is_none() && doc.get("calibrationFaultRows").is_none());
@@ -213,7 +220,7 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
             .iter()
             .map(|r| r["codeHex"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["0x0308", "0x0309", "0x030A", "0x030B"]
+        ["0x6201", "0x6202", "0x6203", "0x6204"]
     );
     assert_eq!(detailed.len() - software.len(), 50);
     for o in &detailed {
@@ -256,12 +263,12 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
         assert!(row["reason"].as_str().is_some_and(|s| !s.is_empty()));
     }
     for (hex, action, recovery) in [
-        ("0x0407", "stop", "command"),
-        ("0x040D", "warning", "command"),
-        ("0x0506", "brake", "command"),
-        ("0x0507", "none", "command"),
-        ("0x0508", "stop", "power_cycle"),
-        ("0x0603", "brake", "power_cycle"),
+        ("0xFF17", "stop", "command"),
+        ("0xFF06", "warning", "command"),
+        ("0xFF86", "brake", "command"),
+        ("0xFF87", "none", "command"),
+        ("0xFF88", "stop", "power_cycle"),
+        ("0xFF43", "brake", "power_cycle"),
     ] {
         let row = rules.iter().find(|row| row["codeHex"] == hex).unwrap();
         assert!(row.get("severityUi").is_none());
@@ -270,7 +277,7 @@ fn calibration_policies_are_independent_and_survive_project_roundtrip() {
             "action":action, "recovery":recovery}))
             .unwrap();
     }
-    selected.retain(|o| o != "calibration_0509");
+    selected.retain(|o| o != "calibration_ff89");
     service
         .apply_mutation(&json!({"op":"set_selected_faults","kinds":selected}))
         .unwrap();
@@ -303,7 +310,7 @@ fn sensorless_policies_are_independent_of_encoder_calibration() {
     .unwrap();
     let mut service = ProjectService::new(root, Some(&project)).unwrap();
     let mut selected = service.build_project_state()["selectedFaultKinds"].clone();
-    for kind in ["calibration_040b", "calibration_0308", "calibration_0309"] {
+    for kind in ["calibration_ff04", "calibration_6201", "calibration_6202"] {
         selected.as_array_mut().unwrap().push(json!(kind));
     }
     service
@@ -311,17 +318,15 @@ fn sensorless_policies_are_independent_of_encoder_calibration() {
         .unwrap();
     let cal = &mut service.configuration["instances"]["algo-calibration"]["parameters"];
     cal["nonlinearSource"] = json!("forced");
-    for key in ["procedures", "enabledProcedures"] {
-        cal[key]
-            .as_array_mut()
-            .unwrap()
-            .retain(|v| v != "motor_encoder_nonlinear");
-    }
+    cal["procedures"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|v| v != "motor_encoder_nonlinear");
     let state = service.build_project_state();
     for key in ["/faultRows", "/availableOptions/faults"] {
         let rows = configuration::items(state.pointer(key).unwrap());
-        assert!(!rows.iter().any(|r| r["codeHex"] == "0x040B"));
-        for code in ["0x0308", "0x0309"] {
+        assert!(!rows.iter().any(|r| r["codeHex"] == "0xFF04"));
+        for code in ["0x6201", "0x6202"] {
             assert!(rows.iter().any(|r| r["codeHex"] == code
                 && r["group"] == "软件"
                 && r["subgroup"] == "无感控制"));
@@ -353,11 +358,11 @@ fn sensorless_fault_policies_gate_the_selected_startup_method() {
         if matches!(
             rule["detection"]["kind"].as_str(),
             Some(
-                "calibration_0308"
-                    | "calibration_0309"
-                    | "calibration_030a"
-                    | "calibration_030b"
-                    | "calibration_030c"
+                "calibration_6201"
+                    | "calibration_6202"
+                    | "calibration_6203"
+                    | "calibration_6204"
+                    | "calibration_6205"
             )
         ) {
             rule["action"] = json!("brake");
@@ -380,11 +385,11 @@ fn sensorless_fault_policies_gate_the_selected_startup_method() {
                 .any(|f| f["kind"] == "sensorless")
         );
         for (i, kind) in [
-            (0x01usize, "calibration_0308"),
-            (0x02, "calibration_0309"),
-            (0x03, "calibration_030a"),
-            (0x04, "calibration_030b"),
-            (0x05, "calibration_030c"),
+            (0x01usize, "calibration_6201"),
+            (0x02, "calibration_6202"),
+            (0x03, "calibration_6203"),
+            (0x04, "calibration_6204"),
+            (0x05, "calibration_6205"),
         ] {
             assert_eq!(
                 actual["config"]["calibration_fault_policy"][i],
@@ -650,11 +655,104 @@ fn loop_tables_use_selected_controller_fields_and_put_dividers_first() {
     assert_eq!(closed_loop["label"], "力矩闭环");
     assert_eq!(closed_loop["type"], "boolean");
     assert_eq!(closed_loop["value"], false);
+    assert_ne!(closed_loop["disabled"], true);
+    let closed_loop_only = [
+        "torqueKt",
+        "torqueKs",
+        "torqueKv",
+        "torqueSlewNmS",
+        "torqueReferenceCutoffHz",
+        "torqueMeasurementCutoffHz",
+        "torqueRateCutoffHz",
+        "torqueVelocityCutoffHz",
+        "torqueOutputVelocityCutoffHz",
+        "torqueDobGain",
+        "torqueDobCutoffHz",
+        "torqueDobSlewNmS",
+        "torqueDobLimitNm",
+    ];
+    for key in closed_loop_only {
+        let p = control.iter().find(|p| p["key"] == key).unwrap();
+        assert_eq!(
+            p["disabled"], true,
+            "{key} should be disabled when torqueClosedLoop is false"
+        );
+    }
+    for key in ["torqueDivider", "torqueClosedLoop", "torqueLimitNm"] {
+        let p = control.iter().find(|p| p["key"] == key).unwrap();
+        assert_ne!(
+            p["disabled"], true,
+            "{key} should stay active when torqueClosedLoop is false"
+        );
+    }
     let torque_limit = control
         .iter()
         .find(|p| p["key"] == "torqueLimitNm")
         .unwrap();
     assert_eq!(torque_limit["label"], "力矩限幅");
+    state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/instances/algo-control/parameters/torqueClosedLoop",
+            "value": true
+        }))
+        .unwrap();
+    let enabled_cat = state.build_localized_module_catalog();
+    let enabled_ctrl = configuration::items(
+        &enabled_cat
+            .iter()
+            .find(|m| m["id"] == "algo-control")
+            .unwrap()["params"],
+    );
+    for key in closed_loop_only {
+        let p = enabled_ctrl.iter().find(|p| p["key"] == key).unwrap();
+        assert_ne!(
+            p["disabled"], true,
+            "{key} should enable when torqueClosedLoop is true"
+        );
+    }
+    state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/instances/hw-drivers/parameters/outputEncoderCapability",
+            "value": "absent"
+        }))
+        .unwrap();
+    let single_enc_cat = state.build_localized_module_catalog();
+    let single_enc_ctrl = configuration::items(
+        &single_enc_cat
+            .iter()
+            .find(|m| m["id"] == "algo-control")
+            .unwrap()["params"],
+    );
+    assert_eq!(
+        single_enc_ctrl
+            .iter()
+            .find(|p| p["key"] == "torqueOutputVelocityCutoffHz")
+            .unwrap()["disabled"],
+        true
+    );
+    assert_ne!(
+        single_enc_ctrl
+            .iter()
+            .find(|p| p["key"] == "torqueVelocityCutoffHz")
+            .unwrap()["disabled"],
+        true
+    );
+    state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/instances/hw-drivers/parameters/outputEncoderCapability",
+            "value": "present"
+        }))
+        .unwrap();
+    state
+        .apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": "/instances/algo-control/parameters/torqueClosedLoop",
+            "value": false
+        }))
+        .unwrap();
     for spec in configuration::items(&configuration::catalog()["motionLoops"]) {
         let divider = format!("{}Divider", configuration::string(&spec["id"]));
         let start = keys.iter().position(|key| *key == divider).unwrap();
@@ -691,7 +789,7 @@ fn loop_tables_use_selected_controller_fields_and_put_dividers_first() {
     let control = catalog.iter().find(|m| m["id"] == "algo-control").unwrap();
     assert!(!configuration::items(&control["params"]).iter().any(|p| {
         let key = configuration::string(&p["key"]);
-        key.starts_with("torque") || key.starts_with("vibrationDamping")
+        key.starts_with("torque")
     }));
 }
 
@@ -752,23 +850,41 @@ fn configuration_rows_and_firmware_use_the_same_sdo_indices() {
         ("torqueClosedLoop", "0x4202"),
         ("torqueKt", "0x4203"),
         ("torqueKv", "0x4205"),
-        ("torqueLimitNm", "0x420C"),
+        ("torqueDobGain", "0x420C"),
+        ("torqueDobCutoffHz", "0x420D"),
+        ("torqueDobSlewNmS", "0x420E"),
+        ("torqueDobLimitNm", "0x420F"),
+        ("torqueLimitNm", "0x4210"),
         ("pdDivider", "0x4301"),
         ("velocityDivider", "0x4401"),
-        ("positionDivider", "0x4502"),
+        ("positionDivider", "0x4501"),
+        ("positionFullClosedLoop", "0x4502"),
     ] {
         let row = controls.iter().find(|p| p["key"] == key).unwrap();
         assert_eq!(row["sdoIndex"], expected);
     }
     let tl_preview = preview.iter().find(|p| p["index"] == "0x4202").unwrap();
     assert_eq!(tl_preview["value"], 0);
-    let lim_preview = preview.iter().find(|p| p["index"] == "0x420C").unwrap();
+    let lim_preview = preview.iter().find(|p| p["index"] == "0x4210").unwrap();
     assert_eq!(lim_preview["label"], "力矩限幅");
-    for div_idx in ["0x4201", "0x4301", "0x4401", "0x4502"] {
+    for div_idx in ["0x4201", "0x4301", "0x4401", "0x4501"] {
         let row = preview.iter().find(|p| p["index"] == div_idx).unwrap();
         assert_eq!(row["options"]["1"], "1", "{div_idx}");
     }
-    let cs = configuration::items(&module("algo-compensator")["children"]);
+    state
+        .apply_mutation(&json!({
+            "op": "set_compiled_children",
+            "moduleId": "algo-compensator",
+            "types": ["friction", "harmonic_reducer_torque_harmonic", "torque_thermal_gradient"]
+        }))
+        .unwrap();
+    let refreshed = state.build_project_state();
+    let cs = configuration::items(
+        &configuration::items(&refreshed["moduleCatalog"])
+            .iter()
+            .find(|m| m["id"] == "algo-compensator")
+            .unwrap()["children"],
+    );
     let field = |kind: &str, key: &str| {
         let node = cs.iter().find(|c| c["type"] == kind).unwrap();
         configuration::items(&node["fields"])
@@ -777,8 +893,8 @@ fn configuration_rows_and_firmware_use_the_same_sdo_indices() {
             .unwrap()
     };
     for (kind, key, value) in [
-        ("vibration_damping", "velocityGain", 7.5),
-        ("vibration_damping", "limitNm", 7.0),
+        ("torque_thermal_gradient", "gain", 2.5),
+        ("torque_thermal_gradient", "limitNm", 3.0),
     ] {
         let row = field(kind, key);
         let index = row["sdoIndex"].as_str().unwrap();
@@ -795,17 +911,17 @@ fn configuration_rows_and_firmware_use_the_same_sdo_indices() {
     }
     let features =
         &mut state.configuration["instances"]["algo-compensator"]["parameters"]["children"];
-    let vib = features
+    let thermal = features
         .as_array_mut()
         .unwrap()
         .iter_mut()
-        .find(|c| c["type"] == "vibration_damping")
+        .find(|c| c["type"] == "torque_thermal_gradient")
         .unwrap();
-    vib["enabled"] = json!(false);
+    thermal["enabled"] = json!(false);
     let updated = state.build_project_state();
     let rows = configuration::items(&updated["sdoPreview"]);
     assert!(!rows.is_empty());
-    assert!(!rows.iter().any(|r| r["group"] == "振动抑制"));
+    assert!(!rows.iter().any(|r| r["group"] == "力矩传感器热梯度补偿"));
     assert!(rows.iter().any(|r| r["index"] == "0x4201"));
 }
 
@@ -898,7 +1014,7 @@ fn temperature_filter_inputs_round_trip_to_independent_firmware_parameters() {
     let fields = configuration::items(&filter["fields"]);
     assert_eq!(fields.len(), 2);
     for (field, key, label, index, hz) in [
-        (&fields[0], "motorCutoffHz", "电机", "0x8101", 1.0),
+        (&fields[0], "motorCutoffHz", "电机", "0x8101", 0.8),
         (&fields[1], "boardCutoffHz", "驱动板", "0x8102", 2.0),
     ] {
         assert_eq!(field["key"], key);
@@ -913,13 +1029,13 @@ fn temperature_filter_inputs_round_trip_to_independent_firmware_parameters() {
     configuration::normalize_project(&mut reopened);
     let view = crate::build_view(&reopened);
     let generated = crate::generator::foc::configuration(&view).unwrap();
-    assert_eq!(generated["config"]["motor_temperature_filter_us"], 159155);
-    assert_eq!(generated["config"]["inverter_temperature_filter_us"], 79577);
+    assert_eq!(generated["config"]["motor_temperature_cutoff_hz"], 0.8);
+    assert_eq!(generated["config"]["inverter_temperature_cutoff_hz"], 2.0);
     let preview = rtlink_profile::runtime_preview(&view);
     let profile = rtlink_profile::build_rtlink_profile(&view, None);
-    for (index, hz) in [("0x8101", 1.0), ("0x8102", 2.0)] {
+    for (index, hz) in [("0x8101", 0.8), ("0x8102", 2.0)] {
         let row = preview.iter().find(|row| row["index"] == index).unwrap();
-        assert!((row["value"].as_f64().unwrap() - hz).abs() < 0.0001);
+        assert_eq!(row["value"].as_f64().unwrap(), hz);
         let binding = format!("{index}:0x00");
         let entry = configuration::items(&profile["sdo"])
             .iter()
@@ -1015,20 +1131,9 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
     assert!(!filter_children.contains(&json!("inverter_temperature_low_pass")));
 
     let obs_opts = st["availableOptions"]["observer"].as_array().unwrap();
-    assert_eq!(obs_opts.len(), 2);
+    assert_eq!(obs_opts.len(), 1);
     assert_eq!(obs_opts[0]["value"], "sensorless");
     assert_eq!(obs_opts[0]["label"], "无感控制");
-    let dob = obs_opts
-        .iter()
-        .find(|o| o["value"] == "torque_dob")
-        .unwrap();
-    assert_eq!(dob["disabled"], true);
-    assert!(
-        dob["disabledReason"]
-            .as_str()
-            .unwrap()
-            .contains("力矩传感器")
-    );
     let comp_opts = st["availableOptions"]["compensator"].as_array().unwrap();
     assert!(!comp_opts.iter().any(|o| o["value"] == "cogging"));
     let fric_comp = comp_opts.iter().find(|o| o["value"] == "friction").unwrap();
@@ -1128,8 +1233,15 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
             .unwrap_or_else(|e| panic!("project.mutate failed for {m_params}: {e}"));
     }
     let updated = state.build_project_state();
-    assert_eq!(updated["currentLoopExtras"]["angleDelayEnabled"], true);
-    assert_eq!(updated["currentLoopExtras"]["angleDelayCycles"], 1.8);
+    assert_eq!(
+        updated["configuration"]["instances"]["algo-compensator"]["parameters"]["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["type"] == "angle_delay")
+            .unwrap()["parameters"]["delayCycles"],
+        1.8
+    );
     assert_eq!(updated["currentSamplingExtras"]["captureOnEnable"], true);
     assert_eq!(updated["driverDevices"]["encoderBitrate"], 2_500_000);
     let enc_lbls: Vec<&str> = updated["driverDevices"]["encoderOptions"]
@@ -1145,7 +1257,7 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
         .iter()
         .filter_map(|o| o["label"].as_str())
         .collect();
-    assert_eq!(tq_lbls, vec!["坤维", "星汇", "蓝点", "三木禾"]);
+    assert_eq!(tq_lbls, vec!["坤维", "蓝点", "三木禾"]);
     assert!(
         updated["observerSelections"]
             .as_array()
@@ -1243,16 +1355,16 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
         "apply_board_preset",
         "apply_actuator_preset",
         "open_workspace_project",
-        "toggle_module",
-        "toggle_child",
         "set_compiled_children",
         "set_communication_selection",
         "set_canfd_config",
         "set_board_ntc",
+        "set_motor_ntc_divider",
         "set_observer_selections",
         "set_sensorless_param",
         "set_sensorless_child_param",
         "set_encoder_bitrate",
+        "set_encoder_bits",
         "set_torque_bitrate",
         "set_angle_delay",
         "set_current_offset_cal",
@@ -1269,13 +1381,9 @@ fn sdo_entries_strictly_mirror_configuration_cards_and_prerequisites() {
         "set_actuator_sensors",
         "apply_driver_device",
         "bind_sensor_interface",
-        "set_flash_mode",
-        "set_flash_single",
         "set_flash_start",
         "set_flash_end",
         "rescan_toolchains",
-        "set_codebase",
-        "set_sdk",
         "check_components",
         "update_component",
         "reload_schemas",
@@ -1359,9 +1467,8 @@ fn blank_project_configures_yita_100p_c_field_by_field_with_zero_errors() {
         json!({"op": "set_schedule_task_freq", "taskId": "diagnostics", "frequencyHz": 1000.0}),
         json!({"op": "set_schedule_task_freq", "taskId": "control", "frequencyHz": 4000.0}),
         json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/controlLoops", "value": ["velocity", "position", "pd"]}),
-        json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/positionFeedback", "value": "motor_reduction"}),
-        json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/velocityFeedback/motor_reduction/method", "value": "pll"}),
-        json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/velocityFeedback/motor_reduction/bandwidthHz", "value": 159.0}),
+        json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/velocityFeedbackMethod", "value": "pll"}),
+        json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/velocityFeedbackBandwidthHz", "value": 159.0}),
         json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/velocityKp", "value": 7.0}),
         json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/velocityKi", "value": 10.0}),
         json!({"op": "set_pointer", "pointer": "/instances/algo-control/parameters/positionKp", "value": 15.0}),
@@ -1414,13 +1521,10 @@ fn blank_project_configures_yita_100p_c_field_by_field_with_zero_errors() {
 }
 
 #[test]
-fn all_sixteen_neo_actuators_pair_cleanly_from_blank_project() {
+fn all_neo_actuators_pair_cleanly_from_blank_project() {
     let root = crate::workspace_root();
     let generator = crate::generator::Generator::with_assets(&root, &root);
     let neo_ids = [
-        "neo_45e",
-        "neo_45h",
-        "neo_50e",
         "neo_55h_kw",
         "neo_55h_ld",
         "neo_55h_smh",
@@ -1430,19 +1534,15 @@ fn all_sixteen_neo_actuators_pair_cleanly_from_blank_project() {
         "neo_75h_kw",
         "neo_75h_ld",
         "neo_75h_smh",
-        "neo_80e",
-        "neo_95e",
-        "neo_95e_mini",
-        "neo_125e",
     ];
 
     let mut state = ProjectService::new(root, None).expect("init serve state");
     state.new_project();
     state
-        .apply_mutation(&json!({"op": "apply_board_preset", "presetId": "neo"}))
-        .expect("apply neo board preset");
+        .apply_mutation(&json!({"op": "apply_board_preset", "presetId": "fftai"}))
+        .expect("apply fftai board preset");
     let base = state.build_project_state();
-    assert_eq!(base["project"]["board"]["id"], "neo");
+    assert_eq!(base["project"]["board"]["id"], "fftai");
     assert_eq!(base["boardPresetId"], "driver-0");
 
     for act_id in neo_ids {
@@ -1598,7 +1698,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
         .unwrap();
     for (name, torque) in [
         ("YITA_100P_C", false),
-        ("NEO_125E", false),
+        ("NEO_55H_LD", true),
         ("NEO_75H_KW", true),
     ] {
         let proj = root.join(format!("projects/{name}/{name}.rtcode.json"));
@@ -1625,7 +1725,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
         }
         if name == "YITA_100P_C" {
             for id in [
-                0x5102, 0x4401, 0x4502, 0x4301, 0xD101, 0xD102, 0xD201, 0xD202, 0xD203, 0xD204,
+                0x5102, 0x4401, 0x4501, 0x4301, 0xD101, 0xD102, 0xD201, 0xD202, 0xD203, 0xD204,
                 0xD205, 0xD206,
             ]
             .into_iter()
@@ -1651,23 +1751,11 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
             }
             for id in 0x8301..=0x8309 {
                 assert!(
-                    !rows.iter().any(|e| e["sdoId"] == id),
-                    "{name} unexpected notch SDO {id:#x}"
+                    rows.iter().any(|e| e["sdoId"] == id),
+                    "{name} missing default notch SDO {id:#x}"
                 );
             }
-            let mut notch_state = ProjectService::new(root.to_path_buf(), Some(&proj)).unwrap();
-            let notch_doc = notch_state
-                .apply_mutation(&json!({
-                    "op": "set_compiled_children",
-                    "moduleId": "algo-filter",
-                    "types": [
-                        "temperature_low_pass",
-                        "load_torque_low_pass",
-                        "harmonic_reducer_load_torque_motor_velocity_notch"
-                    ]
-                }))
-                .unwrap();
-            let filter_mod = notch_doc["moduleCatalog"]
+            let filter_mod = doc["moduleCatalog"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -1692,6 +1780,24 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
                     "0x8309"
                 ]
             );
+            let mut notch_state = ProjectService::new(root.to_path_buf(), Some(&proj)).unwrap();
+            let without_notch = notch_state
+                .apply_mutation(&json!({
+                    "op": "set_compiled_children",
+                    "moduleId": "algo-filter",
+                    "types": [
+                        "temperature_low_pass",
+                        "load_torque_low_pass"
+                    ]
+                }))
+                .unwrap();
+            let without_rows = without_notch["sdoPreview"].as_array().unwrap();
+            for id in 0x8301..=0x8309 {
+                assert!(
+                    !without_rows.iter().any(|e| e["sdoId"] == id),
+                    "{name} unexpected notch SDO {id:#x} after disabling notch"
+                );
+            }
             assert_eq!(
                 doc["sdoFieldIndices"]["$code/driverDevices/encoderDeviceId"],
                 "0x1301"
@@ -1713,9 +1819,7 @@ fn offline_parameters_follow_compiled_features_and_are_read_only() {
         for row in rows {
             assert!(!matches!(
                 row["sdoId"].as_u64(),
-                Some(
-                    0x9306 | 0x9307 | 0x9403 | 0x9404 | 0x9501 | 0x9502 | 0xDF01 | 0xE201..=0xE403
-                )
+                Some(0x9306 | 0x9307 | 0x9403 | 0x9404 | 0xDF01 | 0xE201..=0xE403)
             ));
             if row["type"] != "bool" {
                 let value = row["value"].as_f64().unwrap();
@@ -1844,7 +1948,8 @@ fn programming_profile_matches_the_compiler_input_and_tracks_unsaved_edits() {
 #[test]
 fn board_menu_shows_concrete_models_with_mcu_and_gate_driver() {
     let choices = build_board_preset_list();
-    assert!(!choices.iter().any(|item| item["value"] == "neo"));
+    assert!(!choices.iter().any(|item| item["value"] == "fftai"));
+    assert!(!choices.iter().any(|item| item["value"] == "ytd-hpm5e3y"));
     for suffix in ["_kw", "_ld", "_smh"] {
         assert!(
             !choices
@@ -1853,20 +1958,35 @@ fn board_menu_shows_concrete_models_with_mcu_and_gate_driver() {
             "unexpected suffixed board preset for {suffix}"
         );
     }
+    for removed in [
+        "neo_45e",
+        "neo_45h",
+        "neo_50e",
+        "neo_95e",
+        "neo_95e_mini",
+        "neo_125e",
+    ] {
+        assert!(
+            !choices.iter().any(|item| item["value"] == removed),
+            "unexpected removed board preset {removed}"
+        );
+    }
     for (id, note) in [
         ("driver-0", ""),
-        ("neo_55h", "STM32H745 · DRV8353S"),
-        ("neo_65h", "STM32H745 · DRV8353S"),
-        ("neo_75h", "STM32H745 · 分立驱动"),
-        ("neo_80e_gan", "STM32H745 · 分立驱动"),
-        ("psc3-igan", "PSC3M5 · 分立驱动"),
-        ("ytd-hpm5e3y", "HPM5E3Y · 分立驱动"),
+        ("neo_55h", "NEO"),
+        ("neo_65h", "NEO"),
+        ("neo_75h", "NEO"),
+        ("neo_80e", "NEO"),
+        ("neo_80e_gan", "NEO"),
+        ("yita_50p_c", "YITA"),
+        ("yita_100p_c", "YITA"),
+        ("yita_122p_c", "YITA"),
     ] {
         let item = choices.iter().find(|item| item["value"] == id).unwrap();
         assert_eq!(item["note"], note, "{id}");
     }
     assert_eq!(
-        selected_board_preset(&json!({"id": "neo", "name": "NEO"})),
+        selected_board_preset(&json!({"id": "fftai", "name": "FFTAI"})),
         "driver-0"
     );
     assert_eq!(
@@ -1878,9 +1998,39 @@ fn board_menu_shows_concrete_models_with_mcu_and_gate_driver() {
         "neo_65h"
     );
     assert_eq!(
+        selected_board_preset(&json!({"id": "neo_80e", "name": "NEO_80E"})),
+        "neo_80e"
+    );
+    assert_eq!(
         selected_board_preset(&json!({"id": "neo_80e_gan", "name": "NEO_80E_GaN"})),
         "neo_80e_gan"
     );
+    let actuators = build_actuator_preset_list();
+    for removed in [
+        "neo_45e",
+        "neo_45h",
+        "neo_50e",
+        "neo_80e",
+        "neo_95e",
+        "neo_95e_mini",
+        "neo_125e",
+    ] {
+        assert!(
+            !actuators.iter().any(|item| item["value"] == removed),
+            "unexpected removed actuator preset {removed}"
+        );
+    }
+    for (id, note) in [
+        ("neo_55h_ld", "谐波"),
+        ("neo_75h_ld", "谐波"),
+        ("yita_50p_c", "行星"),
+        ("yita_100p_c", "行星"),
+        ("yita_93k_e", "行星"),
+        ("yita_93k_hdb", "行星"),
+    ] {
+        let item = actuators.iter().find(|item| item["value"] == id).unwrap();
+        assert_eq!(item["note"], note, "{id}");
+    }
 }
 
 #[test]
@@ -1893,13 +2043,13 @@ fn neo_80e_gan_board_preset_validates_and_preserves_platform_when_switching() {
         .apply_mutation(&json!({"op": "apply_board_preset", "presetId": "neo_80e_gan"}))
         .unwrap();
     fresh
-        .apply_mutation(&json!({"op": "apply_actuator_preset", "presetId": "neo_80e"}))
+        .apply_mutation(&json!({"op": "apply_actuator_preset", "presetId": "neo_75h_ld"}))
         .unwrap();
     let fresh_state = fresh.build_project_state();
     assert_eq!(fresh_state["boardPresetId"], "neo_80e_gan");
     assert_eq!(fresh_state["project"]["board"]["id"], "neo_80e_gan");
     assert_eq!(fresh_state["project"]["board"]["name"], "NEO_80E_GaN");
-    assert_eq!(fresh_state["project"]["board"]["boardModel"], "NEO");
+    assert_eq!(fresh_state["project"]["board"]["boardModel"], "FFTAI");
     assert_eq!(fresh_state["project"]["board"]["power"]["deadtimeNs"], 100);
     assert_eq!(
         fresh_state["validation"]["totalErrors"], 0,
@@ -2057,16 +2207,20 @@ fn microsecond_timer_follows_transport_until_overridden_and_round_trips() {
 }
 
 #[test]
-fn legacy_neo_projects_show_the_full_board_name_on_the_overview() {
+fn neo_projects_show_the_board_name_on_the_overview() {
     let root = crate::workspace_root();
-    for model in ["NEO_125E", "NEO_45E", "NEO_45H"] {
+    for (model, expected_board) in [
+        ("NEO_55H_LD", "NEO_55H"),
+        ("NEO_65H_LD", "NEO_65H"),
+        ("NEO_75H_LD", "NEO_75H"),
+    ] {
         let path = root.join(format!("projects/{model}/{model}.rtcode.json"));
         let service = ProjectService::initialize(root.clone(), Some(&path), true).unwrap();
         let state = service.build_project_state();
         let board = &state["project"]["board"];
-        assert_eq!(board["name"], model);
-        assert_eq!(board["displayLabel"], state["project"]["actuator"]["name"]);
-        assert_eq!(board["boardModel"], "NEO");
+        assert_eq!(board["name"], expected_board);
+        assert_eq!(board["displayLabel"], expected_board);
+        assert_eq!(board["boardModel"], "FFTAI");
     }
 }
 
@@ -2103,7 +2257,7 @@ fn neo_driver_variants_select_board_parameters_independently() {
             ("encoder", 3),
             ("torque", 3),
             ("pwm", 6),
-            ("gate", if model == "discrete" { 0 } else { 4 }),
+            ("gate", if model == "discrete" { 1 } else { 5 }),
         ] {
             assert_eq!(
                 pins.iter().filter(|pin| pin["group"] == group).count(),
@@ -2313,24 +2467,20 @@ fn reorder_fault_word_preserves_cia402_codes_and_updates_codegen_and_profile() {
                 .is_some_and(|s| !s.is_empty() && s != "—"),
             "{r}"
         );
-        assert!(
-            r["bitLabel"].as_str().is_some_and(|s| s.contains(" · bit")),
-            "{r}"
-        );
     }
     let find_row = |kind: &str| rows.iter().find(|r| r["kind"] == kind).unwrap();
     assert_eq!(find_row("phase_current")["group"], "电流");
-    assert_eq!(find_row("phase_current")["codeHex"], "0x0202");
+    assert_eq!(find_row("phase_current")["codeHex"], "0x2310");
     assert_eq!(find_row("bus_overvoltage")["group"], "电压");
-    assert_eq!(find_row("bus_overvoltage")["codeHex"], "0x0203");
-    assert_eq!(find_row("bus_undervoltage")["codeHex"], "0x0204");
+    assert_eq!(find_row("bus_overvoltage")["codeHex"], "0x3210");
+    assert_eq!(find_row("bus_undervoltage")["codeHex"], "0x3220");
     assert_eq!(find_row("inverter_overtemperature")["group"], "温度");
-    assert_eq!(find_row("inverter_overtemperature")["codeHex"], "0x0205");
-    assert_eq!(find_row("motor_overtemperature")["codeHex"], "0x0102");
+    assert_eq!(find_row("inverter_overtemperature")["codeHex"], "0x4210");
+    assert_eq!(find_row("motor_overtemperature")["codeHex"], "0x4310");
     assert_eq!(find_row("encoder_electrical_offset")["group"], "软件");
-    assert_eq!(find_row("encoder_electrical_offset")["codeHex"], "0x0303");
+    assert_eq!(find_row("encoder_electrical_offset")["codeHex"], "0x6120");
     assert_eq!(find_row("command")["group"], "监控");
-    assert_eq!(find_row("command")["codeHex"], "0x0304");
+    assert_eq!(find_row("command")["codeHex"], "0x8110");
 
     let original =
         crate::generator::foc::configuration(&crate::build_view(&app.configuration)).unwrap();
@@ -2366,7 +2516,7 @@ fn reorder_fault_word_preserves_cia402_codes_and_updates_codegen_and_profile() {
 
     app.apply_mutation(&json!({"op":"move_fault_bit","faultId":"encoder_electrical_offset","targetId":"phase_loss"})).unwrap();
     app.apply_mutation(
-        &json!({"op":"set_fault_bit","faultId":"calibration_0308","word":0,"bit":15}),
+        &json!({"op":"set_fault_bit","faultId":"calibration_6201","word":0,"bit":15}),
     )
     .unwrap();
     let after_state = app.build_project_state();
@@ -2379,7 +2529,7 @@ fn reorder_fault_word_preserves_cia402_codes_and_updates_codegen_and_profile() {
     assert_eq!(after_state["faultWordRows"][0]["maskHex"], "0x00000001");
     let cal_row = configuration::items(&after_state["faultWordRows"])
         .iter()
-        .find(|r| r["kind"] == "calibration_0308")
+        .find(|r| r["kind"] == "calibration_6201")
         .unwrap();
     assert_eq!(cal_row["wordIndex"], 0);
     assert_eq!(cal_row["bitIndex"], 15);
@@ -2389,15 +2539,15 @@ fn reorder_fault_word_preserves_cia402_codes_and_updates_codegen_and_profile() {
         after_rows
             .iter()
             .find(|r| r["kind"] == "encoder_electrical_offset")
-            .unwrap()["bitLabel"],
-        "执行器 · bit0"
+            .unwrap()["bitIndex"],
+        0
     );
     assert_eq!(
         after_rows
             .iter()
-            .find(|r| r["kind"] == "calibration_0308")
-            .unwrap()["bitLabel"],
-        "执行器 · bit15"
+            .find(|r| r["kind"] == "calibration_6201")
+            .unwrap()["bitIndex"],
+        15
     );
 
     let compact = crate::project_schema::compact_project(&app.configuration);
@@ -2406,7 +2556,7 @@ fn reorder_fault_word_preserves_cia402_codes_and_updates_codegen_and_profile() {
         json!({"word": 0, "bit": 0})
     );
     assert_eq!(
-        compact["firmware"]["faultWord"]["calibration_0308"],
+        compact["firmware"]["faultWord"]["calibration_6201"],
         json!({"word": 0, "bit": 15})
     );
     let mut reopened = crate::project_schema::expand_project(&compact);
@@ -2442,7 +2592,7 @@ fn reorder_fault_word_preserves_cia402_codes_and_updates_codegen_and_profile() {
     assert_eq!(diag_faults[0]["bit"], 1);
     let diag_cal = diag_faults
         .iter()
-        .find(|f| f["id"] == "calibration_0308")
+        .find(|f| f["id"] == "calibration_6201")
         .unwrap();
     assert_eq!(diag_cal["word"], 0);
     assert_eq!(diag_cal["bit"], 1u32 << 15);
@@ -2488,11 +2638,11 @@ fn fault_table_has_read_only_codes_and_fault_word_table_is_reorderable() {
         cols.iter()
             .map(|v| v["title"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["故障码", "故障位", "名称", "原因", "触发", "恢复"]
+        ["故障码", "名称", "原因", "触发", "恢复"]
     );
     assert_eq!(cols[0]["key"], "codeHex");
     assert!(cols[0].get("control").is_none() && cols[0].get("onChange").is_none());
-    assert_eq!(cols[1]["key"], "bitLabel");
+    assert_eq!(cols[1]["key"], "displayName");
 
     let mut word_tables = vec![];
     collect(&doc, "$code/faultWordRows", &mut word_tables);
@@ -2524,7 +2674,7 @@ fn fault_table_has_read_only_codes_and_fault_word_table_is_reorderable() {
 #[test]
 fn selecting_toolchain_syncs_compiler_and_effective_selection_matches_build() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let path = root.join("projects/NEO_125E/NEO_125E.rtcode.json");
+    let path = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
     let mut state = ProjectService::new(root, Some(&path)).unwrap();
     state.toolchains_cache = vec![json!({
         "id": "gcc-arm-13.3.1",
@@ -2667,7 +2817,7 @@ fn sensorless_compiles_both_observers_and_exposes_binary_observer_sdo() {
 #[test]
 fn build_env_optimization_options_follow_selected_toolchain_and_include_notes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let path = root.join("projects/NEO_125E/NEO_125E.rtcode.json");
+    let path = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
     let mut state = ProjectService::new(root, Some(&path)).unwrap();
     state.toolchains_cache = vec![
         json!({
@@ -2931,47 +3081,56 @@ fn neo_gate_driver_switch_preserves_enable_pin_options_and_spi_defaults() {
     for (path, expected) in [
         ("$code/driverDevices/gateDeviceId", "0x2501"),
         (
-            "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin",
+            "$code/configuration/instances/hw-drivers/parameters/gateDriverSourceHighMa",
             "0x2502",
         ),
         (
-            "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel",
+            "$code/configuration/instances/hw-drivers/parameters/gateDriverSinkHighMa",
             "0x2503",
         ),
-        ("$code/driverDevices/gateInterfaceValue", "0x2504"),
+        (
+            "$code/configuration/instances/hw-drivers/parameters/gateDriverSourceLowMa",
+            "0x2504",
+        ),
+        (
+            "$code/configuration/instances/hw-drivers/parameters/gateDriverSinkLowMa",
+            "0x2505",
+        ),
+        (
+            "$code/configuration/instances/hw-drivers/parameters/gateDriverDeadtimeNs",
+            "0x2506",
+        ),
+        (
+            "$code/configuration/instances/hw-drivers/parameters/gateDriverVdsMv",
+            "0x2507",
+        ),
+        (
+            "$code/configuration/instances/hw-drivers/parameters/gateDriverDeglitchUs",
+            "0x2508",
+        ),
         ("$code/driverDevices/encoderInterfaceValue", "0x2601"),
         ("$code/driverDevices/torqueInterfaceValue", "0x2701"),
     ] {
         assert_eq!(indices[path], expected, "missing SDO index for {path}");
     }
-    let pin_fields = drv["pinFields"].as_array().unwrap();
-    for (slot, expected) in [
-        ("$pin/current/0", "0x2107"),
-        ("$pin/current/1", "0x2108"),
-        ("$pin/current/2", "0x2109"),
-        ("$pin/temperature/0", "0x2302"),
-        ("$pin/temperature/1", "0x2303"),
-        ("$pin/voltage/bus", "0x2204"),
-        ("$pin/voltage/u", "0x2205"),
-        ("$pin/voltage/v", "0x2206"),
-        ("$pin/voltage/w", "0x2207"),
-        ("$pin/gate/SCK", "0x2505"),
-        ("$pin/gate/NSS", "0x2506"),
-        ("$pin/gate/MOSI", "0x2507"),
-        ("$pin/gate/MISO", "0x2508"),
-        ("$pin/encoder/TX", "0x2602"),
-        ("$pin/encoder/RX", "0x2603"),
-        ("$pin/encoder/DE", "0x2604"),
-        ("$pin/torque/TX", "0x2702"),
-        ("$pin/torque/RX", "0x2703"),
-        ("$pin/torque/DE", "0x2704"),
+    for retired in [
+        "$code/project/board/power/adcBits",
+        "$code/project/board/power/busVoltageV",
+        "$code/pwmTimer",
+        "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin",
+        "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel",
+        "$code/driverDevices/gateInterfaceValue",
     ] {
-        let field = pin_fields
-            .iter()
-            .find(|f| f["sdoSlot"] == slot)
-            .unwrap_or_else(|| panic!("missing pin field for {slot}"));
-        assert_eq!(field["sdoIndex"], expected, "wrong SDO index for {slot}");
+        assert!(
+            indices[retired].is_null(),
+            "unexpected SDO index for {retired}"
+        );
     }
+    let pin_fields = drv["pinFields"].as_array().unwrap();
+    assert!(pin_fields.iter().all(|f| f["sdoIndex"].is_null()));
+    let periph_rows = drv["peripheralRows"].as_array().unwrap();
+    assert!(periph_rows.iter().any(|r| r["instance"] == "HRTIM1"));
+    assert!(periph_rows.iter().any(|r| r["instance"] == "USART2"));
     let state_mod = configuration::items(&drv["moduleCatalog"])
         .iter()
         .find(|m| m["id"] == "app-state")
@@ -2994,6 +3153,175 @@ fn neo_gate_driver_switch_preserves_enable_pin_options_and_spi_defaults() {
 }
 
 #[test]
+fn neo_board_switches_and_swaps_encoder_and_torque_uarts_cleanly() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let project = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
+    let mut state = ProjectService::new(root.clone(), Some(&project)).unwrap();
+    let before = state.build_project_state();
+    let enc_opts: Vec<&str> = before["driverDevices"]["encoderInterfaceOptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["value"].as_str())
+        .collect();
+    let tq_opts: Vec<&str> = before["driverDevices"]["torqueInterfaceOptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["value"].as_str())
+        .collect();
+    assert_eq!(enc_opts, vec!["USART2", "USART3"]);
+    assert_eq!(tq_opts, vec!["USART2", "USART3"]);
+    assert_eq!(before["driverDevices"]["encoderInterfaceValue"], "USART2");
+    assert_eq!(before["driverDevices"]["torqueInterfaceValue"], "USART3");
+
+    state
+        .apply_mutation(&json!({
+            "op": "bind_sensor_interface",
+            "role": "encoder",
+            "target": "USART3"
+        }))
+        .unwrap();
+    let swapped = state.build_project_state();
+    assert_eq!(swapped["driverDevices"]["encoderInterfaceValue"], "USART3");
+    assert_eq!(swapped["driverDevices"]["torqueInterfaceValue"], "USART2");
+    assert_eq!(
+        swapped["validation"]["totalErrors"], 0,
+        "{}",
+        swapped["validation"]
+    );
+    let rows = swapped["sdoPreview"].as_array().unwrap();
+    let sdo = |id: u64| rows.iter().find(|r| r["sdoId"] == id).unwrap();
+    assert_eq!(sdo(0x2601)["value"], 3);
+    assert_eq!(
+        sdo(0x2601)["options"],
+        json!({"2": "USART2", "3": "USART3"})
+    );
+    assert_eq!(sdo(0x2701)["value"], 2);
+    assert_eq!(
+        sdo(0x2701)["options"],
+        json!({"2": "USART2", "3": "USART3"})
+    );
+
+    let generator = crate::generator::Generator::with_assets(&root, &root);
+    let view = crate::build_view(&state.configuration);
+    let inspection = generator.inspect(&view);
+    assert_eq!(inspection["firmwareReady"], true, "{inspection}");
+
+    state
+        .apply_mutation(&json!({
+            "op": "bind_sensor_interface",
+            "role": "torque",
+            "target": "USART3"
+        }))
+        .unwrap();
+    let restored = state.build_project_state();
+    assert_eq!(restored["driverDevices"]["encoderInterfaceValue"], "USART2");
+    assert_eq!(restored["driverDevices"]["torqueInterfaceValue"], "USART3");
+    assert_eq!(restored["validation"]["totalErrors"], 0);
+}
+
+#[test]
+fn family_ota_compatibility_and_runtime_ntc_divider_and_encoder_bits() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let load = |rel: &str| {
+        ProjectService::new(root.clone(), Some(&root.join(rel)))
+            .unwrap()
+            .build_project_state()
+    };
+    let neo75 = load("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
+    let neo65 = load("projects/NEO_65H_LD/NEO_65H_LD.rtcode.json");
+    let yita100 = load("projects/YITA_100P_C/YITA_100P_C.rtcode.json");
+    let yita50 = load("projects/YITA_50P_C/YITA_50P_C.rtcode.json");
+
+    let sdo_val = |state: &Value, id: u64| {
+        state["sdoPreview"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["sdoId"] == id)
+            .unwrap()["value"]
+            .as_f64()
+            .unwrap()
+    };
+    assert_eq!(sdo_val(&neo75, 0x2302), 10.0);
+    assert_eq!(sdo_val(&neo65, 0x2302), 30.0);
+    assert_eq!(sdo_val(&neo65, 0x2104), 10.0);
+    assert_eq!(sdo_val(&yita100, 0x2302), 10.0);
+    assert_eq!(sdo_val(&yita100, 0x2104), 10.0);
+    assert_eq!(sdo_val(&neo75, 0x1303), 17.0);
+    assert_eq!(sdo_val(&neo75, 0x1304), 19.0);
+    assert_eq!(sdo_val(&yita100, 0x1303), 17.0);
+    assert_eq!(sdo_val(&yita100, 0x1304), 19.0);
+
+    let yita100_boot = crate::deployment::bootloader::resolve(&yita100["configuration"])
+        .unwrap()
+        .unwrap();
+    let yita50_boot = crate::deployment::bootloader::resolve(&yita50["configuration"])
+        .unwrap()
+        .unwrap();
+    assert_eq!(yita100_boot.target, yita50_boot.target);
+    assert_eq!(yita100_boot.layout, yita50_boot.layout);
+
+    assert_eq!(
+        neo75["configuration"]["target"],
+        neo65["configuration"]["target"]
+    );
+    assert_ne!(
+        neo75["configuration"]["target"],
+        yita100["configuration"]["target"]
+    );
+
+    let mut svc = ProjectService::new(
+        root.clone(),
+        Some(&root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json")),
+    )
+    .unwrap();
+    svc.apply_mutation(&json!({"op": "set_motor_ntc_divider", "dividerOhm": 30000.0}))
+        .unwrap();
+    svc.apply_mutation(&json!({"op": "set_encoder_bits", "axis": "motor", "bits": 18}))
+        .unwrap();
+    svc.apply_mutation(&json!({"op": "set_encoder_bits", "axis": "output", "bits": 20}))
+        .unwrap();
+    let updated = svc.build_project_state();
+    assert_eq!(updated["validation"]["totalErrors"], 0);
+    assert_eq!(sdo_val(&updated, 0x2302), 30.0);
+    assert_eq!(sdo_val(&updated, 0x1303), 18.0);
+    assert_eq!(sdo_val(&updated, 0x1304), 20.0);
+
+    let tpl = svc
+        .execute("project.sdo_template", &json!({"stem": "NEO_65H_LD"}))
+        .unwrap();
+    assert_eq!(tpl["name"], "NEO_65H_LD");
+    assert_eq!(tpl["mcu"], "STM32H745");
+    assert_eq!(tpl["board"], "FFTAI");
+    let tpl_rows = tpl["entries"].as_array().unwrap();
+    let tpl_val = |id: u64| {
+        tpl_rows.iter().find(|r| r["sdoId"] == id).unwrap()["value"]
+            .as_f64()
+            .unwrap()
+    };
+    assert_eq!(tpl_val(0x2302), 30.0);
+    assert_eq!(tpl_val(0x1303), 17.0);
+    assert_eq!(tpl_val(0x1304), 19.0);
+    assert_eq!(svc.configuration["name"], "NEO_75H_LD");
+
+    svc.apply_mutation(&json!({"op": "apply_board_preset", "presetId": "yita_100p_c"}))
+        .unwrap();
+    let switched_yita = svc.build_project_state();
+    assert_eq!(
+        switched_yita["validation"]["totalErrors"], 0,
+        "{}",
+        switched_yita["validation"]
+    );
+    assert!(
+        !switched_yita["sdoPreview"].as_array().unwrap().is_empty(),
+        "switching NEO project to YITA board must keep SDO indices populated"
+    );
+    assert_eq!(sdo_val(&switched_yita, 0x2104), 10.0);
+}
+
+#[test]
 fn stall_fault_defaults_to_none_and_requires_actuator_stall_curve_when_enabled() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let sandbox = tempfile::tempdir().unwrap();
@@ -3013,7 +3341,7 @@ fn stall_fault_defaults_to_none_and_requires_actuator_stall_curve_when_enabled()
         .collect();
     assert_eq!(
         software_faults,
-        vec!["encoder_electrical_offset", "numeric", "timing"]
+        vec!["numeric", "timing", "encoder_electrical_offset"]
     );
 
     let stall_row = configuration::items(&doc["faultRows"])
@@ -3021,7 +3349,7 @@ fn stall_fault_defaults_to_none_and_requires_actuator_stall_curve_when_enabled()
         .find(|r| r["kind"] == "stall")
         .cloned()
         .expect("stall row");
-    assert_eq!(stall_row["codeHex"], "0x0307");
+    assert_eq!(stall_row["codeHex"], "0x8311");
     assert_eq!(stall_row["group"], "监控");
     assert_eq!(stall_row["actionUi"], "none");
     assert_eq!(doc["validation"]["totalErrors"], 0);
@@ -3085,7 +3413,7 @@ fn position_full_closed_loop_tracks_output_encoder_capability_and_sdo() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["sdoId"] == 0x4501)
+        .find(|row| row["sdoId"] == 0x4502)
         .expect("full closed loop SDO preview");
     assert_eq!(sdo_row["value"], 0);
     assert_eq!(sdo_row["requiresDisabled"], true);
@@ -3101,7 +3429,7 @@ fn position_full_closed_loop_tracks_output_encoder_capability_and_sdo() {
         .iter()
         .find(|p| p["key"] == "positionFullClosedLoop")
         .unwrap();
-    assert_eq!(param["sdoIndex"], "0x4501");
+    assert_eq!(param["sdoIndex"], "0x4502");
     assert_ne!(param["disabled"], true);
 
     dual.apply_mutation(&json!({
@@ -3116,7 +3444,7 @@ fn position_full_closed_loop_tracks_output_encoder_capability_and_sdo() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["sdoId"] == 0x4501)
+        .find(|row| row["sdoId"] == 0x4502)
         .unwrap();
     assert_eq!(enabled_sdo["value"], 1);
     let dual_view = crate::build_view(&dual.configuration);
@@ -3142,7 +3470,7 @@ fn position_full_closed_loop_tracks_output_encoder_capability_and_sdo() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["sdoId"] == 0x4501)
+        .find(|row| row["sdoId"] == 0x4502)
         .expect("full closed loop SDO stays registered when output encoder absent");
     assert_eq!(single_sdo["value"], 0);
     let single_mod = single_doc["moduleCatalog"]
@@ -3157,7 +3485,7 @@ fn position_full_closed_loop_tracks_output_encoder_capability_and_sdo() {
         .iter()
         .find(|p| p["key"] == "positionFullClosedLoop")
         .unwrap();
-    assert_eq!(single_param["sdoIndex"], "0x4501");
+    assert_eq!(single_param["sdoIndex"], "0x4502");
     assert_eq!(single_param["disabled"], true);
 
     single
@@ -3185,13 +3513,7 @@ fn neo_pwm_timer_switches_between_hrtim_tim1_and_tim8_with_sdo_and_pin_remap() {
 
     let initial = app.build_project_state();
     assert_eq!(initial["pwmTimer"], "HRTIM1");
-    assert_eq!(initial["sdoFieldIndices"]["$code/pwmTimer"], "0x2403");
-    for slot in 0..6 {
-        assert_eq!(
-            initial["sdoFieldIndices"][format!("$pin/pwm/{slot}")],
-            format!("0x{:04X}", 0x2404 + slot)
-        );
-    }
+    assert!(initial["sdoFieldIndices"]["$code/pwmTimer"].is_null());
 
     for (timer, remap_sig, remap_pin) in [("TIM8", "CH1N", "PA7"), ("TIM1", "CH1N", "PB13")] {
         app.apply_mutation(&json!({ "op": "set_pwm_timer", "timer": timer }))
@@ -3249,7 +3571,7 @@ fn sdo_preview_emits_divider_frequency_notes_and_timer_scoped_pwm_pins() {
         .parent()
         .unwrap();
     let project = root.join("projects/NEO_75H_LD/NEO_75H_LD.rtcode.json");
-    let mut app = ProjectService::new(root.to_path_buf(), Some(&project)).unwrap();
+    let app = ProjectService::new(root.to_path_buf(), Some(&project)).unwrap();
     let state = app.build_project_state();
     let sdo = |id: u64| {
         state["sdoPreview"]
@@ -3272,7 +3594,7 @@ fn sdo_preview_emits_divider_frequency_notes_and_timer_scoped_pwm_pins() {
     let vel_div = sdo(0x4401);
     assert_eq!(vel_div["optionNotes"]["1"], "1 kHz");
 
-    let pos_div = sdo(0x4502);
+    let pos_div = sdo(0x4501);
     assert_eq!(pos_div["optionNotes"]["1"], "1 kHz");
 
     let default_mode = sdo(0xB102);
@@ -3283,22 +3605,6 @@ fn sdo_preview_emits_divider_frequency_notes_and_timer_scoped_pwm_pins() {
     let homing = sdo(0xB10C);
     assert_eq!(homing["options"]["37"], "37");
     assert_eq!(homing["optionNotes"]["37"], "当前位置设零");
-
-    let hrtim_a1 = sdo(0x2404);
-    assert_eq!(hrtim_a1["label"], "HRTIM1 A1");
-    assert_eq!(hrtim_a1["options"], json!({"54": "PC6"}));
-
-    app.apply_mutation(&json!({ "op": "set_pwm_timer", "timer": "TIM1" }))
-        .unwrap();
-    let tim1_state = app.build_project_state();
-    let tim1_ch1 = tim1_state["sdoPreview"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["sdoId"] == 0x2404)
-        .unwrap();
-    assert_eq!(tim1_ch1["label"], "TIM1 CH1");
-    assert_eq!(tim1_ch1["options"], json!({"24": "PA8", "89": "PE9"}));
 }
 
 #[test]
@@ -3381,60 +3687,41 @@ fn yita_board_exposes_full_sdo_parity_with_neo_and_switches_encoder_uart() {
             .unwrap_or_else(|| panic!("missing YITA sdo 0x{id:04X}"))
     };
     for id in [
-        0x1106, 0x110B, 0x1302, 0x1501, 0x1601, 0x2101, 0x2103, 0x2104, 0x2105, 0x2106, 0x2107,
-        0x2108, 0x2109, 0x2201, 0x2202, 0x2204, 0x2301, 0x2302, 0x2303, 0x2401, 0x2402, 0x2403,
-        0x2404, 0x2405, 0x2406, 0x2407, 0x2408, 0x2409, 0x2501, 0x2502, 0x2503, 0x2601, 0x2602,
-        0x2603, 0x2604, 0xD501, 0xD502, 0xD503,
+        0x1106, 0x110B, 0x1302, 0x1501, 0x1601, 0x2101, 0x2102, 0x2103, 0x2104, 0x2105, 0x2106,
+        0x2107, 0x2108, 0x2109, 0x2201, 0x2301, 0x2401, 0x2402, 0x2501, 0x2601, 0xD501, 0xD502,
+        0xD503,
     ] {
         let _ = sdo(id);
     }
-    for absent in [0x2203, 0x2504, 0x2505, 0x2506, 0x2507, 0x2508] {
+    for absent in [0x2202, 0x2403, 0x2502, 0x2503, 0x2508, 0x2602, 0x2701] {
         assert!(
             !rows.iter().any(|r| r["sdoId"] == absent),
             "unexpected YITA sdo 0x{absent:04X}"
         );
     }
 
-    assert_eq!(sdo(0x2106)["min"], 16.0);
-    assert_eq!(sdo(0x2106)["max"], 16.0);
-    assert_eq!(sdo(0x2401)["min"], 10000.0);
-    assert_eq!(sdo(0x2401)["max"], 40000.0);
+    assert_eq!(sdo(0x2401)["min"], 10.0);
+    assert_eq!(sdo(0x2401)["max"], 40.0);
+    assert_eq!(sdo(0x2401)["unit"], "kHz");
     assert_eq!(sdo(0x2402)["min"], 100.0);
     assert_eq!(sdo(0x2402)["max"], 2000.0);
-    assert_eq!(sdo(0x2403)["options"], json!({"0": "PWM0"}));
-    assert_eq!(sdo(0x2404)["label"], "PWM0 P0");
-    assert_eq!(sdo(0x2404)["options"], json!({"160": "PE00"}));
-    assert_eq!(sdo(0x2107)["value"], 1500);
-    assert_eq!(sdo(0x2107)["options"]["1500"], "PF28 · IN5");
-    assert_eq!(sdo(0x2204)["value"], 2015);
-    assert_eq!(sdo(0x2204)["options"]["2015"], "PF31 · IN7");
     assert_eq!(sdo(0x2501)["options"], json!({"0": "分立驱动"}));
-    assert_eq!(sdo(0x2502)["options"], json!({"198": "PF06"}));
-    assert_eq!(sdo(0x2502)["value"], 198);
     assert_eq!(sdo(0x2601)["options"], json!({"0": "UART0", "4": "UART4"}));
     assert_eq!(sdo(0x2601)["value"], 0);
-    assert_eq!(sdo(0x2602)["options"], json!({"96": "PC00"}));
-    assert_eq!(sdo(0x2602)["value"], 96);
 
     for (path, index) in [
         ("$code/project/board/power/ratedCurrentA", "0x2101"),
+        ("$code/project/board/power/maxCurrentA", "0x2102"),
         ("$code/project/board/power/shuntResistanceOhm", "0x2103"),
         ("$code/project/board/power/currentAmplifierGain", "0x2104"),
         ("$code/project/board/power/phaseCurrentScaleA", "0x2105"),
-        ("$code/project/board/power/adcBits", "0x2106"),
-        ("$code/project/board/power/busVoltageV", "0x2201"),
-        ("$code/project/board/power/busVoltageScaleV", "0x2202"),
+        ("$code/currentSamplingExtras/captureOnEnable", "0x2106"),
+        ("$code/currentSamplingExtras/offsetDurationMs", "0x2107"),
+        ("$code/currentSamplingExtras/pwmEnabled", "0x2108"),
+        ("$code/currentSamplingExtras/pwmDutyPercent", "0x2109"),
+        ("$code/project/board/power/busVoltageScaleV", "0x2201"),
         ("$code/boardNtcModel", "0x2301"),
-        ("$code/pwmTimer", "0x2403"),
         ("$code/driverDevices/gateDeviceId", "0x2501"),
-        (
-            "$code/configuration/instances/hw-drivers/parameters/gateDriverEnablePin",
-            "0x2502",
-        ),
-        (
-            "$code/configuration/instances/hw-drivers/parameters/gateDriverEnableLevel",
-            "0x2503",
-        ),
         ("$code/driverDevices/encoderInterfaceValue", "0x2601"),
     ] {
         assert_eq!(state["sdoFieldIndices"][path], index, "{path}");
@@ -3470,14 +3757,17 @@ fn yita_board_exposes_full_sdo_parity_with_neo_and_switches_encoder_uart() {
     );
     let updated_rows = updated["sdoPreview"].as_array().unwrap();
     let u_sdo = |id: u64| updated_rows.iter().find(|r| r["sdoId"] == id).unwrap();
-    assert_eq!(u_sdo(0x2202)["value"], 24.5);
+    assert_eq!(u_sdo(0x2201)["value"], 24.5);
     assert_eq!(u_sdo(0x2103)["value"], 0.004);
     assert_eq!(u_sdo(0x2105)["value"], 25.0);
     assert_eq!(u_sdo(0x2601)["value"], 4);
-    assert_eq!(u_sdo(0x2602)["value"], 0x70);
-    assert_eq!(u_sdo(0x2602)["options"], json!({"112": "PC16"}));
-    assert_eq!(u_sdo(0x2603)["value"], 0x71);
-    assert_eq!(u_sdo(0x2604)["value"], 0x72);
+    let enc_row = updated["peripheralRows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["instance"] == "UART4")
+        .expect("UART4 peripheral row");
+    assert_eq!(enc_row["pinsText"], "TX: PC16 · RX: PC17 · DE: PC18");
     let enc_pins: Vec<&str> = updated["pinFields"]
         .as_array()
         .unwrap()
@@ -3574,7 +3864,10 @@ fn calibration_wysiwyg_fields_sync_with_sdo_preview_and_codegen() {
     assert_eq!(sdo(0x9303)["label"], "目标温升率");
     assert_eq!(sdo(0x9304)["value"], 3.5);
     assert_eq!(sdo(0x9304)["label"], "d 轴电流限幅");
-    for removed in [0x9306, 0x9307, 0x9403, 0x9404, 0x9501, 0x9502] {
+    assert_eq!(sdo(0x9501)["label"], "校准速度");
+    assert_eq!(sdo(0x9502)["label"], "往返行程");
+    assert_eq!(sdo(0x9503)["label"], "q 轴电流限幅");
+    for removed in [0x9306, 0x9307, 0x9403, 0x9404] {
         assert!(!rows.iter().any(|r| r["sdoId"] == removed));
     }
 }
@@ -3615,7 +3908,7 @@ fn neo_80e_gan_flyroun_5010_sensorless_direct_drive_validates_and_generates() {
     assert!(
         sdo_preview
             .iter()
-            .any(|row| row["sdoId"] == 0x4501 && row["value"] == 0)
+            .any(|row| row["sdoId"] == 0x4502 && row["value"] == 0)
     );
     assert!(
         sdo_preview
@@ -3641,16 +3934,12 @@ fn neo_80e_gan_flyroun_5010_sensorless_direct_drive_validates_and_generates() {
         .iter()
         .find(|p| p["key"] == "positionFullClosedLoop")
         .unwrap();
-    assert_eq!(full_cl["sdoIndex"], "0x4501");
+    assert_eq!(full_cl["sdoIndex"], "0x4502");
 
     let non_sdo_keys = [
         "dutyMin",
         "cia402Modes",
         "controlLoops",
-        "positionFeedback",
-        "velocityFeedback",
-        "commandSource",
-        "activeMode",
         "activeFaultKinds",
         "faultRules",
         "children",
@@ -3677,7 +3966,8 @@ fn neo_80e_gan_flyroun_5010_sensorless_direct_drive_validates_and_generates() {
             if mid == "algo-calibration"
                 && (key.starts_with("electricalZero")
                     || key.starts_with("nonlinear")
-                    || key.starts_with("harmonicReducerTorqueRipple"))
+                    || key.starts_with("harmonicReducerTorqueRipple")
+                    || key.starts_with("torqueZero"))
             {
                 assert!(
                     param["sdoIndex"].is_null(),
@@ -3792,8 +4082,8 @@ fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending()
         let st = svc.build_project_state();
         let filt = st["compiledChildren"]["algo-filter"].as_array().unwrap();
         assert!(
-            !filt.contains(&json!("harmonic_reducer_load_torque_motor_velocity_notch")),
-            "{stem} should have dynamic notch disabled"
+            filt.contains(&json!("harmonic_reducer_load_torque_motor_velocity_notch")),
+            "{stem} should have dynamic notch enabled"
         );
     }
 
@@ -3809,8 +4099,7 @@ fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending()
         json!([
             "friction",
             "harmonic_reducer_torque_harmonic",
-            "torque_thermal_gradient",
-            "vibration_damping"
+            "torque_thermal_gradient"
         ])
     );
     let preview = initial["sdoPreview"].as_array().unwrap();
@@ -3827,7 +4116,6 @@ fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending()
     assert_eq!(sdo_group(0x7104), "摩擦与齿槽补偿");
     assert_eq!(sdo_group(0x7201), "谐波减速机力矩倍频补偿");
     assert_eq!(sdo_group(0x7301), "力矩传感器热梯度补偿");
-    assert_eq!(sdo_group(0x7401), "振动抑制");
     assert_eq!(sdo_group(0x8101), "温度低通滤波器");
     assert_eq!(sdo_group(0x8201), "负载力矩低通滤波器");
 
@@ -3873,8 +4161,7 @@ fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending()
         [
             "摩擦与齿槽补偿",
             "谐波减速机力矩倍频补偿",
-            "力矩传感器热梯度补偿",
-            "振动抑制"
+            "力矩传感器热梯度补偿"
         ]
     );
 
@@ -3885,8 +4172,7 @@ fn toggling_features_and_restoring_parameters_clears_dirty_and_rebuild_pending()
             "moduleId": "algo-filter",
             "types": [
                 "temperature_low_pass",
-                "load_torque_low_pass",
-                "harmonic_reducer_load_torque_motor_velocity_notch"
+                "load_torque_low_pass"
             ]
         }))
         .unwrap();
@@ -4081,4 +4367,114 @@ fn boot_mode_round_trip_clears_dirty_and_preserves_layered_external_collab() {
     assert_eq!(back_multi["rebuildPending"], false);
     assert_eq!(back_multi["buildEnv"]["bootMode"], "external");
     assert_eq!(back_multi["flashPlan"], initial["flashPlan"]);
+}
+
+#[test]
+fn torque_zero_calibration_feature_and_cia402_fault_ordering_round_trip() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let sandbox = tempfile::tempdir().unwrap();
+    let project = sandbox.path().join("NEO_75H_KW.rtcode.json");
+    std::fs::copy(
+        root.join("projects/NEO_75H_KW/NEO_75H_KW.rtcode.json"),
+        &project,
+    )
+    .unwrap();
+    let mut app = ProjectService::new(root, Some(&project)).unwrap();
+    let initial = app.build_project_state();
+
+    let notch = initial["availableOptions"]["filter"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["value"] == "harmonic_reducer_load_torque_motor_velocity_notch")
+        .unwrap();
+    assert_eq!(notch["label"], "谐波减速机力矩倍频动态陷波器");
+    assert!(notch["tooltip"].as_str().is_some_and(|t| !t.is_empty()));
+
+    let fault_codes: Vec<u16> = initial["faultRows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            u16::from_str_radix(r["codeHex"].as_str().unwrap().trim_start_matches("0x"), 16)
+                .unwrap()
+        })
+        .collect();
+    assert!(
+        fault_codes.windows(2).all(|w| w[0] < w[1]),
+        "faultRows must be strictly ascending in CiA 402 order: {fault_codes:04X?}"
+    );
+
+    assert!(
+        initial["calibrationFeatures"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("torque_zero"))
+    );
+
+    for (key, value) in [
+        ("torqueZeroVelocityRadS", json!(0.08)),
+        ("torqueZeroTravelRad", json!(0.15)),
+        ("torqueZeroCurrentA", json!(2.5)),
+    ] {
+        app.apply_mutation(&json!({
+            "op": "set_pointer",
+            "pointer": format!("/instances/algo-calibration/parameters/{key}"),
+            "value": value
+        }))
+        .unwrap();
+    }
+    let tuned = app.build_project_state();
+    assert_eq!(tuned["validation"]["totalErrors"], 0);
+    let rows = tuned["sdoPreview"].as_array().unwrap();
+    let sdo = |id: u64| rows.iter().find(|r| r["sdoId"] == id).unwrap();
+    assert!((sdo(0x9501)["value"].as_f64().unwrap() - 0.08).abs() < 1e-6);
+    assert!((sdo(0x9502)["value"].as_f64().unwrap() - 0.15).abs() < 1e-6);
+    assert!((sdo(0x9503)["value"].as_f64().unwrap() - 2.5).abs() < 1e-6);
+
+    let cfg = crate::generator::foc::configuration(&crate::build_view(&app.configuration)).unwrap();
+    assert!(
+        (cfg["config"]["torque"]["zero"]["velocity_rad_s"]
+            .as_f64()
+            .unwrap()
+            - 0.08)
+            .abs()
+            < 1e-6
+    );
+    assert!(
+        (cfg["config"]["torque"]["zero"]["travel_rad"]
+            .as_f64()
+            .unwrap()
+            - 0.15)
+            .abs()
+            < 1e-6
+    );
+    assert!(
+        (cfg["config"]["torque"]["zero"]["current_a"]
+            .as_f64()
+            .unwrap()
+            - 2.5)
+            .abs()
+            < 1e-6
+    );
+
+    let untoggled = app
+        .apply_mutation(&json!({
+            "op": "set_calibration_features",
+            "features": ["nonlinear", "electrical_zero", "friction", "harmonic_reducer_torque_ripple"]
+        }))
+        .unwrap();
+    assert!(
+        !untoggled["calibrationFeatures"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("torque_zero"))
+    );
+    assert!(
+        !untoggled["sdoPreview"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| matches!(r["sdoId"].as_u64(), Some(0x9501..=0x9503)))
+    );
 }

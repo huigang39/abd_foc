@@ -1351,16 +1351,16 @@ impl ZhifangRig {
 
         h.load_running = Some(req(&self.config.sym_load_running, "负载运行状态")?);
         h.read_mode = Some(req(&self.config.sym_read_mode, "负载模式反馈")?);
-        h.speed_disp = Some(req(&self.config.sym_speed_disp, "负载转速反馈")?);
-        h.torque_disp = Some(req(&self.config.sym_torque_disp, "负载扭矩反馈")?);
+        h.speed_disp = Some(req(&self.config.sym_speed_disp, "负载速度反馈")?);
+        h.torque_disp = Some(req(&self.config.sym_torque_disp, "负载力矩反馈")?);
         h.axis_fault = Some(req(&self.config.sym_axis_fault, "负载故障代码")?);
         h.sys_fault = Some(req(&self.config.sym_sys_fault, "系统故障代码")?);
         h.cmd_err = Some(req(&self.config.sym_cmd_err, "命令错误标志")?);
         h.cyl_out_read = Some(req(&self.config.sym_cyl_out_read, "气缸输出回读")?);
         h.start_axis = Some(req(&self.config.sym_start_axis, "负载使能指令")?);
         h.stop_axis = Some(req(&self.config.sym_stop_axis, "负载停机指令")?);
-        h.target_spd = Some(req(&self.config.sym_target_spd, "负载目标转速")?);
-        h.target_torq = Some(req(&self.config.sym_target_torq, "负载目标扭矩")?);
+        h.target_spd = Some(req(&self.config.sym_target_spd, "负载目标速度")?);
+        h.target_torq = Some(req(&self.config.sym_target_torq, "负载目标力矩")?);
         h.cyl_out_write = Some(req(&self.config.sym_cyl_out_write, "气缸锁死指令")?);
         h.reset_alarm = Some(req(&self.config.sym_reset_alarm, "故障复位指令")?);
 
@@ -1560,7 +1560,22 @@ impl ZhifangRig {
         let axis_fault = req_u32(tr.as_mut(), &self.handles.axis_fault)?;
         let system_fault = req_u32(tr.as_mut(), &self.handles.sys_fault)?;
         let command_error = req_bool(tr.as_mut(), &self.handles.cmd_err)?;
-        let cylinder_output_bit = req_bool(tr.as_mut(), &self.handles.cyl_out_read)?;
+        let cyl_read_bit = req_bool(tr.as_mut(), &self.handles.cyl_out_read)?;
+        let cyl_write_bit = self.handles.cyl_out_write.as_ref().and_then(|s| {
+            tr.read_bytes(s.group, s.offset, s.size)
+                .ok()
+                .and_then(|b| decode_bool(s, &b).ok())
+        });
+        let cylinder_output_bit = match cyl_write_bit {
+            Some(wb) => {
+                if self.config.cylinder_active_high {
+                    wb || cyl_read_bit
+                } else {
+                    wb
+                }
+            }
+            None => cyl_read_bit,
+        };
 
         let drive_running = self.handles.drive_running.as_ref().and_then(|s| {
             Self::read_sym_bytes(tr.as_mut(), base_pair, s)
@@ -1748,13 +1763,14 @@ impl ZhifangRig {
         &self,
         fb: &ZhifangPlcFeedback,
         dut: DutSafetySnapshot,
+        require_unloaded: bool,
     ) -> Result<(), String> {
         if fb.load_running {
             return Err("负载伺服仍处于运行/使能状态, 请先执行负载停机".into());
         }
         if !fb.load_stationary {
             return Err(format!(
-                "负载轴尚未停稳 (当前转速 {:.2} rpm, 阈值 {:.2} rpm)",
+                "负载轴尚未停稳 (当前速度 {:.2} rpm, 阈值 {:.2} rpm)",
                 fb.speed_rpm, self.config.standstill_rpm
             ));
         }
@@ -1766,13 +1782,13 @@ impl ZhifangRig {
         }
         if dut.connected && !dut.stationary {
             return Err(format!(
-                "被测关节尚未停稳 (当前转速 {:.2} rpm)",
+                "被测关节尚未停稳 (当前速度 {:.2} rpm)",
                 dut.velocity_rpm
             ));
         }
-        if !fb.unloaded {
+        if require_unloaded && !fb.unloaded {
             return Err(format!(
-                "轴系仍存在残余扭矩 ({:.2} N.m, 阈值 {:.2} N.m)",
+                "轴系仍存在残余力矩 ({:.2} N.m, 阈值 {:.2} N.m)",
                 fb.torque_nm, self.config.unloaded_torque_nm
             ));
         }
@@ -1811,7 +1827,7 @@ impl ZhifangRig {
                     fb.axis_fault, fb.system_fault
                 ));
             }
-            self.verify_both_sides_at_rest(&fb, dut)?;
+            self.verify_both_sides_at_rest(&fb, dut, false)?;
             if let Some(sym) = self.handles.in_testing.clone() {
                 self.write_symbol_bool(&sym, true)?;
             }
@@ -1834,7 +1850,7 @@ impl ZhifangRig {
             }
             self.poll(dut)?;
             let fb = self.last_feedback.clone().ok_or("无法获取有效 PLC 反馈")?;
-            self.verify_both_sides_at_rest(&fb, dut)?;
+            self.verify_both_sides_at_rest(&fb, dut, false)?;
             self.zero_motion_targets_raw()?;
             if let Some(sym) = self.handles.in_testing.clone() {
                 self.write_symbol_bool(&sym, false)?;
@@ -1861,7 +1877,7 @@ impl ZhifangRig {
                 ));
             }
             self.verify_cylinder_clear_for_motion(&fb)?;
-            self.verify_both_sides_at_rest(&fb, dut)?;
+            self.verify_both_sides_at_rest(&fb, dut, true)?;
 
             self.zero_motion_targets_raw()?;
             let start_sym = self
@@ -1914,7 +1930,7 @@ impl ZhifangRig {
             }
             self.poll(dut)?;
             let fb = self.last_feedback.clone().ok_or("无法获取有效 PLC 反馈")?;
-            self.verify_both_sides_at_rest(&fb, dut)?;
+            self.verify_both_sides_at_rest(&fb, dut, false)?;
             if mode == ZhifangControlMode::Position && self.handles.target_pos.is_none() {
                 return Err("当前台架 PLC 未导出负载目标位置变量".into());
             }
@@ -1980,7 +1996,7 @@ impl ZhifangRig {
                 ZhifangControlMode::Speed => {
                     if value.abs() > self.config.max_speed_rpm {
                         return Err(format!(
-                            "目标转速 {:.2} rpm 超出限幅 (±{:.2} rpm)",
+                            "目标速度 {:.2} rpm 超出限幅 (±{:.2} rpm)",
                             value, self.config.max_speed_rpm
                         ));
                     }
@@ -1997,7 +2013,7 @@ impl ZhifangRig {
                 ZhifangControlMode::Torque => {
                     if value.abs() > self.config.max_torque_nm {
                         return Err(format!(
-                            "目标扭矩 {:.3} N.m 超出限幅 (±{:.3} N.m)",
+                            "目标力矩 {:.3} N.m 超出限幅 (±{:.3} N.m)",
                             value, self.config.max_torque_nm
                         ));
                     }
@@ -2044,7 +2060,7 @@ impl ZhifangRig {
         dut: DutSafetySnapshot,
     ) -> Result<ZhifangStatusSnapshot, String> {
         let res = (|| -> Result<ZhifangStatusSnapshot, String> {
-            if !self.claimed {
+            if lock && !self.claimed {
                 return Err("尚未取得台架控制权".into());
             }
             self.poll(dut)?;
@@ -2052,7 +2068,7 @@ impl ZhifangRig {
             if fb.cylinder_state == ZhifangCylinderState::Conflict {
                 return Err("气缸两路限位同时有效, 拒绝驱动电磁阀".into());
             }
-            self.verify_both_sides_at_rest(&fb, dut)?;
+            self.verify_both_sides_at_rest(&fb, dut, lock)?;
 
             let raw_bit = if self.config.cylinder_active_high {
                 lock

@@ -80,6 +80,7 @@ struct CachedView {
 struct LiveQueryCache {
     latest_revision: AtomicU64,
     latest_feedback_seq: AtomicU64,
+    published_remote_gen: AtomicU64,
     live_activity: AtomicBool,
     fast: RwLock<CachedView>,
     feedback: RwLock<CachedView>,
@@ -99,6 +100,7 @@ impl LiveQueryCache {
         Self {
             latest_revision: AtomicU64::new(rev),
             latest_feedback_seq: AtomicU64::new(0),
+            published_remote_gen: AtomicU64::new(0),
             live_activity: AtomicBool::new(false),
             fast: RwLock::new(CachedView::default()),
             feedback: RwLock::new(CachedView::default()),
@@ -225,7 +227,10 @@ impl LiveQueryCache {
         published_fast
     }
 
-    fn try_read_fast(&self) -> Option<Arc<Value>> {
+    fn try_read_fast(&self, remote_gen: u64) -> Option<Arc<Value>> {
+        if self.published_remote_gen.load(Ordering::Acquire) != remote_gen {
+            return None;
+        }
         let rev = self.latest_revision.load(Ordering::Acquire);
         let guard = self.fast.read().ok()?;
         let at = guard.captured_at?;
@@ -326,6 +331,7 @@ impl StateMutex {
 struct LinkEngineInner {
     state: Arc<StateMutex>,
     zhifang: Arc<Mutex<crate::ts1000::ZhifangRig>>,
+    zhifang_scope: Arc<std::sync::RwLock<Option<bench::ZhifangScopeTelemetry>>>,
     cache: Arc<LiveQueryCache>,
     remote: Arc<remote::RemoteManager>,
     sample_sink: Option<Arc<dyn SampleSink>>,
@@ -431,9 +437,9 @@ impl remote::HostCallbacks for EngineHostCallbacks {
         engine.execute(action, params)
     }
 
-    fn watchdog_disarm(&self, reason: &str) {
+    fn watchdog_disarm(&self, reason: &str) -> bool {
         let Some(inner) = self.inner.upgrade() else {
-            return;
+            return false;
         };
         let need_disable = if let Ok(mut guard) = inner.state.lock() {
             let active_drive = guard.connected
@@ -468,6 +474,7 @@ impl remote::HostCallbacks for EngineHostCallbacks {
             let _ = engine.execute("device.disable", &json!({}));
         }
         inner.telemetry_wake.notify();
+        need_disable
     }
 
     fn emergency_disable(&self, reason: &str) {
@@ -668,18 +675,13 @@ impl LinkEngine {
             prefs::default_prefs_path()
         };
 
-        let shm_telemetry = if options.ephemeral_prefs && options.telemetry_shm_path.is_none() {
-            None
-        } else {
-            let telem_path = options.telemetry_shm_path.unwrap_or_else(|| {
-                std::env::temp_dir()
-                    .join("rtlink")
-                    .join("sessions")
-                    .join(format!("rtlink-telemetry-{}.shm", std::process::id()))
-            });
-            ShmTelemetryWriter::create(telem_path, rt_shared::shm::DEFAULT_SHM_TELEM_PAYLOAD_CAP)
-                .ok()
-        };
+        let shm_telemetry = options.telemetry_shm_path.as_ref().and_then(|telem_path| {
+            ShmTelemetryWriter::create(
+                telem_path.clone(),
+                rt_shared::shm::DEFAULT_SHM_TELEM_PAYLOAD_CAP,
+            )
+            .ok()
+        });
 
         let mut initial_state = RtlinkDaemonState::initialize_with_prefs(
             options.profile_path.as_deref(),
@@ -696,6 +698,7 @@ impl LinkEngine {
         }
 
         let zhifang = Arc::clone(&initial_state.bench.zhifang);
+        let zhifang_scope = Arc::clone(&initial_state.bench.zhifang_scope);
         let query_cache = Arc::new(LiveQueryCache::new(initial_state.revision, shm_telemetry));
         let state = Arc::new(StateMutex::new(initial_state));
         let shutdown_flag = Arc::new(AtomicBool::new(false));
@@ -726,22 +729,30 @@ impl LinkEngine {
                     }
                     let rev = pub_cache.latest_revision.load(Ordering::Acquire);
                     let fb_seq = pub_cache.latest_feedback_seq.load(Ordering::Acquire);
+                    let remote_gen = pub_remote.generation();
+                    let remote_dirty =
+                        pub_cache.published_remote_gen.load(Ordering::Acquire) != remote_gen;
                     let live = pub_cache.live_activity.load(Ordering::Acquire);
                     let now = Instant::now();
-                    if !pub_cache.needs_publish(rev, fb_seq, now, live) {
+                    if !remote_dirty && !pub_cache.needs_publish(rev, fb_seq, now, live) {
                         pub_cache.touch_shm_heartbeat();
                         continue;
                     }
-                    let pending = if live {
+                    let pending = if live && !remote_dirty {
                         pub_state
                             .try_lock()
                             .ok()
                             .map(|g| pub_cache.snapshot_for_tick(&g, Instant::now(), live))
                     } else {
-                        pub_state
-                            .lock_background()
-                            .ok()
-                            .map(|g| pub_cache.snapshot_for_tick(&g, Instant::now(), live))
+                        pub_state.lock_background().ok().map(|mut g| {
+                            if remote_dirty {
+                                g.revision += 1;
+                                pub_cache
+                                    .published_remote_gen
+                                    .store(pub_remote.generation(), Ordering::Release);
+                            }
+                            pub_cache.snapshot_for_tick(&g, Instant::now(), live)
+                        })
                     };
                     if let Some(p) = pending
                         && let Some(fast_arc) = pub_cache.commit_tick_publish(p)
@@ -794,6 +805,43 @@ impl LinkEngine {
                     {
                         cleanup_state_for_shutdown(&hk_state, &hk_shutdown, &hk_done, &hk_wake);
                         return;
+                    }
+                }
+            });
+
+        let zf_poll_rig = Arc::clone(&zhifang);
+        let zf_poll_scope = Arc::clone(&zhifang_scope);
+        let zf_poll_state = Arc::clone(&state);
+        let zf_poll_shutdown = Arc::clone(&shutdown_flag);
+        let zf_poll_wake = Arc::clone(&tick_wake);
+        let _ = thread::Builder::new()
+            .name("rtlink-zhifang-ads".into())
+            .spawn(move || {
+                loop {
+                    if zf_poll_shutdown.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let active = zf_poll_scope.read().ok().is_some_and(|g| g.is_some());
+                    thread::sleep(Duration::from_millis(if active { 20 } else { 100 }));
+                    if zf_poll_shutdown.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let dut = zf_poll_state
+                        .try_lock()
+                        .ok()
+                        .map(|g| g.dut_safety_snapshot())
+                        .unwrap_or_default();
+                    if let Ok(mut rig) = zf_poll_rig.try_lock() {
+                        if rig.is_connected() {
+                            if let Ok(snap) = rig.poll(dut) {
+                                bench::store_zhifang_scope(&zf_poll_scope, &snap);
+                                zf_poll_wake.notify();
+                            } else if let Ok(mut w) = zf_poll_scope.write() {
+                                *w = None;
+                            }
+                        } else if active && let Ok(mut w) = zf_poll_scope.write() {
+                            *w = None;
+                        }
                     }
                 }
             });
@@ -861,11 +909,14 @@ impl LinkEngine {
                     let mut target_hz = 100.0_f64;
                     let mut should_wake_telemetry = false;
                     if let Ok(mut guard) = tick_state.lock_background() {
-                        let any_active = guard.connected || guard.ensemble.is_connected();
+                        let zf_active = guard.bench.latest_zhifang_scope().is_some();
+                        let any_active =
+                            guard.connected || guard.ensemble.is_connected() || zf_active;
                         idle = !any_active;
                         let os_io_transport = guard.fsa_active.is_some()
                             || guard.canopen_active.is_some()
-                            || guard.external_device.is_some();
+                            || guard.external_device.is_some()
+                            || (!guard.connected && zf_active);
                         let pinned = rt_sched.apply(guard.realtime_mode, any_active);
                         let active_sched = rt_sched.active_mode();
                         busy_spin = rt_sched.is_busy_spin() && !os_io_transport;
@@ -900,6 +951,11 @@ impl LinkEngine {
                         guard.live_ethercat = live_ethercat;
                         guard.tick_acoustic_cal();
                         guard.tick_ensemble();
+                        if !guard.connected && zf_active {
+                            let now_s = guard.started.elapsed().as_secs_f64();
+                            let sample_t = guard.clamp_monotonic_scope_time(now_s, now_s, 1e-4);
+                            guard.queue_scope_sample(sample_t);
+                        }
                         guard.track_device_faults();
                         guard.track_gw_calibration_report();
 
@@ -944,7 +1000,7 @@ impl LinkEngine {
                             0.0
                         };
                         target_hz = if !guard.connected && !guard.ensemble.is_connected() {
-                            25.0
+                            if zf_active { 100.0 } else { 25.0 }
                         } else if !guard.connected && guard.ensemble.is_connected() {
                             if guard.ensemble.has_stream_work() {
                                 1_000.0
@@ -1037,6 +1093,7 @@ impl LinkEngine {
                         let pub_now = Instant::now();
                         let live_activity = guard.connected
                             || guard.ensemble.is_connected()
+                            || zf_active
                             || guard.audio.mic_active
                             || guard.audio.is_active();
                         let prev_rev = tick_cache.latest_revision.load(Ordering::Relaxed);
@@ -1081,6 +1138,7 @@ impl LinkEngine {
             inner: Arc::new(LinkEngineInner {
                 state,
                 zhifang,
+                zhifang_scope,
                 cache: query_cache,
                 remote: remote_mgr,
                 sample_sink,
@@ -1130,14 +1188,29 @@ impl LinkEngine {
         if let Some(remote_fast) = self.inner.remote.guest_fast_snapshot() {
             return Ok(remote_fast);
         }
-        if let Some(cached) = self.inner.cache.try_read_fast() {
+        let remote_gen = self.inner.remote.generation();
+        if let Some(cached) = self.inner.cache.try_read_fast(remote_gen) {
             return Ok(cached);
         }
-        let guard = self
+        let mut guard = self
             .inner
             .state
             .lock()
             .map_err(|_| "通信服务状态锁已损坏")?;
+        let cur_remote_gen = self.inner.remote.generation();
+        if self
+            .inner
+            .cache
+            .published_remote_gen
+            .load(Ordering::Acquire)
+            != cur_remote_gen
+        {
+            guard.revision += 1;
+            self.inner
+                .cache
+                .published_remote_gen
+                .store(cur_remote_gen, Ordering::Release);
+        }
         let built = Arc::new(guard.build_fast_state());
         self.inner.cache.store_fast(
             guard.revision,
@@ -1183,6 +1256,7 @@ impl LinkEngine {
             });
         match action {
             "remote.status" => Ok(self.inner.remote.status_json()),
+            "remote.sync_view" => self.inner.remote.guest_sync_view(params.clone()),
             "remote.cloud_sessions" => self
                 .inner
                 .remote
@@ -1414,7 +1488,35 @@ impl LinkEngine {
                 .or_else(|_| self.inner.state.lock().map_err(|_| ()))
                 .map(|g| (g.dut_safety_snapshot(), g.transport == "virtual"))
                 .unwrap_or_else(|_| (crate::ts1000::DutSafetySnapshot::default(), false));
-            bench::dispatch_zhifang_action(&self.inner.zhifang, action, params, dut, allow_virtual)
+            let out = bench::dispatch_zhifang_action(
+                &self.inner.zhifang,
+                &self.inner.zhifang_scope,
+                action,
+                params,
+                dut,
+                allow_virtual,
+            );
+            if matches!(action, "bench.zhifang_connect" | "bench.zhifang_disconnect")
+                && let Ok(mut guard) = self.inner.state.lock()
+            {
+                guard.revision += 1;
+                let zf_on = guard.bench.latest_zhifang_scope().is_some();
+                let live_activity = guard.connected
+                    || guard.ensemble.is_connected()
+                    || zf_on
+                    || guard.audio.mic_active
+                    || guard.audio.is_active();
+                self.inner
+                    .cache
+                    .live_activity
+                    .store(live_activity, Ordering::Release);
+                self.inner
+                    .cache
+                    .mark_state_versions(guard.revision, guard.motion_feedback.generation);
+            }
+            self.inner.tick_wake.notify();
+            self.inner.telemetry_wake.notify();
+            out
         } else if action == "records.characteristic" {
             records::characteristics::dispatch(&self.inner.state, params)
         } else if action == "device.clear_fault" {
