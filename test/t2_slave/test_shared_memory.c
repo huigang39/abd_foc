@@ -90,15 +90,21 @@ int main(void) {
     assert(state.mailbox.flags == 132u);
     send_special(memory, &state, &config, 3u, 0u, 20u);
     assert(state.mailbox.flags == 0u);
-    send_special(memory, &state, &config, 4u, 9u, 30u);
+    send_special(memory, &state, &config, 4u, 21u, 30u);
     assert(state.mailbox.flags == 1u);
     send_special(memory, &state, &config, 5u, 12u, 40u);
     assert(state.mailbox.flags == 130u);
     send_special(memory, &state, &config, 6u, 0u, 50u);
     assert(state.mailbox.flags == 0u);
-    send_special(memory, &state, &config, 7u, 9u, 60u);
+    send_special(memory, &state, &config, 7u, 21u, 60u);
     assert(state.mailbox.flags == 1u);
     send_special(memory, &state, &config, 8u, 0u, 70u);
+    assert(state.mailbox.flags == 2u);
+    send_special(memory, &state, &config, 9u, 5u, 75u);
+    assert(state.mailbox.flags == 16u);
+    send_special(memory, &state, &config, 90u, 7u, 76u);
+    assert(state.mailbox.flags == 32u);
+    send_special(memory, &state, &config, 91u, 0u, 77u);
     assert(state.mailbox.flags == 2u);
     for (uint8_t i = 0u; i < 4u; ++i) {
         send_special(memory, &state, &config, 10u + i, (uint8_t)(15u + i), 80u + i);

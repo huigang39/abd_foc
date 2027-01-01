@@ -280,18 +280,18 @@ impl EthercatProtocol {
 fn fsaneo_special_cmd(flags: u8) -> u8 {
     match flags {
         0 => 0,
-        1 => 9,
+        1 => 21,
         2 => 0,
-        8 => 8,
-        16 => 2,
-        24 => 7,
-        32 => 5,
+        8 => 22,
+        16 => 5,
+        24 => 24,
+        32 => 7,
         128 => 10,
         129 => 11,
         130 => 12,
         131 => 13,
         132 => 14,
-        136 => 6,
+        136 => 23,
         144 => 15,
         145 => 16,
         146 => 17,
@@ -562,16 +562,19 @@ pub(super) fn pack_fsaneo_rx(
 ) -> [u8; FSANEO_RX_BYTES] {
     let seq = sequence.max(1);
     let special = fsaneo_special_cmd(eff_flags);
-    let is_pos_mode = matches!(desired_mode, 1 | 8 | -128);
+    let is_pd_mode = desired_mode == -128;
+    let is_pos_mode = matches!(desired_mode, 1 | 8);
     let is_trq_mode = matches!(desired_mode, 4 | 10 | -124);
     let is_ff_mode = matches!(desired_mode, 1 | 3 | 8 | 9 | -128);
 
-    let pos = if is_pos_mode && eff_target.is_finite() {
+    let pos = if (is_pos_mode || is_pd_mode) && eff_target.is_finite() {
         eff_target
     } else {
         0.0
     };
-    let vel = if !is_pos_mode && !is_trq_mode && eff_target.is_finite() {
+    let vel = if is_pd_mode && vel_ff.is_finite() {
+        vel_ff
+    } else if !is_pos_mode && !is_pd_mode && !is_trq_mode && eff_target.is_finite() {
         eff_target
     } else {
         0.0
@@ -4890,7 +4893,7 @@ mod tests {
         assert_eq!(u16::from_le_bytes([wire[0], wire[1]]), 15);
         assert_eq!(u32::from_le_bytes(wire[6..10].try_into().unwrap()), 42);
         assert_eq!(wire[10] as i8, 9);
-        assert_eq!(wire[27], 2);
+        assert_eq!(wire[27], 5);
         assert_eq!(
             ethercat::float16::decode(u16::from_le_bytes([wire[15], wire[16]])),
             3.5
@@ -5093,7 +5096,7 @@ mod tests {
             assert_eq!(sent.last().copied(), Some((6, 0)));
 
             step(&mut s, &mut sent, 80, &idle_tx);
-            assert_eq!(sent.last().copied(), Some((6, 9)));
+            assert_eq!(sent.last().copied(), Some((6, 21)));
             assert_eq!(s.ethercat_fsaneo_cal_flags, Some(1));
 
             let cal_mid_ext = if use_extended {
@@ -5106,8 +5109,8 @@ mod tests {
             step(&mut s, &mut sent, 100, &cal_mid_tx);
             step(&mut s, &mut sent, 120, &cal_mid_tx);
             assert!(
-                sent.iter().skip(4).all(|&(_, sp)| sp == 9),
-                "FSANeo must keep special=9 held while calibrating, got {sent:?}"
+                sent.iter().skip(4).all(|&(_, sp)| sp == 21),
+                "FSANeo-Ext must keep special=21 held while calibrating, got {sent:?}"
             );
             assert_eq!(s.txpdo_values["pending_calibration_confirm"], 2.0);
             assert!(matches!(
@@ -5133,7 +5136,7 @@ mod tests {
 
             sent.clear();
             step(&mut s, &mut sent, 160, &cal_done_tx);
-            assert!(sent.iter().all(|&(_, sp)| sp == 9));
+            assert!(sent.iter().all(|&(_, sp)| sp == 21));
 
             s.confirm_workflow("electrical_zero").unwrap();
             sent.clear();
@@ -5194,7 +5197,7 @@ mod tests {
         tick(&mut s, &mut sent, 20, &idle_tx);
         tick(&mut s, &mut sent, 40, &idle_tx);
         tick(&mut s, &mut sent, 60, &idle_tx);
-        assert_eq!(sent, vec![0, 14, 0, 9]);
+        assert_eq!(sent, vec![0, 14, 0, 21]);
         assert_eq!(s.ethercat_fsaneo_cal_flags, Some(1));
 
         s.discard_workflow("electrical_zero");
@@ -5209,7 +5212,7 @@ mod tests {
         sent.clear();
         tick(&mut s, &mut sent, 120, &idle_tx);
         tick(&mut s, &mut sent, 140, &idle_tx);
-        assert_eq!(sent, vec![0, 6]);
+        assert_eq!(sent, vec![0, 23]);
         assert_eq!(s.ethercat_fsaneo_cal_flags, Some(136));
 
         s.discard_workflow("encoder_joint");

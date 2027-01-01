@@ -59,7 +59,19 @@ enum {
     FSANEO_CMD_ENABLE = 2u,
     FSANEO_CMD_ABS_ZERO = 5u,
     FSANEO_CMD_CLEAR_FAULT = 6u,
-    FSANEO_CMD_TOR_ZERO = 7u
+    FSANEO_CMD_TOR_ZERO = 7u,
+    FSANEO_EXT_CMD_FRICTION = 10u,
+    FSANEO_EXT_CMD_TORQUE_RIPPLE = 11u,
+    FSANEO_EXT_CMD_REVIEW_COMMIT = 12u,
+    FSANEO_EXT_CMD_REVIEW_DISCARD = 13u,
+    FSANEO_EXT_CMD_REVIEW_HOLD = 14u,
+    FSANEO_EXT_CMD_FRICTION_THERMAL_ALL = 15u,
+    FSANEO_EXT_CMD_FRICTION_THERMAL_HIGH = 18u,
+    FSANEO_EXT_CMD_COMBINED_CAL = 20u,
+    FSANEO_EXT_CMD_ELECTRICAL_ZERO = 21u,
+    FSANEO_EXT_CMD_ALL_ENCODER_CAL = 22u,
+    FSANEO_EXT_CMD_MOTOR_ENCODER_CAL = 23u,
+    FSANEO_EXT_CMD_OUTPUT_ENCODER_CAL = 24u
 };
 
 enum {
@@ -256,7 +268,11 @@ static float target(const uint8_t data[16], unsigned offset) {
 }
 
 static bool calibration_command(uint8_t command) {
-    return command == 1u || (command >= 5u && command <= 11u) || (command >= 15u && command <= 18u);
+    return command == FSANEO_CMD_TOR_ZERO || command == FSANEO_EXT_CMD_FRICTION ||
+           command == FSANEO_EXT_CMD_TORQUE_RIPPLE ||
+           (command >= FSANEO_EXT_CMD_FRICTION_THERMAL_ALL &&
+            command <= FSANEO_EXT_CMD_FRICTION_THERMAL_HIGH) ||
+           (command >= FSANEO_EXT_CMD_COMBINED_CAL && command <= FSANEO_EXT_CMD_OUTPUT_ENCODER_CAL);
 }
 
 static bool fsaneo_command_valid(uint8_t command) {
@@ -431,27 +447,29 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
     staged.sequence = sequence;
     staged.controlword = controlword;
     staged.mode = mode;
-    staged.flags = special == 2u    ? 16u
-                   : special == 5u  ? 32u
-                   : special == 6u  ? 136u
-                   : special == 7u  ? 24u
-                   : special == 8u  ? 8u
-                   : special == 9u  ? 1u
-                   : special == 10u ? 128u
-                   : special == 11u ? 129u
-                   : special == 12u ? 130u
-                   : special == 13u ? 131u
-                   : special == 14u ? 132u
-                   : special == 15u ? 0x90u
-                   : special == 16u ? 0x91u
-                   : special == 17u ? 0x92u
-                   : special == 18u ? 0x93u
-                                    : 0u;
-    if (special == 0u && calibration_command(state->special))
+    staged.flags = special == FSANEO_CMD_ABS_ZERO                       ? SHM_FLAG_OUTPUT_ZERO
+                   : special == FSANEO_CMD_TOR_ZERO                     ? SHM_FLAG_TORQUE_ZERO
+                   : special == FSANEO_EXT_CMD_FRICTION                 ? 128u
+                   : special == FSANEO_EXT_CMD_TORQUE_RIPPLE            ? 129u
+                   : special == FSANEO_EXT_CMD_REVIEW_COMMIT            ? 130u
+                   : special == FSANEO_EXT_CMD_REVIEW_DISCARD           ? 131u
+                   : special == FSANEO_EXT_CMD_REVIEW_HOLD              ? 132u
+                   : special == FSANEO_EXT_CMD_FRICTION_THERMAL_ALL     ? 0x90u
+                   : special == FSANEO_EXT_CMD_FRICTION_THERMAL_ALL + 1 ? 0x91u
+                   : special == FSANEO_EXT_CMD_FRICTION_THERMAL_ALL + 2 ? 0x92u
+                   : special == FSANEO_EXT_CMD_FRICTION_THERMAL_HIGH    ? 0x93u
+                   : special == FSANEO_EXT_CMD_ELECTRICAL_ZERO          ? 1u
+                   : special == FSANEO_EXT_CMD_ALL_ENCODER_CAL          ? 8u
+                   : special == FSANEO_EXT_CMD_MOTOR_ENCODER_CAL        ? 136u
+                   : special == FSANEO_EXT_CMD_OUTPUT_ENCODER_CAL       ? 24u
+                                                                        : 0u;
+    if (special == FSANEO_CMD_CLEAR_FAULT)
+        staged.controlword |= SHM_CIA402_FAULT_RESET;
+    if (special == FSANEO_CMD_NONE && calibration_command(state->special))
         staged.flags = 2u;
-    if (special != 1u || (controlword & 0x88u))
+    if (special != FSANEO_EXT_CMD_COMBINED_CAL || (controlword & 0x88u))
         state->combined_stage = 0u;
-    else if (state->special != 1u) {
+    else if (state->special != FSANEO_EXT_CMD_COMBINED_CAL) {
         state->combined_stage = config->encoder_calibration_enabled ? 1u : 4u;
         state->combined_started = false;
     }
@@ -466,7 +484,7 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
     state->special = special;
     const uint8_t *values = payload + 7u;
     memcpy(&staged.values[0], values, 4u);
-    staged.values[1] = target(values, mode == 1 || mode == 8 || mode == SHM_MODE_PD ? 12u : 4u);
+    staged.values[1] = target(values, mode == 1 || mode == 8 ? 12u : 4u);
     const bool feedforward =
         mode == 1 || mode == 3 || mode == 8 || mode == 9 || mode == SHM_MODE_PD;
     staged.values[2] = target(values,
