@@ -60,7 +60,18 @@ class ModuleBoundaries(TestCase):
 
     def test_workspace_matches_master_module_layout(self):
         self.assertEqual(self.by_group["shared"], {"rt-shared"})
-        self.assertEqual(self.by_group["m1"], {"rtstudio"})
+        self.assertEqual(
+            self.by_group["m1"],
+            {
+                "rtstudio",
+                "rtstudio-ui",
+                "rtstudio-panel-test",
+                "rtstudio-panel-sound",
+                "rtdevice",
+                "rtdevice-protocols",
+                "rtdevice-remote",
+            },
+        )
         self.assertEqual(self.by_group["m2"], {"rtcode"})
         self.assertEqual(self.by_group["m3"], {"rtlink"})
         self.assertEqual(self.by_group["m4"], {"rtscope"})
@@ -88,11 +99,31 @@ class ModuleBoundaries(TestCase):
                     self.assertLessEqual(self.reachable(name), allowed)
 
     def test_entrypoints_assemble_expected_internal_crates(self):
-        self.assertEqual(self.reachable("rtstudio"), {"rt-shared", "rtcode", "rtlink", "rtscope"})
+        self.assertEqual(
+            self.reachable("rtstudio"),
+            {
+                "rt-shared",
+                "rtcode",
+                "rtdevice",
+                "rtdevice-protocols",
+                "rtdevice-remote",
+                "rtlink",
+                "rtscope",
+                "rtstudio-ui",
+                "rtstudio-panel-test",
+                "rtstudio-panel-sound",
+            },
+        )
+        self.assertEqual(self.reachable("rtdevice"), {"rt-shared", "rtlink", "rtdevice-protocols", "rtdevice-remote"})
+        self.assertEqual(self.reachable("rtdevice-protocols"), set())
+        self.assertEqual(self.reachable("rtdevice-remote"), {"rt-shared"})
         self.assertEqual(self.reachable("rtcode"), {"rt-shared"})
         self.assertEqual(self.reachable("rtlink"), {"rt-shared"})
         self.assertEqual(self.reachable("rtscope"), {"rt-shared"})
         self.assertEqual(self.reachable("rtcloud"), {"rt-shared"})
+        rtlink_deps = {dep["name"] for dep in self.packages["rtlink"]["dependencies"] if dep["kind"] != "dev"}
+        for forbidden in ("iroh", "iroh-base", "tokio", "ring", "rusqlite", "flate2"):
+            self.assertNotIn(forbidden, rtlink_deps, f"rtlink must remain a pure universal link layer without {forbidden}")
 
     def test_slave_inventory_is_complete_and_four_layered(self):
         root = ROOT / "slave"

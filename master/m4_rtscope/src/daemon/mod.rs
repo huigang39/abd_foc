@@ -57,6 +57,7 @@ pub struct RtscopeDaemonState {
     pub(super) cached_ingest_version: u64,
     pub(super) cached_ingest_cols: Vec<usize>,
     pub channel_units: BTreeMap<String, String>,
+    pub stream_channel_meta: BTreeMap<String, rt_shared::contracts::SampleChannelMeta>,
     pub ingest_seq: u64,
     pub user_customized_channels: bool,
     pub samples: SampleRing,
@@ -123,6 +124,7 @@ impl RtscopeDaemonState {
             cached_ingest_version: 0,
             cached_ingest_cols: Vec::new(),
             channel_units: BTreeMap::new(),
+            stream_channel_meta: BTreeMap::new(),
             ingest_seq: 0,
             user_customized_channels: false,
             samples: SampleRing::new(max_points.max(1000)),
@@ -299,24 +301,50 @@ impl RtscopeDaemonState {
                 hidden: found.hidden,
             };
         }
-        if let Some((label, unit, color, axis_group, dashed)) = match id {
-            "zhifang_position_deg" => Some(("台架位置", "deg", "#0284c7", "position", false)),
-            "zhifang_speed_rpm" => Some(("台架速度", "rpm", "#059669", "velocity", false)),
-            "zhifang_torque_nm" => Some(("台架力矩", "N·m", "#d97706", "torque", false)),
-            "zhifang_target_pos_deg" => Some(("台架目标位置", "deg", "#38bdf8", "position", true)),
-            "zhifang_target_spd_rpm" => Some(("台架目标速度", "rpm", "#34d399", "velocity", true)),
-            "zhifang_target_torq_nm" => Some(("台架目标力矩", "N·m", "#fbbf24", "torque", true)),
-            "zhifang_load_enabled" => Some(("台架负载使能", "", "#6366f1", "state", false)),
-            "zhifang_cylinder_locked" => Some(("台架气缸锁死", "", "#ef4444", "state", false)),
-            _ => None,
-        } {
+        if let Some(meta) = self.stream_channel_meta.get(id) {
+            let label = meta
+                .label
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id)
+                .to_owned();
+            let group = meta
+                .group
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("通道")
+                .to_owned();
+            let unit = if !meta.unit.is_empty() {
+                meta.unit.clone()
+            } else {
+                self.channel_units.get(id).cloned().unwrap_or_default()
+            };
+            let color = meta
+                .color
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(PALETTE[fallback_idx % PALETTE.len()])
+                .to_owned();
+            let axis_group = meta
+                .axis_group
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("generic")
+                .to_owned();
+            let dashed = meta.dashed.unwrap_or_else(|| {
+                rt_shared::contracts::is_default_dashed_channel(
+                    id,
+                    Some(group.as_str()),
+                    Some(label.as_str()),
+                )
+            });
             return ResolvedChannelMeta {
                 id: id.to_owned(),
-                label: label.to_owned(),
-                group: "志方台架".to_owned(),
-                unit: unit.to_owned(),
-                color: color.to_owned(),
-                axis_group: axis_group.to_owned(),
+                label,
+                group,
+                unit,
+                color,
+                axis_group,
                 default_visible: false,
                 dashed,
                 hidden: false,

@@ -1,0 +1,47 @@
+[package]
+name = "rtstudio-ui"
+version = "0.0.2"
+edition = "2024"
+repository = "https://github.com/huigang39/abd_foc"
+description = "Reusable Native Shell (NSH) multi-dock workbench UI framework, declarative renderer, widgets, state, and diagnostics for rtstudio"
+publish = false
+
+[features]
+default = ["rtcode"]
+rtcode = ["dep:rtcode"]
+
+[dependencies]
+ring = "0.17.14"
+rt-shared = { workspace = true, features = ["sound", "updates", "cloud-sync"] }
+rtcode = { workspace = true, optional = true }
+rtdevice.workspace = true
+rtlink.workspace = true
+rtscope.workspace = true
+nsh-core.workspace = true
+nsh-base = { workspace = true, features = ["math", "editor", "highlight"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+tempfile = "3"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "png", "jpeg", "gif", "webp"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+flate2 = "1"
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

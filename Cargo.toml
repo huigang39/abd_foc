@@ -2,6 +2,12 @@
 members = [
     "master/shared",
     "master/m1_rtstudio",
+    "master/m1_rtstudio/ui",
+    "master/m1_rtstudio/panels_test",
+    "master/m1_rtstudio/panels_sound",
+    "master/m1_rtstudio/device",
+    "master/m1_rtstudio/protocols",
+    "master/m1_rtstudio/remote",
     "master/m2_rtcode",
     "master/m3_rtlink",
     "master/m4_rtscope",
@@ -14,25 +20,24 @@ resolver = "2"
 [workspace.dependencies]
 rt-shared = { path = "master/shared" }
 rtcode = { path = "master/m2_rtcode" }
+rtdevice = { path = "master/m1_rtstudio/device" }
+rtdevice-protocols = { path = "master/m1_rtstudio/protocols" }
+rtdevice-remote = { path = "master/m1_rtstudio/remote" }
 rtlink = { path = "master/m3_rtlink" }
 rtscope = { path = "master/m4_rtscope" }
+rtstudio-ui = { path = "master/m1_rtstudio/ui" }
+rtstudio-panel-test = { path = "master/m1_rtstudio/panels_test" }
+rtstudio-panel-sound = { path = "master/m1_rtstudio/panels_sound" }
 nsh-core = { version = "0.9.0", features = ["svg"] }
 nsh-base = { version = "0.9.0", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_28"] }
 crossterm = "0.28"
 
 [profile.dev]
-opt-level = 1
+opt-level = 0
 
 [profile.dev.package."*"]
 opt-level = 2
-
-[profile.dev.package.rtcode]
-opt-level = 0
-
-[profile.dev.package.rtstudio]
-opt-level = 2
-debug = 1
 
 [patch.crates-io]
 nsh-platform-windows = { path = "vendor/nsh-platform-windows" }

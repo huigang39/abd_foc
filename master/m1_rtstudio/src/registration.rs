@@ -1,9 +1,7 @@
 use crate::ui::extension::{self, Axis, Diagnostics, Extension, Updates};
 use crate::{diagnostics, panels, releases};
 
-mod workbench_bundle {
-    include!(concat!(env!("OUT_DIR"), "/workbench_bundle.rs"));
-}
+use rtstudio_ui::workbench_bundle;
 
 static WORKBENCH: Extension = Extension {
     template: workbench_bundle::WORKBENCH_JSON,
@@ -57,9 +55,16 @@ static WORKBENCH: Extension = Extension {
     }),
     capture_target: Some(panels::capture_target),
     on_capture_saved: Some(panels::on_capture_saved),
+    sdo_curve_renderer: Some(panels::actuator_tables::render_sdo_curve),
 };
 
 pub fn install() {
+    rtstudio_panel_test::install_database_hooks(rtstudio_panel_test::DatabaseHooks {
+        open_image_preview: panels::database::image_viewer::open_image_preview_window,
+        refresh: |ctx| panels::database::DatabaseState::get(ctx).refresh(ctx),
+        allocate_test_report_stem: panels::database::store::allocate_test_report_stem,
+        save_test_report_with_stem: panels::database::store::save_test_report_with_stem,
+    });
     extension::install(&WORKBENCH);
 }
 

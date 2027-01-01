@@ -286,9 +286,11 @@ pub struct Platform {
 impl Platform {
     pub(crate) fn mailbox_addresses(&self, project: &Value) -> (u32, u32) {
         if self.backend == Backend::Stm32h7
-            && crate::communication::enabled(project, "shared_memory")
+            && let Ok(Some(plan)) =
+                crate::generator::core_deployment::CoreDeployment::for_project(project)
+            && plan.application == 1
         {
-            (0x3800_7100, 0x3800_7800)
+            (plan.cm4_ram + 0x1FC00, plan.cm4_ram + 0x1FD00)
         } else {
             (self.debug.mailbox, self.debug.sdo_mailbox)
         }

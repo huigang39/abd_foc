@@ -1,0 +1,12 @@
+[package]
+name = "rtdevice-protocols"
+version = "0.0.2"
+edition = "2024"
+repository = "https://github.com/huigang39/abd_foc"
+description = "Device protocol adapters (FSA Ethernet v2/v3 + HTTP OTA, TS1000 ADS bench) for rtstudio"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libloading = "0.8"

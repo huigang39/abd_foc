@@ -1093,9 +1093,9 @@ pub(crate) fn compile_with_inspection(
             .as_u64()
             .ok_or("缺少固件 Flash 容量")? as usize;
         let (ram, ram_end) = if core == "cm7" {
-            (0x20000000u32, 0x2001ffc0u32)
+            (0x20000000u32, 0x2001fc00u32)
         } else if let Some(plan) = &deployment {
-            (plan.cm4_ram, plan.cm4_ram + 131008)
+            (plan.cm4_ram, plan.cm4_ram + 0x1fc00)
         } else {
             (0x30000000, 0x30020000)
         };

@@ -951,9 +951,9 @@ mod tests {
                 assert_eq!(wf["poll"]["timeoutSeconds"], seconds);
             }
         };
-        check(&project, "0x38007100", "0x38007800");
+        check(&project, "0x2001FC00", "0x2001FD00");
         crate::deployment::apply_template(&mut project, "full-direct").unwrap();
-        check(&project, "0x38000100", "0x38000800");
+        check(&project, "0x2001FC00", "0x2001FD00");
     }
 
     #[test]

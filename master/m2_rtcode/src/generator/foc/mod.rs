@@ -2307,15 +2307,6 @@ pub(crate) fn write_project_with_inspection(
             if let Some(plan) = &deployment {
                 linker = plan.linker(&linker, kind, usize::from(core == "cm4"))?;
             }
-            if core == "cm7"
-                && let Some(p) =
-                    platform.filter(|p| p.backend == crate::platforms::Backend::Stm32h7)
-            {
-                let (host, params) = p.mailbox_addresses(project);
-                linker = linker
-                    .replace("0x38000100", &format!("0x{host:08X}"))
-                    .replace("0x38000800", &format!("0x{params:08X}"));
-            }
             crate::generator::write_with_notices(
                 &output,
                 if project["build"]["lto"] == true && kind == "sct" {

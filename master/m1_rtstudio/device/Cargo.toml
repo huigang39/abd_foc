@@ -1,0 +1,30 @@
+[package]
+name = "rtdevice"
+version = "0.0.2"
+edition = "2024"
+repository = "https://github.com/huigang39/abd_foc"
+description = "Actuator workbench device runtime, vendor bus drivers, and calibration/recording engine built on top of rtlink"
+publish = false
+
+[dependencies]
+rt-shared = { workspace = true, features = ["sound", "cloud-sync", "updates"] }
+rtlink = { workspace = true }
+rtdevice-protocols = { workspace = true }
+rtdevice-remote = { workspace = true }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+flate2 = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+crc32fast = "1"
+sha2 = "0.10"
+libloading = "0.8"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+roxmltree = "0.20"
+rtscope.workspace = true
+rtcode.workspace = true
+tempfile = "3"

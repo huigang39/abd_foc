@@ -4785,33 +4785,69 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtlink"
+name = "rtdevice"
 version = "0.0.2"
 dependencies = [
- "base64 0.22.1",
- "cc",
  "chrono",
  "crc32fast",
- "crossterm 0.28.1",
  "flate2",
- "gimli",
- "iroh",
- "iroh-base",
  "libc",
  "libloading",
- "object",
- "ratatui",
- "ring",
  "roxmltree 0.20.0",
  "rt-shared",
  "rtcode",
+ "rtdevice-protocols",
+ "rtdevice-remote",
+ "rtlink",
  "rtscope",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "rtdevice-protocols"
+version = "0.0.2"
+dependencies = [
+ "libloading",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rtdevice-remote"
+version = "0.0.2"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "iroh",
+ "iroh-base",
+ "ring",
+ "rt-shared",
+ "serde",
+ "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "rtlink"
+version = "0.0.2"
+dependencies = [
+ "cc",
+ "crossterm 0.28.1",
+ "gimli",
+ "libc",
+ "libloading",
+ "object",
+ "ratatui",
+ "roxmltree 0.20.0",
+ "rt-shared",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
  "windows-sys 0.61.2",
 ]
 
@@ -4845,12 +4881,66 @@ dependencies = [
  "ring",
  "rt-shared",
  "rtcode",
+ "rtdevice",
+ "rtlink",
+ "rtscope",
+ "rtstudio-panel-sound",
+ "rtstudio-panel-test",
+ "rtstudio-ui",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "tokio",
+ "windows",
+]
+
+[[package]]
+name = "rtstudio-panel-sound"
+version = "0.0.2"
+dependencies = [
+ "nsh-base",
+ "nsh-core",
+ "rt-shared",
+ "rtstudio-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rtstudio-panel-test"
+version = "0.0.2"
+dependencies = [
+ "chrono",
+ "nsh-base",
+ "nsh-core",
+ "rt-shared",
+ "rtdevice",
+ "rtstudio-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "rtstudio-ui"
+version = "0.0.2"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "flate2",
+ "image",
+ "nsh-base",
+ "nsh-core",
+ "ring",
+ "rt-shared",
+ "rtcode",
+ "rtdevice",
  "rtlink",
  "rtscope",
  "rusqlite",
  "serde",
  "serde_json",
- "similar",
  "tempfile",
  "tokio",
  "windows",

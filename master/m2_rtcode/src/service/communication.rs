@@ -68,18 +68,6 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
         )
     };
 
-    let (host_mailbox_addr, param_mailbox_addr) = platforms::for_project(config)
-        .map(|p| p.mailbox_addresses(config))
-        .unwrap_or((0x3800_7100, 0x3800_7800));
-    let host_mailbox_off = host_mailbox_addr
-        .checked_sub(SHARED_MEMORY_BASE)
-        .map(|o| format!("0x{o:04X}"))
-        .unwrap_or_else(|| "-".into());
-    let param_mailbox_off = param_mailbox_addr
-        .checked_sub(SHARED_MEMORY_BASE)
-        .map(|o| format!("0x{o:04X}"))
-        .unwrap_or_else(|| "-".into());
-
     let active_act = crate::model::active_equipment(config, "actuators");
     let torque_calibrated =
         crate::actuator::enabled_torque_curve(active_act).is_ok_and(|pts| !pts.is_empty());
@@ -104,7 +92,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
         json!({
             "name": "协议标识与版本",
             "value": format!("FSANeo-Ext (0x{SHARED_MEMORY_PROTOCOL:08X})"),
-            "detail": format!("FSANeo 协议严格超集: 基础字段与命令码 (0–7) 100% 兼容 fsa_cpp_sdk; 收到 0x60FF + CRC32 签名帧启用 FSANeo-Ext 扩展遥测与标定指令 (10–24)")
+            "detail": format!("FSANeo 协议严格超集: 基础字段与命令码 (0x00–0x07) 100% 兼容 fsa_cpp_sdk; 收到 0x60FF + CRC32 签名帧启用 FSANeo-Ext 扩展遥测与标定指令 (0x0A–0x18)")
         }),
         json!({
             "name": "缓存与同步",
@@ -126,11 +114,6 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "value": torque_slot_value,
             "detail": torque_slot_detail
         }),
-        json!({
-            "name": "调试邮箱避让",
-            "value": format!("0x{host_mailbox_addr:08X} / 0x{param_mailbox_addr:08X}"),
-            "detail": "J-Link 主机邮箱 (256 B) 与 SDO 参数邮箱 (512 B) 自动移至 SRAM4 尾端, 避免与共享区重叠"
-        }),
     ];
 
     let active_cal_note = if torque_calibrated {
@@ -144,54 +127,14 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
         " (当前生效)"
     };
 
-    let g_id = "设备标识与协议区 (CM7 启动写入)";
-    let g_rx = "下行指令区 Rx (CM4 → CM7)";
-    let g_tx = "上行反馈区 Tx (CM7 → CM4)";
-    let g_dbg = "调试邮箱避让区 (SRAM4 尾端, J-Link / SDO)";
+    let g_fsaneo_rx = "FSANeo 下行 Rx (CM4 → CM7)";
+    let g_fsaneo_tx = "FSANeo 上行 Tx (CM7 → CM4)";
+    let g_ext = "FSANeo-Ext 扩展区 (签名与遥测)";
+    let g_sys = "设备标识区 (UID 与版本)";
 
     let memory_map_rows = vec![
         memory_row(
-            g_id,
-            "0x0020 / 0x4C00",
-            SHARED_MEMORY_BASE + 0x0020,
-            "芯片 UID",
-            "u32[3] · 12 B",
-            "MCU 96 位唯一标识 (0x4C00 为镜像副本)",
-        ),
-        memory_row(
-            g_id,
-            "0x002C / 0x4C0C",
-            SHARED_MEMORY_BASE + 0x002C,
-            "UID 校验和",
-            "u32 · 4 B",
-            "UID[0] + UID[1] + UID[2] (0x4C0C 为镜像副本)",
-        ),
-        memory_row(
-            g_id,
-            "0x0080 / 0x4D00",
-            SHARED_MEMORY_BASE + 0x0080,
-            "协议版本号",
-            "u32 · 4 B",
-            format!("固定值 0x{SHARED_MEMORY_VERSION:08X} (v1.0, 0x4D00 为镜像副本)"),
-        ),
-        memory_row(
-            g_id,
-            "0x0084 / 0x4D04",
-            SHARED_MEMORY_BASE + 0x0084,
-            "固件描述",
-            "char[48] · 48 B",
-            format!("ASCII 字符串 \"{SHARED_MEMORY_DESCRIPTION}\" (0x4D04 为镜像副本)"),
-        ),
-        memory_row(
-            g_id,
-            "0x1040",
-            SHARED_MEMORY_BASE + 0x1040,
-            "扩展魔数 / 故障 err[4]",
-            "u32 · 4 B",
-            "FSANeo-Ext 模式写入魔数 0x41424432; FSANeo 模式输出故障码 err[4] (OD 0x2040)",
-        ),
-        memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x3100",
             SHARED_MEMORY_BASE + 0x3100,
             "控制字 (0x6040)",
@@ -199,23 +142,23 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "CiA 402 控制字 (32 位字低 16 位有效)",
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x3180",
             SHARED_MEMORY_BASE + 0x3180,
             "目标模式 (0x6060)",
             "i8 · 4 B",
-            "CiA 402 运行模式 (1 / 3 / 4 / 6 / 8 / 9 / 10 / -128 等)",
+            "CiA 402 运行模式 (-128 PD / 1 / 3 / 4 / 6 / 8 / 9 / 10)",
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1010",
             SHARED_MEMORY_BASE + 0x1010,
-            "目标位置",
+            "目标位置 (0x2010)",
             "f32 · 4 B",
             "输出轴目标位置 (rad)",
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1014",
             SHARED_MEMORY_BASE + 0x1014,
             "目标速度 (0x2014)",
@@ -223,7 +166,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "输出轴目标速度 (rad/s, 速度模式与 PD 模式统一读取)",
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1016",
             SHARED_MEMORY_BASE + 0x1016,
             "前馈力矩 (0x2016)",
@@ -231,63 +174,63 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             format!("位置 / 速度 / PD 模式前馈力矩 (N·m) {active_cal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1018",
             SHARED_MEMORY_BASE + 0x1018,
-            "目标电流/力矩",
+            "目标电流 (0x2018)",
             "f16 · 2 B",
-            format!("力矩 / 电流模式目标给定{active_uncal_note}"),
+            format!("电流控制目标给定 (A){active_uncal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x101A",
             SHARED_MEMORY_BASE + 0x101A,
-            "目标力矩 (标定)",
+            "目标力矩 (0x201A)",
             "f16 · 2 B",
-            format!("力矩模式目标力矩 (N·m) {active_cal_note}"),
+            format!("力矩控制目标给定 (N·m){active_cal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x101C",
             SHARED_MEMORY_BASE + 0x101C,
-            "前馈速度",
+            "前馈速度 (0x201C)",
             "f16 · 2 B",
             "位置模式 (PP / CSP, mode 1 / 8) 读取的前馈速度 (rad/s)",
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x101E",
             SHARED_MEMORY_BASE + 0x101E,
-            "前馈 (未标定)",
+            "前馈电流 (0x201E)",
             "f16 · 2 B",
-            format!("位置 / 速度 / PD 模式前馈给定{active_uncal_note}"),
+            format!("位置 / 速度 / PD 模式前馈电流 (A){active_uncal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1080",
             SHARED_MEMORY_BASE + 0x1080,
             "特殊命令码 (0x2080)",
             "u8 · 1 B",
-            "0–7 为 FSANeo 基础命令, 10–24 为 FSANeo-Ext 扩展校准与辨识命令",
+            "0x00–0x07 为 FSANeo 基础命令, 0x0A–0x18 为 FSANeo-Ext 扩展命令",
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1400",
             SHARED_MEMORY_BASE + 0x1400,
             "PD 比例增益 (0x2400)",
             "f16 · 2 B",
-            "PD 阻抗模式比例增益 pd_kp (上电由固件初始化, 会话持有期间在线读写同步)",
+            "PD 阻抗模式比例增益 pd_kp (上电由固件初始化, 在线读写同步)",
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1402",
             SHARED_MEMORY_BASE + 0x1402,
             "PD 微分增益 (0x2402)",
             "f16 · 2 B",
-            "PD 阻抗模式微分增益 pd_kd (上电由固件初始化, 会话持有期间在线读写同步)",
+            "PD 阻抗模式微分增益 pd_kd (上电由固件初始化, 在线读写同步)",
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1404",
             SHARED_MEMORY_BASE + 0x1404,
             "力矩位置环 Kp (0x2404)",
@@ -295,7 +238,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             format!("位置环比例增益 pos_tor_kp {active_cal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1408",
             SHARED_MEMORY_BASE + 0x1408,
             "力矩速度环 Kp (0x2408)",
@@ -303,7 +246,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             format!("速度环比例增益 vel_tor_kp {active_cal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x140C",
             SHARED_MEMORY_BASE + 0x140C,
             "力矩速度环 Ki (0x240C)",
@@ -311,7 +254,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             format!("速度环积分增益 vel_tor_ki {active_cal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1410",
             SHARED_MEMORY_BASE + 0x1410,
             "电流位置环 Kp (0x2410)",
@@ -319,7 +262,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             format!("位置环比例增益 pos_cur_kp{active_uncal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1414",
             SHARED_MEMORY_BASE + 0x1414,
             "电流速度环 Kp (0x2414)",
@@ -327,7 +270,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             format!("速度环比例增益 vel_cur_kp{active_uncal_note}"),
         ),
         memory_row(
-            g_rx,
+            g_fsaneo_rx,
             "0x1418",
             SHARED_MEMORY_BASE + 0x1418,
             "电流速度环 Ki (0x2418)",
@@ -335,143 +278,79 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             format!("速度环积分增益 vel_cur_ki{active_uncal_note}"),
         ),
         memory_row(
-            g_rx,
-            "0x31E8",
-            SHARED_MEMORY_BASE + 0x31E8,
-            "指令校验和 (0x607A)",
-            "u32 · 4 B",
-            "FSANeo-Ext 24 字节载荷 CRC32; FSANeo 模式保持 0",
-        ),
-        memory_row(
-            g_rx,
-            "0x33FC",
-            SHARED_MEMORY_BASE + 0x33FC,
-            "指令序号 (0x60FF)",
-            "u32 · 4 B",
-            "FSANeo-Ext 非零且变化触发签名接收; FSANeo 模式保持 0",
-        ),
-        memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x1000",
             SHARED_MEMORY_BASE + 0x1000,
-            "输出轴位置",
+            "输出轴位置 (0x2000)",
             "f32 · 4 B",
             "当前输出轴角度 (rad)",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x1004",
             SHARED_MEMORY_BASE + 0x1004,
-            "输出轴速度",
+            "输出轴速度 (0x2004)",
             "f16 · 2 B",
             "当前输出轴角速度 (rad/s)",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x1006",
             SHARED_MEMORY_BASE + 0x1006,
-            "q 轴电流",
+            "q 轴电流 (0x2006)",
             "f16 · 2 B",
             "实际 q 轴电流 Iq (A)",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x1008",
             SHARED_MEMORY_BASE + 0x1008,
-            "负载力矩",
+            "负载力矩 (0x2008)",
             "f16 · 2 B",
             "力矩传感器实测负载力矩 (N·m)",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x100A",
             SHARED_MEMORY_BASE + 0x100A,
-            "电磁力矩",
+            "电磁力矩 (0x200A)",
             "f16 · 2 B",
             "电机估算电磁力矩 (N·m)",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x102A",
             SHARED_MEMORY_BASE + 0x102A,
-            "驱动板温度",
+            "驱动板温度 (0x202A)",
             "f16 · 2 B",
-            "驱动板 NTC 温度 (°C)",
+            "驱动板 MOS NTC 温度 (°C)",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x102C",
             SHARED_MEMORY_BASE + 0x102C,
-            "电机温度",
+            "电机温度 (0x202C)",
             "f16 · 2 B",
             "电机绕组 NTC 温度 (°C)",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x102E",
             SHARED_MEMORY_BASE + 0x102E,
-            "母线电压",
+            "母线电压 (0x202E)",
             "f16 · 2 B",
             "直流母线电压 (V)",
         ),
         memory_row(
-            g_tx,
-            "0x1030",
+            g_fsaneo_tx,
+            "0x1030–0x104C",
             SHARED_MEMORY_BASE + 0x1030,
-            "故障位掩码 / err[0]",
-            "u32 · 4 B",
-            "活动故障位 word[0] (OD 0x2030); FSANeo 模式下 0x1030–0x104C 连续映射 err[0..7]",
+            "故障码 err[0..7]",
+            "u32[8] · 32 B",
+            "FSANeo 8 字故障码数组 (OD 0x2030–0x204C, 无故障全 0)",
         ),
         memory_row(
-            g_tx,
-            "0x1034",
-            SHARED_MEMORY_BASE + 0x1034,
-            "指令回显 / err[1]",
-            "u32 · 4 B",
-            "FSANeo-Ext: 控制字/模式/标志回显; FSANeo: 故障码 err[1] (OD 0x2034)",
-        ),
-        memory_row(
-            g_tx,
-            "0x1038",
-            SHARED_MEMORY_BASE + 0x1038,
-            "有效与进度 / err[2]",
-            "u32 · 4 B",
-            "FSANeo-Ext: valid 标志与校准进度 (0–1000); FSANeo: 故障码 err[2] (OD 0x2038)",
-        ),
-        memory_row(
-            g_tx,
-            "0x103C",
-            SHARED_MEMORY_BASE + 0x103C,
-            "能力字 / err[3]",
-            "u32 · 4 B",
-            "FSANeo-Ext: 固件能力位掩码; FSANeo: 故障码 err[3] (OD 0x203C)",
-        ),
-        memory_row(
-            g_tx,
-            "0x1044",
-            SHARED_MEMORY_BASE + 0x1044,
-            "反馈序号 / err[5]",
-            "u32 · 4 B",
-            "FSANeo-Ext: 内存屏障后最后写入的反馈序号; FSANeo: 故障码 err[5] (OD 0x2044)",
-        ),
-        memory_row(
-            g_tx,
-            "0x1048",
-            SHARED_MEMORY_BASE + 0x1048,
-            "时间戳 / err[6]",
-            "u32 · 4 B",
-            "FSANeo-Ext: 采样微秒计数 (μs); FSANeo: 故障码 err[6] (OD 0x2048, 保留为 0)",
-        ),
-        memory_row(
-            g_tx,
-            "0x104C",
-            SHARED_MEMORY_BASE + 0x104C,
-            "扩展状态 / err[7]",
-            "u32 · 4 B",
-            "FSANeo-Ext: 特性位/错误码/校准阶段扩展字; FSANeo: 故障码 err[7] (OD 0x204C, 保留为 0)",
-        ),
-        memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x30FC",
             SHARED_MEMORY_BASE + 0x30FC,
             "故障码 (0x603F)",
@@ -479,7 +358,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "CiA 402 当前主故障码",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x3104",
             SHARED_MEMORY_BASE + 0x3104,
             "状态字 (0x6041)",
@@ -487,7 +366,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "CiA 402 驱动器状态字",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x3184",
             SHARED_MEMORY_BASE + 0x3184,
             "当前模式 (0x6061)",
@@ -495,7 +374,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "CiA 402 当前生效运行模式",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x3190",
             SHARED_MEMORY_BASE + 0x3190,
             "位置显示 (0x6064)",
@@ -503,7 +382,7 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "位置定点值 (position × 10⁶, 限幅 ±2147483520)",
         ),
         memory_row(
-            g_tx,
+            g_fsaneo_tx,
             "0x31B0",
             SHARED_MEMORY_BASE + 0x31B0,
             "速度显示 (0x606C)",
@@ -511,43 +390,139 @@ pub(super) fn shared_memory_view(config: &Value) -> Value {
             "速度定点值 (velocity × 10³)",
         ),
         memory_row(
-            g_dbg,
-            host_mailbox_off,
-            host_mailbox_addr,
-            "主机调试邮箱",
-            "struct · 256 B",
-            "J-Link 实时控制与反馈邮箱 (host_mailbox)",
+            g_ext,
+            "0x31E8",
+            SHARED_MEMORY_BASE + 0x31E8,
+            "指令校验和 (0x607A)",
+            "u32 · 4 B",
+            "FSANeo-Ext 下行 24 字节载荷 CRC32 (FSANeo 模式保持 0)",
         ),
         memory_row(
-            g_dbg,
-            param_mailbox_off,
-            param_mailbox_addr,
-            "参数读写邮箱",
-            "struct · 512 B",
-            "SDO 参数在线读写邮箱 (sdo_mailbox)",
+            g_ext,
+            "0x33FC",
+            SHARED_MEMORY_BASE + 0x33FC,
+            "指令序号 (0x60FF)",
+            "u32 · 4 B",
+            "FSANeo-Ext 非零递增序号, 写完载荷与 CRC32 后最后更新",
+        ),
+        memory_row(
+            g_ext,
+            "0x1034",
+            SHARED_MEMORY_BASE + 0x1034,
+            "指令回显 (复用 0x2034)",
+            "u32 · 4 B",
+            "bit[15:0] 控制字 · bit[23:16] 模式 · bit[31:24] 标志",
+        ),
+        memory_row(
+            g_ext,
+            "0x1038",
+            SHARED_MEMORY_BASE + 0x1038,
+            "有效与进度 (复用 0x2038)",
+            "u32 · 4 B",
+            "bit[7:0] valid 标志 · bit[23:8] 校准进度 (0–1000)",
+        ),
+        memory_row(
+            g_ext,
+            "0x103C",
+            SHARED_MEMORY_BASE + 0x103C,
+            "能力字 (复用 0x203C)",
+            "u32 · 4 B",
+            "固件能力位掩码 (command_echo.reserved_word)",
+        ),
+        memory_row(
+            g_ext,
+            "0x1040",
+            SHARED_MEMORY_BASE + 0x1040,
+            "扩展魔数 (复用 0x2040)",
+            "u32 · 4 B",
+            format!("FSANeo-Ext 魔数 0x{SHARED_MEMORY_PROTOCOL:08X} (会话超时自动回落 FSANeo)"),
+        ),
+        memory_row(
+            g_ext,
+            "0x1044",
+            SHARED_MEMORY_BASE + 0x1044,
+            "反馈序号 (复用 0x2044)",
+            "u32 · 4 B",
+            "全序内存屏障后最后写入, 用于主站检测完整反馈帧",
+        ),
+        memory_row(
+            g_ext,
+            "0x1048",
+            SHARED_MEMORY_BASE + 0x1048,
+            "时间戳 (复用 0x2048)",
+            "u32 · 4 B",
+            "反馈采样时刻微秒计数 (μs)",
+        ),
+        memory_row(
+            g_ext,
+            "0x104C",
+            SHARED_MEMORY_BASE + 0x104C,
+            "扩展状态 (复用 0x204C)",
+            "u32 · 4 B",
+            "bit31 有效 · bit[30:25] 特性 · bit24 错码 · bit[23:8] 载荷 · bit[7:0] 阶段",
+        ),
+        memory_row(
+            g_ext,
+            "0x1050–0x1060",
+            SHARED_MEMORY_BASE + 0x1050,
+            "扩展故障字 faults[1..5]",
+            "u32[5] · 20 B",
+            "FSANeo-Ext 模式下多字故障码避让槽位 (word[0] 仍在 0x1030)",
+        ),
+        memory_row(
+            g_sys,
+            "0x0020 / 0x4C00",
+            SHARED_MEMORY_BASE + 0x0020,
+            "芯片 UID",
+            "u32[3] · 12 B",
+            "MCU 96 位唯一标识 (0x4C00 为镜像副本)",
+        ),
+        memory_row(
+            g_sys,
+            "0x002C / 0x4C0C",
+            SHARED_MEMORY_BASE + 0x002C,
+            "UID 校验和",
+            "u32 · 4 B",
+            "UID[0] + UID[1] + UID[2] (0x4C0C 为镜像副本)",
+        ),
+        memory_row(
+            g_sys,
+            "0x0080 / 0x4D00",
+            SHARED_MEMORY_BASE + 0x0080,
+            "协议版本号",
+            "u32 · 4 B",
+            format!("固定值 0x{SHARED_MEMORY_VERSION:08X} (v1.0, 0x4D00 为镜像副本)"),
+        ),
+        memory_row(
+            g_sys,
+            "0x0084 / 0x4D04",
+            SHARED_MEMORY_BASE + 0x0084,
+            "固件描述",
+            "char[48] · 48 B",
+            format!("ASCII 字符串 \"{SHARED_MEMORY_DESCRIPTION}\" (0x4D04 为镜像副本)"),
         ),
     ];
 
-    let g_fsaneo = "FSANeo 基础指令 (0–7)";
-    let g_fsaneo_ext = "FSANeo-Ext 扩展指令 (10–24)";
+    let g_fsaneo = "FSANeo 基础指令 (0x00–0x07)";
+    let g_fsaneo_ext = "FSANeo-Ext 扩展指令 (0x0A–0x18)";
     let special_command_rows = vec![
-        json!({"group": g_fsaneo, "code": "0", "flags": "0 / 2", "name": "常规控制 / 中止校准", "description": "正常运动控制; 若上一帧为标定或辨识命令, 归零即触发中止 (flags=2)"}),
-        json!({"group": g_fsaneo, "code": "1", "flags": "0x06", "name": "失能 (CMD_DISABLE)", "description": "关闭功率输出并退出运行使能 (DisableControl)"}),
-        json!({"group": g_fsaneo, "code": "2", "flags": "0x06→0x0F", "name": "使能 (CMD_ENABLE)", "description": "自动步进 CiA 402 状态机进入 PD 运行使能 (EnableControl)"}),
-        json!({"group": g_fsaneo, "code": "5", "flags": "16", "name": "输出轴 / 绝编归零 (CMD_ABS_ZERO)", "description": "将当前输出轴机械角设为零位 (需非使能且非校准态, SetAbsEncoderZero)"}),
-        json!({"group": g_fsaneo, "code": "6", "flags": "0x80", "name": "清除故障 (CMD_CLEAR_FAULT)", "description": "沿触发 CiA 402 故障复位 (0x80)"}),
-        json!({"group": g_fsaneo, "code": "7", "flags": "32", "name": "力矩传感器归零 (CMD_TOR_ZERO)", "description": "非使能态启动负载力矩传感器零位校准 (SetTorqueSensorZero)"}),
-        json!({"group": g_fsaneo_ext, "code": "10", "flags": "128", "name": "摩擦与齿槽辨识", "description": "执行齿槽转矩辨识与摩擦参数辨识流程"}),
-        json!({"group": g_fsaneo_ext, "code": "11", "flags": "129", "name": "谐波减速机力矩倍频辨识", "description": "执行谐波减速机力矩倍频辨识流程"}),
-        json!({"group": g_fsaneo_ext, "code": "12", "flags": "130", "name": "确认写入校准结果", "description": "提交并应用当前待确认的校准或辨识结果"}),
-        json!({"group": g_fsaneo_ext, "code": "13", "flags": "131", "name": "放弃校准结果", "description": "放弃待确认结果或中止当前辨识流程"}),
-        json!({"group": g_fsaneo_ext, "code": "14", "flags": "132", "name": "保持待确认状态", "description": "校准完成后保持在待确认态, 等待写入或放弃指令"}),
-        json!({"group": g_fsaneo_ext, "code": "15–18", "flags": "0x90–0x93", "name": "多温度点摩擦辨识", "description": "执行全温区或指定温度点摩擦热模型辨识"}),
-        json!({"group": g_fsaneo_ext, "code": "20", "flags": "8 → 1", "name": "一键联合校准", "description": "依次执行全部编码器校准 (0–500) 与电角度零位校准 (500–1000)"}),
-        json!({"group": g_fsaneo_ext, "code": "21", "flags": "1", "name": "电角度零位校准", "description": "执行电机电角度零位对齐校准"}),
-        json!({"group": g_fsaneo_ext, "code": "22", "flags": "8", "name": "全部编码器校准", "description": "执行电机侧与输出侧双编码器非线性校准"}),
-        json!({"group": g_fsaneo_ext, "code": "23", "flags": "136", "name": "电机轴编码器校准", "description": "仅执行电机侧编码器非线性校准"}),
-        json!({"group": g_fsaneo_ext, "code": "24", "flags": "24", "name": "输出轴编码器校准", "description": "仅执行输出侧编码器非线性校准"}),
+        json!({"group": g_fsaneo, "code": "0x00", "flags": "0x00 / 0x02", "name": "常规控制 / 中止校准", "description": "正常运动控制; 若上一帧为标定或辨识命令, 归零即触发中止 (flags=0x02)"}),
+        json!({"group": g_fsaneo, "code": "0x01", "flags": "0x06", "name": "失能 (CMD_DISABLE)", "description": "关闭功率输出并退出运行使能 (DisableControl)"}),
+        json!({"group": g_fsaneo, "code": "0x02", "flags": "0x06→0x0F", "name": "使能 (CMD_ENABLE)", "description": "自动步进 CiA 402 状态机进入 PD 运行使能 (EnableControl)"}),
+        json!({"group": g_fsaneo, "code": "0x05", "flags": "0x10", "name": "输出轴 / 绝编归零 (CMD_ABS_ZERO)", "description": "将当前输出轴机械角设为零位 (需非使能且非校准态, SetAbsEncoderZero)"}),
+        json!({"group": g_fsaneo, "code": "0x06", "flags": "0x80", "name": "清除故障 (CMD_CLEAR_FAULT)", "description": "沿触发 CiA 402 故障复位 (0x80)"}),
+        json!({"group": g_fsaneo, "code": "0x07", "flags": "0x20", "name": "力矩传感器归零 (CMD_TOR_ZERO)", "description": "非使能态启动负载力矩传感器零位校准 (SetTorqueSensorZero)"}),
+        json!({"group": g_fsaneo_ext, "code": "0x0A", "flags": "0x80", "name": "摩擦与齿槽辨识", "description": "执行齿槽转矩辨识与摩擦参数辨识流程"}),
+        json!({"group": g_fsaneo_ext, "code": "0x0B", "flags": "0x81", "name": "谐波减速机力矩倍频辨识", "description": "执行谐波减速机力矩倍频辨识流程"}),
+        json!({"group": g_fsaneo_ext, "code": "0x0C", "flags": "0x82", "name": "确认写入校准结果", "description": "提交并应用当前待确认的校准或辨识结果"}),
+        json!({"group": g_fsaneo_ext, "code": "0x0D", "flags": "0x83", "name": "放弃校准结果", "description": "放弃待确认结果或中止当前辨识流程"}),
+        json!({"group": g_fsaneo_ext, "code": "0x0E", "flags": "0x84", "name": "保持待确认状态", "description": "校准完成后保持在待确认态, 等待写入或放弃指令"}),
+        json!({"group": g_fsaneo_ext, "code": "0x0F–0x12", "flags": "0x90–0x93", "name": "多温度点摩擦辨识", "description": "执行全温区或指定温度点摩擦热模型辨识"}),
+        json!({"group": g_fsaneo_ext, "code": "0x14", "flags": "0x08 → 0x01", "name": "一键联合校准", "description": "依次执行全部编码器校准 (0–500) 与电角度零位校准 (500–1000)"}),
+        json!({"group": g_fsaneo_ext, "code": "0x15", "flags": "0x01", "name": "电角度零位校准", "description": "执行电机电角度零位对齐校准"}),
+        json!({"group": g_fsaneo_ext, "code": "0x16", "flags": "0x08", "name": "全部编码器校准", "description": "执行电机侧与输出侧双编码器非线性校准"}),
+        json!({"group": g_fsaneo_ext, "code": "0x17", "flags": "0x88", "name": "电机轴编码器校准", "description": "仅执行电机侧编码器非线性校准"}),
+        json!({"group": g_fsaneo_ext, "code": "0x18", "flags": "0x18", "name": "输出轴编码器校准", "description": "仅执行输出侧编码器非线性校准"}),
     ];
 
     json!({
@@ -732,24 +707,25 @@ mod tests {
         assert!(shm.get("coreTopology").is_none());
         assert_eq!(shm["timeoutSummary"], "超时 100 ms");
         let config_rows = shm["configRows"].as_array().unwrap();
-        assert_eq!(config_rows.len(), 7);
+        assert_eq!(config_rows.len(), 6);
         assert!(!config_rows.iter().any(|r| r["name"] == "微秒计时器"));
         assert!(!config_rows.iter().any(|r| r["name"] == "核间分工"));
-        assert!(
-            config_rows
-                .iter()
-                .any(|r| r["name"] == "调试邮箱避让" && r["value"] == "0x38007100 / 0x38007800")
-        );
+        assert!(!config_rows.iter().any(|r| r["name"] == "调试邮箱避让"));
         let map_rows = shm["memoryMapRows"].as_array().unwrap();
         assert!(
             map_rows
                 .iter()
-                .any(|r| r["group"] == "下行指令区 Rx (CM4 → CM7)")
+                .any(|r| r["group"] == "FSANeo 下行 Rx (CM4 → CM7)")
         );
         assert!(
             map_rows
                 .iter()
-                .any(|r| r["group"] == "上行反馈区 Tx (CM7 → CM4)")
+                .any(|r| r["group"] == "FSANeo 上行 Tx (CM7 → CM4)")
+        );
+        assert!(
+            map_rows
+                .iter()
+                .any(|r| r["group"] == "FSANeo-Ext 扩展区 (签名与遥测)")
         );
         assert!(
             map_rows
@@ -766,22 +742,26 @@ mod tests {
                 .iter()
                 .any(|r| r["offset"] == "0x33FC" && r["address"] == "0x380033FC")
         );
-        assert!(map_rows.iter().any(|r| r["address"] == "0x38007100"));
-        assert!(map_rows.iter().any(|r| r["address"] == "0x38007800"));
+        assert!(
+            map_rows
+                .iter()
+                .any(|r| r["group"] == "设备标识区 (UID 与版本)" && r["address"] == "0x38000020")
+        );
+        assert!(!map_rows.iter().any(|r| r["name"] == "主机调试邮箱"));
         let cmd_rows = shm["specialCommandRows"].as_array().unwrap();
         assert!(
             cmd_rows
                 .iter()
-                .any(|r| r["group"] == "FSANeo 基础指令 (0–7)" && r["code"] == "5")
+                .any(|r| r["group"] == "FSANeo 基础指令 (0x00–0x07)" && r["code"] == "0x05")
         );
         assert!(
             cmd_rows
                 .iter()
-                .any(|r| r["group"] == "FSANeo-Ext 扩展指令 (10–24)"
-                    && r["code"] == "20"
+                .any(|r| r["group"] == "FSANeo-Ext 扩展指令 (0x0A–0x18)"
+                    && r["code"] == "0x14"
                     && r["name"] == "一键联合校准")
         );
-        assert!(cmd_rows.iter().any(|r| r["code"] == "14"));
+        assert!(cmd_rows.iter().any(|r| r["code"] == "0x0E"));
 
         let updated = state
             .apply_mutation(&json!({

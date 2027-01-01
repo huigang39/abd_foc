@@ -24,9 +24,15 @@ impl RtscopeDaemonState {
         let meta: Vec<rt_shared::contracts::SampleChannelMeta> = self
             .channels
             .iter()
-            .map(|name| rt_shared::contracts::SampleChannelMeta {
-                name: name.clone(),
-                unit: self.channel_units.get(name).cloned().unwrap_or_default(),
+            .map(|name| {
+                if let Some(existing) = self.stream_channel_meta.get(name) {
+                    existing.clone()
+                } else {
+                    rt_shared::contracts::SampleChannelMeta::named(
+                        name.clone(),
+                        self.channel_units.get(name).cloned().unwrap_or_default(),
+                    )
+                }
             })
             .collect();
         let ch_ver = self.channel_version.max(1);
@@ -49,7 +55,7 @@ impl RtscopeDaemonState {
         schema_version: Option<u32>,
         channel_version: Option<u64>,
         seq: Option<u64>,
-        channels: Option<Vec<(String, Option<String>)>>,
+        channels: Option<Vec<rt_shared::contracts::SampleChannelMeta>>,
     ) -> Result<Vec<String>, String> {
         if let Some(version) = schema_version
             && version != SAMPLE_BATCH_SCHEMA_VERSION
@@ -64,24 +70,36 @@ impl RtscopeDaemonState {
                 return Err("示波器采样缺少通道".into());
             }
             let mut names = Vec::with_capacity(entries.len());
-            let mut units_changed = false;
-            for (name, unit) in entries {
-                if name.trim().is_empty() {
+            let mut meta_changed = false;
+            for item in entries {
+                if item.name.trim().is_empty() {
                     return Err("示波器采样包含无效通道".into());
                 }
-                if let Some(u) = unit
-                    && self.channel_units.get(&name).map(String::as_str) != Some(u.as_str())
+                if !item.unit.is_empty()
+                    && self.channel_units.get(&item.name).map(String::as_str)
+                        != Some(item.unit.as_str())
                 {
-                    self.channel_units.insert(name.clone(), u);
-                    units_changed = true;
+                    self.channel_units
+                        .insert(item.name.clone(), item.unit.clone());
+                    meta_changed = true;
                 }
-                names.push(name);
+                let has_rich = item.label.is_some()
+                    || item.group.is_some()
+                    || item.color.is_some()
+                    || item.axis_group.is_some()
+                    || item.dashed.is_some();
+                if has_rich && self.stream_channel_meta.get(&item.name) != Some(&item) {
+                    self.stream_channel_meta
+                        .insert(item.name.clone(), item.clone());
+                    meta_changed = true;
+                }
+                names.push(item.name);
             }
             if let Some(ver) = channel_version {
                 self.channel_version = ver;
             }
             self.ingest_channels = names.clone();
-            if units_changed {
+            if meta_changed {
                 self.ui_revision += 1;
                 self.sync_shm_channels();
             }
@@ -107,7 +125,7 @@ impl RtscopeDaemonState {
                 let mut parsed = Vec::with_capacity(arr.len());
                 for item in arr {
                     if let Some(s) = item.as_str() {
-                        parsed.push((s.to_owned(), None));
+                        parsed.push(rt_shared::contracts::SampleChannelMeta::named(s, ""));
                     } else if let Some(obj) = item.as_object() {
                         let name = obj
                             .get("name")
@@ -115,12 +133,21 @@ impl RtscopeDaemonState {
                             .and_then(Value::as_str)
                             .unwrap_or("")
                             .to_owned();
-                        let unit = obj
-                            .get("unit")
-                            .and_then(Value::as_str)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_owned);
-                        parsed.push((name, unit));
+                        let str_opt = |k: &str| {
+                            obj.get(k)
+                                .and_then(Value::as_str)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_owned)
+                        };
+                        parsed.push(rt_shared::contracts::SampleChannelMeta {
+                            name,
+                            unit: str_opt("unit").unwrap_or_default(),
+                            label: str_opt("label"),
+                            group: str_opt("group"),
+                            color: str_opt("color"),
+                            axis_group: str_opt("axisGroup"),
+                            dashed: obj.get("dashed").and_then(Value::as_bool),
+                        });
                     } else {
                         return Err("示波器采样包含无效通道".into());
                     }
@@ -256,11 +283,7 @@ impl RtscopeDaemonState {
                 "channelVersion": self.channel_version
             }));
         }
-        let entries = channels.map(|list| {
-            list.iter()
-                .map(|m| (m.name.clone(), (!m.unit.is_empty()).then(|| m.unit.clone())))
-                .collect()
-        });
+        let entries = channels.map(|list| list.to_vec());
         let names = self.apply_batch_channels(
             Some(SAMPLE_BATCH_SCHEMA_VERSION),
             Some(channel_version),

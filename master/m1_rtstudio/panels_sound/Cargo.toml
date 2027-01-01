@@ -1,0 +1,15 @@
+[package]
+name = "rtstudio-panel-sound"
+version = "0.0.2"
+edition = "2024"
+repository = "https://github.com/huigang39/abd_foc"
+description = "Motor sound synthesis, MIDI piano roll, and ensemble band panel for rtstudio"
+publish = false
+
+[dependencies]
+rt-shared = { workspace = true, features = ["sound"] }
+rtstudio-ui.workspace = true
+nsh-core.workspace = true
+nsh-base = { workspace = true, features = ["math", "editor", "highlight"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"

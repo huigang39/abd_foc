@@ -2018,14 +2018,8 @@ mod tests {
         {
             let mut writer = ShmSampleRingWriter::create(path.clone(), 64, 8).unwrap();
             let meta = vec![
-                SampleChannelMeta {
-                    name: "iq_a".into(),
-                    unit: "A".into(),
-                },
-                SampleChannelMeta {
-                    name: "vel".into(),
-                    unit: "rad/s".into(),
-                },
+                SampleChannelMeta::named("iq_a", "A"),
+                SampleChannelMeta::named("vel", "rad/s"),
             ];
             writer.update_channels(3, 7, &meta);
 
@@ -2252,10 +2246,7 @@ mod tests {
         }
         assert!(client.supports_binary_samples());
 
-        let channels = vec![SampleChannelMeta {
-            name: "iq_a".into(),
-            unit: "A".into(),
-        }];
+        let channels = vec![SampleChannelMeta::named("iq_a", "A")];
         client
             .send_sample_batch(
                 2,

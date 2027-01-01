@@ -30,7 +30,7 @@ jobs:
       matrix:
         include:
           - label: macOS
-            os: macos-15-intel
+            os: macos-15
           - label: Windows
             os: windows-latest
           - label: Linux

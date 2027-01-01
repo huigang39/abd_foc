@@ -14,7 +14,7 @@ use crate::tool::{
     profile::DeviceProfile,
 };
 use serde_json::{Value, json};
-use std::{path::Path, time::Duration};
+use std::path::Path;
 
 pub fn schema() -> Value {
     use crate::tool::tr;
@@ -22,12 +22,12 @@ pub fn schema() -> Value {
         "tool": "rtlink",
         "version": env!("CARGO_PKG_VERSION"),
         "description": tr(
-            "Universal embedded MCU & bus debugger: raw RAM/Flash read/write, unified SDO/PDO data model across Debugger (DMR/HSS/RTT/RTT-Plus), Ethernet (EtherCAT/FSA v3/FSA v2), CAN (CAN-FD/CANopen), Serial, and interactive TUI",
-            "通用嵌入式 MCU 与总线调试工具: 支持任意 RAM/Flash 裸读写擦除, 跨调试器 (DMR/HSS/RTT/RTT-Plus), 以太网 (EtherCAT/FSA v3/FSA v2), CAN (CAN-FD/CANopen) 与串口统一的 SDO/PDO 数据模型及交互式 TUI"
+            "Universal embedded MCU & bus debugger: raw RAM/Flash read/write, unified SDO/PDO data model across Debugger (DMR/HSS/RTT/RTT-Plus), Ethernet (EtherCAT), CAN (CAN-FD/CANopen), Serial, and interactive TUI",
+            "通用嵌入式 MCU 与总线调试工具: 支持任意 RAM/Flash 裸读写擦除, 跨调试器 (DMR/HSS/RTT/RTT-Plus), 以太网 (EtherCAT), CAN (CAN-FD/CANopen) 与串口统一的 SDO/PDO 数据模型及交互式 TUI"
         ),
         "globalFlags": [
             {"flag": "--transport <debugger|ethernet|can|serial>", "description": tr("Communication transport (auto-detected or from profile, default: debugger)", "通信传输层 (自动识别或读取 Profile, 默认: debugger)")},
-            {"flag": "--protocol <ethercat|fsa_v3|fsa_v2|canfd|canopen>", "description": tr("Sub-protocol for Ethernet or CAN transports", "以太网或 CAN 传输层子协议")},
+            {"flag": "--protocol <ethercat|canfd|canopen>", "description": tr("Sub-protocol for Ethernet or CAN transports", "以太网或 CAN 传输层子协议")},
             {"flag": "--profile <profile.json>", "description": tr("External JSON device profile defining connection defaults, SDO dictionary, and TxPDO/RxPDO mappings", "外置 JSON 设备配置, 定义连接默认项, SDO 对象字典与 TxPDO/RxPDO 映射")},
             {"flag": "--lang <en|zh>", "description": tr("CLI display language (default: en, env: RTLINK_LANG)", "命令行显示语言 (默认: en, 环境变量: RTLINK_LANG)")},
             {"flag": "--json", "description": tr("Print pretty-formatted raw JSON on stdout", "在标准输出打印格式化 JSON")},
@@ -45,10 +45,9 @@ pub fn schema() -> Value {
                 {"flag": "--elf <fw.elf>", "description": tr("Compiled ELF/AXF symbol file for virtual SDO/PDO DWARF resolution", "编译产物 ELF/AXF 符号文件, 用于解析 DWARF 变量地址与类型")}
             ],
             "ethernet": [
-                {"flag": "--protocol <ethercat|fsa_v3|fsa_v2>", "description": tr("Ethernet protocol (default: ethercat)", "以太网协议类型 (默认: ethercat)")},
+                {"flag": "--protocol <ethercat>", "description": tr("Ethernet protocol (default: ethercat)", "以太网协议类型 (默认: ethercat)")},
                 {"flag": "--interface <nic>", "description": tr("Npcap Ethernet adapter name from `rtlink discover`", "通过 `rtlink discover` 查询到的 Npcap 网卡标识")},
                 {"flag": "--slave <position>", "description": tr("1-based EtherCAT slave position on the bus (default: 1)", "总线上的 EtherCAT 从站位置序号, 从 1 开始 (默认: 1)")},
-                {"flag": "--host <ip[:port]>", "description": tr("Target FSA Ethernet actuator IP address (and optional base port)", "目标 FSA 以太网执行器 IP 地址 (及可选基准端口)")},
                 {"flag": "--esi <xml>", "description": tr("ESI XML file(s) for slave PDO/object definitions", "从站 ESI XML 描述文件")}
             ],
             "can": [
@@ -60,7 +59,7 @@ pub fn schema() -> Value {
         "commands": [
             {"name": "schema", "aliases": ["help", "--help", "-h"], "description": tr("Show CLI command reference, flags, and examples", "显示命令行参数说明, 子命令列表与调用示例")},
             {"name": "capabilities", "description": tr("Report Debugger, Ethernet, CAN, and Serial driver availability", "检测本机调试器, 以太网, CAN 与串口驱动可用状态")},
-            {"name": "discover", "args": ["[--transport <all|debugger|ethernet|can|serial>]", "[--protocol <ethercat|fsa_v3|fsa_v2|canfd|canopen>]", "[--interface <nic>]", "[--host <ip>]", "[--adapter <id>]", "[--esi <xml>...]"], "description": tr("Discover connected debuggers, active sessions, Ethernet NICs/slaves/FSA actuators, CAN adapters/nodes, and serial ports", "扫描已连接的调试器, 活跃会话, 以太网网卡/从站/FSA 执行器, CAN 适配器/节点与串口")},
+            {"name": "discover", "args": ["[--transport <all|debugger|ethernet|can|serial>]", "[--protocol <ethercat|canfd|canopen>]", "[--interface <nic>]", "[--adapter <id>]", "[--esi <xml>...]"], "description": tr("Discover connected debuggers, active sessions, Ethernet NICs/slaves, CAN adapters/nodes, and serial ports", "扫描已连接的调试器, 活跃会话, 以太网网卡/从站, CAN 适配器/节点与串口")},
             {"name": "connect", "args": ["[--transport <debugger|ethernet>]", "[--device <chip> --confirm-core-halt | --interface <nic> [--slave <pos>]]", "[--profile <profile.json>]", "[--elf <fw.elf>]"], "description": tr("Open persistent shared Debugger or Ethernet (EtherCAT) background session (only Debugger requires --confirm-core-halt)", "建立驻留式共享会话 (支持调试器与以太网 EtherCAT, 仅调试器需 --confirm-core-halt)")},
             {"name": "disconnect", "args": ["[--transport <debugger|ethernet>]", "[--probe <serial> | --interface <nic> | --all]"], "description": tr("Close active background Debugger or Ethernet shared session", "断开并关闭当前活跃的调试器或以太网共享会话")},
             {"name": "symbols", "args": ["--elf <fw.elf>", "[--filter <substr>]", "[--limit <n>]"], "description": tr("Extract static RAM/Flash symbols and DWARF types from any ELF/AXF", "从 ELF/AXF 提取静态变量符号, 内存地址与 DWARF 数据类型")},
@@ -68,7 +67,6 @@ pub fn schema() -> Value {
             {"name": "reset", "args": ["--device <chip>", "[--interface <swd|jtag>]"], "description": tr("Hardware-reset and resume target MCU over Debugger", "通过调试器硬件复位并恢复运行目标 MCU")},
             {"name": "alias", "args": ["--interface <nic>", "--slave <pos>", "[--set <u16>]"], "description": tr("Read or program EtherCAT ESC EEPROM station alias", "读取或烧录 EtherCAT 从站 ESC EEPROM 站点别名")},
             {"name": "foe-ota", "args": ["--interface <nic>", "--slave <pos>", "--file <ota.bin>", "[--remote-name <name>]", "[--password <u32>]", "[--no-bootstrap]"], "description": tr("Transfer EtherCAT slave firmware over FoE", "通过 EtherCAT FoE 协议升级从站固件")},
-            {"name": "ota", "args": ["[--list-versions]", "[--protocol <fsa_v3|fsa_v2>]", "[--host <ip[:port]>]", "[--target <comm|driver>]", "[--version <ver> | --file <ota.bin>]"], "description": tr("Fetch cloud OTA firmware version catalog or upgrade FSA v3 (MCU) / FSA v2 (independent ESP32 comm & STM32 driver chips) over Ethernet", "拉取云端 OTA 版本列表或通过以太网升级 FSA v3 (单芯片 MCU) / FSA v2 (通信芯片 ESP32 与驱动芯片 STM32 独立升级)")},
             {"name": "mem-read", "args": ["[--address <0xHEX> --bytes <len> | --elf <fw.elf> --symbol <name>]", "[--device <chip>]", "[--type <bool|u8|u16|u32|u64|i8|i16|i32|i64|f32|f64>]", "[--words]", "[--output <file.bin>]"], "description": tr("Raw target RAM/Flash/register read over Debugger without halting MCU", "通过调试器无侵入直接读取任意目标 RAM, Flash 或寄存器")},
             {"name": "mem-write", "args": ["[--address <0xHEX> | --elf <fw.elf> --symbol <name>]", "[--type <type> --value <val> | --hex <HEX> | --input <file.bin>]", "[--device <chip>]", "[--verify]"], "description": tr("Raw target RAM/register write over Debugger without halting MCU", "通过调试器无侵入直接写入任意目标 RAM 或寄存器")},
             {"name": "flash-inspect", "args": ["--file <fw.hex|fw.bin>", "[--address <0xHEX>]"], "description": tr("Inspect firmware segments, address spans, and SHA-256", "解析固件镜像分段, 地址范围与 SHA-256 摘要")},
@@ -105,10 +103,6 @@ pub fn schema() -> Value {
             "rtlink discover",
             "rtlink connect --device Cortex-M4 --elf fw.elf --confirm-core-halt",
             "rtlink connect --transport ethernet --interface \"\\Device\\NPF_{...}\" --slave 1",
-            "rtlink ota --list-versions",
-            "rtlink ota --protocol fsa_v3 --host 192.168.137.101 --version 0.4.1.8",
-            "rtlink ota --protocol fsa_v2 --host 192.168.137.101 --target comm --version 0.3.12.9",
-            "rtlink ota --protocol fsa_v2 --host 192.168.137.101 --target driver --version 0.2.15.11",
             "rtlink mem-read --address 0x20000100 --bytes 16 --type f32",
             "rtlink mem-write --address 0x20000100 --type f32 --value 1.25 --verify",
             "rtlink sdo list --profile device.profile.json",
@@ -473,10 +467,10 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
             Vec::new()
         };
         let mut ethernet_info = json!({
-            "available": true,
+            "available": capability.available,
             "ethercatAvailable": capability.available,
             "reason": if capability.available { "" } else { capability.reason },
-            "protocols": ["ethercat", "fsa_v3", "fsa_v2"],
+            "protocols": ["ethercat"],
             "adapters": adapters_list.iter().map(|adapter| json!({
                 "name": adapter.name,
                 "friendlyName": adapter.friendly_name,
@@ -495,23 +489,6 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
         if let Some(interface) = find_option(args, "--interface") {
             let scanned = ethercat_cli::scan_bus(&interface, args)?;
             ethernet_info["scan"] = scanned;
-        }
-        let fsa_host = find_option(args, "--host");
-        if matches!(proto.as_deref(), Some("fsa_v3" | "fsa_v2" | "fsa"))
-            || fsa_host.is_some()
-            || has_flag(args, "--broadcast")
-        {
-            let proto_filter = match proto.as_deref() {
-                Some("fsa_v3" | "v3") => Some(crate::transport::ethernet::EthernetProtocol::FsaV3),
-                Some("fsa_v2" | "v2") => Some(crate::transport::ethernet::EthernetProtocol::FsaV2),
-                _ => None,
-            };
-            let devices = crate::transport::ethernet::discover_fsa_devices(
-                fsa_host.as_deref(),
-                proto_filter,
-                Duration::from_millis(600),
-            );
-            ethernet_info["fsaDevices"] = json!(devices);
         }
         output["ethernet"] = ethernet_info;
     }
@@ -569,115 +546,6 @@ fn run_discover(args: &[String]) -> Result<Value, String> {
     Ok(output)
 }
 
-fn run_ota(
-    args: &[String],
-    progress: Option<&(dyn Fn(&str) + Send + Sync)>,
-) -> Result<Value, String> {
-    use crate::transport::ethernet::{
-        EthernetProtocol,
-        ota::{
-            FsaV2OtaTarget, execute_fsa_v2_ota, execute_fsa_v3_ota, fetch_cloud_version_catalog,
-        },
-    };
-    let proto_opt = find_option(args, "--protocol").map(|s| s.to_ascii_lowercase());
-    if has_flag(args, "--list-versions") {
-        let catalog = fetch_cloud_version_catalog()?;
-        return match proto_opt.as_deref() {
-            Some("fsa_v3" | "v3") => Ok(json!({
-                "baseUrl": catalog.base_url,
-                "protocol": "fsa_v3",
-                "v3Versions": catalog.v3_versions
-            })),
-            Some("fsa_v2" | "v2") => Ok(json!({
-                "baseUrl": catalog.base_url,
-                "protocol": "fsa_v2",
-                "v2CommVersions": catalog.v2_comm_versions,
-                "v2DriverVersions": catalog.v2_driver_versions
-            })),
-            _ => Ok(json!({
-                "baseUrl": catalog.base_url,
-                "v3Versions": catalog.v3_versions,
-                "v2CommVersions": catalog.v2_comm_versions,
-                "v2DriverVersions": catalog.v2_driver_versions
-            })),
-        };
-    }
-
-    let host = required_option(args, "--host")?;
-    let timeout_s = match find_option(args, "--timeout-s") {
-        Some(raw) => u64::from(parse_u32(&raw, "--timeout-s")?).max(5),
-        None => 180,
-    };
-    let proto = match proto_opt.as_deref() {
-        Some(raw) => EthernetProtocol::try_parse(raw).ok_or_else(|| {
-            if crate::tool::is_zh() {
-                format!("未知以太网 OTA 协议 \"{raw}\". 可选: fsa_v3, fsa_v2")
-            } else {
-                format!("Unknown Ethernet OTA protocol \"{raw}\". Expected: fsa_v3, fsa_v2")
-            }
-        })?,
-        None => EthernetProtocol::FsaV3,
-    };
-    let mut report_cb = |phase: &str, done: usize, total: usize, detail: &str| {
-        if let Some(report) = progress {
-            if total > 0 {
-                let pct = done.saturating_mul(100) / total;
-                report(&format!("[OTA:{phase}] {pct}% {detail}"));
-            } else {
-                report(&format!("[OTA:{phase}] {detail}"));
-            }
-        }
-    };
-
-    match proto {
-        EthernetProtocol::FsaV3 => {
-            let version = find_option(args, "--version");
-            let file = find_option(args, "--file");
-            let dev = execute_fsa_v3_ota(
-                &host,
-                version.as_deref(),
-                file.as_deref().map(Path::new),
-                Duration::from_secs(timeout_s),
-                &mut report_cb,
-            )?;
-            Ok(json!({
-                "status": "upgraded",
-                "protocol": "fsa_v3",
-                "host": dev.ip,
-                "firmwareVersion": dev.firmware_version,
-                "device": dev
-            }))
-        }
-        EthernetProtocol::FsaV2 => {
-            let target_raw = required_option(args, "--target")?;
-            let target = FsaV2OtaTarget::parse(&target_raw)?;
-            let version = required_option(args, "--version")?;
-            let dev = execute_fsa_v2_ota(
-                &host,
-                target,
-                &version,
-                Duration::from_secs(timeout_s),
-                &mut report_cb,
-            )?;
-            Ok(json!({
-                "status": "upgraded",
-                "protocol": "fsa_v2",
-                "otaTarget": target.as_str(),
-                "chip": target.chip_label(),
-                "host": dev.ip,
-                "firmwareVersion": dev.firmware_version,
-                "driverVersion": dev.driver_version,
-                "device": dev
-            }))
-        }
-        EthernetProtocol::Ethercat => Err(crate::tool::tr(
-            "For EtherCAT slave firmware upgrade, use `rtlink foe-ota --interface <nic> --slave <pos> --file <ota.bin>`",
-            "EtherCAT 从站固件升级请使用 `rtlink foe-ota --interface <nic> --slave <pos> --file <ota.bin>`",
-        )
-        .into()),
-    }
-}
-
 pub fn run_daemon(args: &[String]) -> Result<(), String> {
     jlink_cli::run_daemon(args)
 }
@@ -732,7 +600,6 @@ pub fn run(
             jlink_cli::run(args, progress)
         }
         "alias" | "foe-ota" => ethercat_cli::run(args, progress),
-        "ota" => run_ota(&args[1..], progress),
         "sdo" => model_cli::run_sdo(&args[1..], progress),
         "pdo" => model_cli::run_pdo(&args[1..], progress),
         "gui" => crate::tool::terminal::launch_studio(

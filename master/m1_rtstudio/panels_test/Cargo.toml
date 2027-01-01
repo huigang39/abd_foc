@@ -1,0 +1,17 @@
+[package]
+name = "rtstudio-panel-test"
+version = "0.0.2"
+edition = "2024"
+repository = "https://github.com/huigang39/abd_foc"
+description = "Hardware test bench and characteristic suite panel for rtstudio"
+publish = false
+
+[dependencies]
+rt-shared = { workspace = true }
+rtdevice.workspace = true
+rtstudio-ui.workspace = true
+nsh-core.workspace = true
+nsh-base = { workspace = true, features = ["math", "editor", "highlight"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

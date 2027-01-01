@@ -429,7 +429,8 @@ def run_hil_smoke(args: argparse.Namespace) -> Tuple[bool, Dict[str, Any]]:
     bin_dir = args.bin_dir.resolve()
     rtcode = bin_dir / f"rtcode{EXE_SUFFIX}"
     rtlink = bin_dir / f"rtlink{EXE_SUFFIX}"
-    for path in (rtcode, rtlink, project_path):
+    rtstudio = bin_dir / f"rtstudio{EXE_SUFFIX}"
+    for path in (rtcode, rtlink, rtstudio, project_path):
         if not path.is_file():
             raise FileNotFoundError(f"缺少文件: {path}")
 
@@ -449,11 +450,11 @@ def run_hil_smoke(args: argparse.Namespace) -> Tuple[bool, Dict[str, Any]]:
             return False, build_report(board, project_path, args, checks, started_all)
         link_shm = work / "rtlink-hil.shm"
         proc, link = spawn_shm_daemon(
-            [rtlink, "daemon", "--shm", str(link_shm), "--profile", link_profile],
+            [rtstudio, "daemon", "--shm", str(link_shm), "--profile", link_profile],
             link_shm,
             env,
             work,
-            "rtlink",
+            "rtstudio",
         )
         bench = Bench(link, board, args)
         try:

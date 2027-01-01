@@ -537,10 +537,7 @@ fn server_shutdown_and_unlocked_csv_export_clean_up_shm_files() {
     let samples_shm = PathBuf::from(info["shmSamplesPath"].as_str().unwrap());
     assert!(samples_shm.is_file());
 
-    let meta = vec![SampleChannelMeta {
-        name: "iq_a".into(),
-        unit: "A".into(),
-    }];
+    let meta = vec![SampleChannelMeta::named("iq_a", "A")];
     let ack = client
         .call_action(
             "scope.ingest",
@@ -708,4 +705,28 @@ fn read_samples_delta_drains_large_backlog_sequentially_without_gaps() {
         assert!((v - f64::from(i as u32)).abs() < 1e-12);
         assert!((q - f64::from(i as u32 * 10)).abs() < 1e-12);
     }
+}
+
+#[test]
+fn stream_channel_meta_overrides_generic_fallback_without_hardcoding_devices() {
+    let mut state = RtscopeDaemonState::new(1024, 2.0);
+    let meta = vec![rt_shared::contracts::SampleChannelMeta {
+        name: "ext_rig_torque".into(),
+        unit: "N·m".into(),
+        label: Some("外设力矩".into()),
+        group: Some("外置台架".into()),
+        color: Some("#d97706".into()),
+        axis_group: Some("torque".into()),
+        dashed: Some(true),
+    }];
+    state
+        .ingest_raw_rows(1, 1, Some(&meta), 2, &[0.01, 4.25])
+        .unwrap();
+    let resolved = state.channel_meta("ext_rig_torque", 0);
+    assert_eq!(resolved.label, "外设力矩");
+    assert_eq!(resolved.group, "外置台架");
+    assert_eq!(resolved.unit, "N·m");
+    assert_eq!(resolved.color, "#d97706");
+    assert_eq!(resolved.axis_group, "torque");
+    assert!(resolved.dashed);
 }

@@ -14,7 +14,10 @@ fn make_workspace() -> tempfile::TempDir {
     let pages_dir = wb_dir.join("pages");
     fs::create_dir_all(&dir).unwrap();
     fs::create_dir_all(&pages_dir).unwrap();
-    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    while !repo.join("projects").is_dir() {
+        repo = repo.parent().expect("repo root").to_path_buf();
+    }
     fs::copy(
         repo.join("master/workbench/workbench.rtstudio.json"),
         wb_dir.join("workbench.rtstudio.json"),

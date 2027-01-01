@@ -2,11 +2,10 @@
 
 mod cli;
 mod connection;
-mod diagnostics;
 mod panels;
 mod registration;
 mod releases;
-pub(crate) mod ui;
+pub(crate) use rtstudio_ui::{diagnostics, ui};
 
 #[cfg(all(test, feature = "rtcode"))]
 #[path = "../../../test/t1_master/project_profiles.rs"]

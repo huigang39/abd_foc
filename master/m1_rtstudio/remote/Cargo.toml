@@ -1,0 +1,18 @@
+[package]
+name = "rtdevice-remote"
+version = "0.0.2"
+edition = "2024"
+repository = "https://github.com/huigang39/abd_foc"
+description = "Serverless P2P remote debugging and RTCloud collaboration transport for rtdevice"
+publish = false
+
+[dependencies]
+rt-shared = { workspace = true, features = ["cloud-sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+ring = "0.17.14"
+iroh = { version = "1.7.0", default-features = false, features = ["portmapper", "tls-ring"] }
+iroh-base = { version = "1.7.0", default-features = false, features = ["key", "relay"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros"] }
+flate2 = "1"

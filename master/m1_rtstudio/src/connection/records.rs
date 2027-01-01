@@ -1,46 +1,5 @@
 use super::*;
-use nsh_core::{
-    element::{blocking, pick_paths},
-    file_dialog::OpenDialog,
-};
-use serde_json::Value;
-
-pub(crate) async fn pick_export_folder(
-    title: &str,
-    default_dir: Option<&Path>,
-) -> Result<Option<PathBuf>, String> {
-    let mut dialog = OpenDialog::folders().title(title);
-    if let Some(dir) = default_dir.filter(|p| p.is_dir()) {
-        dialog = dialog.directory(dir);
-    }
-    pick_paths(dialog)
-        .await
-        .map(|paths| paths.and_then(|mut list| list.drain(..).next()))
-        .map_err(|e| rt_shared::diagnostics::with_detail("未能打开目录选择对话框", e.to_string()))
-}
-
-pub(crate) fn read(
-    db_path: &Path,
-    model: Option<&str>,
-    sn: Option<&str>,
-    export: Option<(&str, i64)>,
-    output_dir: Option<&Path>,
-) -> Result<Value, String> {
-    let (session_id, calibration_id) = match export {
-        Some(("--session", id)) => (Some(id), None),
-        Some(("--calibration", id)) => (None, Some(id)),
-        Some((other, _)) => return Err(format!("不支持的记录导出参数: {other}")),
-        None => (None, None),
-    };
-    rtlink::daemon::recordings_to(
-        db_path,
-        model.filter(|s| !s.is_empty()),
-        sn.filter(|s| !s.is_empty()),
-        session_id,
-        calibration_id,
-        output_dir,
-    )
-}
+pub(crate) use rtstudio_ui::records_io::{pick_export_folder, read};
 
 fn has_sessions(db_path: &Path, model: &str, unit_sn: &str) -> bool {
     if !db_path.is_file() || model.trim().is_empty() {

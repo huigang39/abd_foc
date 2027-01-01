@@ -7,9 +7,9 @@ mod device;
 mod flash;
 mod friction;
 mod gravity;
-pub(crate) mod hardware_test;
+pub(crate) use rtstudio_panel_test as hardware_test;
 mod motion;
-mod sound;
+use rtstudio_panel_sound as sound;
 mod sysid;
 mod timing;
 

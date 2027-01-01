@@ -7,15 +7,19 @@ description = "Native Shell (NSH) multi-dock workbench for robotic joint actuato
 
 [features]
 default = ["rtcode", "extra-fonts"]
-rtcode = ["dep:rtcode"]
+rtcode = ["dep:rtcode", "rtstudio-ui/rtcode"]
 extra-fonts = []
 
 [dependencies]
 ring = "0.17.14"
 rt-shared = { workspace = true, features = ["sound", "updates", "cloud-sync"] }
 rtcode = { workspace = true, optional = true }
+rtdevice.workspace = true
 rtlink.workspace = true
 rtscope.workspace = true
+rtstudio-ui.workspace = true
+rtstudio-panel-test.workspace = true
+rtstudio-panel-sound.workspace = true
 nsh-core.workspace = true
 nsh-base = { workspace = true, features = ["math", "editor", "highlight"] }
 serde = { version = "1", features = ["derive", "rc"] }

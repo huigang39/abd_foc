@@ -309,7 +309,7 @@ fn history_query(
     let owner = ctx.clone();
     ctx.spawn_task(async move {
         let result = blocking(move || -> Result<Value, String> {
-            let data = rtlink::daemon::recording_history(&db_path, &model, &query)
+            let data = rtdevice::daemon::recording_history(&db_path, &model, &query)
                 .map_err(|e| e.chars().take(240).collect::<String>())?;
             let limit = if plot { 40 * 1024 * 1024 } else { 48 * 1024 };
             if data.to_string().len() > limit {

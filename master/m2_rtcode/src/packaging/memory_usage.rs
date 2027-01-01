@@ -240,18 +240,18 @@ mod tests {
         let ranges = vec![
             0x100..0x180,
             0x20000000..0x20001000,
+            0x2001fc00..0x2001fd00,
+            0x2001fc00..0x2001fd00,
+            0x2001fd00..0x2001ff00,
             0x2001ffc0..0x20020000,
-            0x38007100..0x38007200,
-            0x38007100..0x38007200,
-            0x38007800..0x38007a00,
         ];
         let rows = physical_ram(crate::configuration::items(&mcu["ramRegions"]), ranges, "");
         let bank = |name: &str| rows.iter().find(|r| r["name"] == name).unwrap();
         assert_eq!(bank("ITCM")["usedBytes"], 128);
         assert_eq!(bank("ITCM")["capacityBytes"], 65536);
-        assert_eq!(bank("DTCM")["usedBytes"], 4160);
+        assert_eq!(bank("DTCM")["usedBytes"], 4928);
         assert_eq!(bank("DTCM")["capacityBytes"], 131072);
-        assert_eq!(bank("SRAM4")["usedBytes"], 768);
+        assert_eq!(bank("SRAM4")["usedBytes"], 0);
         assert_eq!(bank("AXI SRAM")["usedBytes"], 0);
     }
 

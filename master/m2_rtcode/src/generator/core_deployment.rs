@@ -133,15 +133,12 @@ impl CoreDeployment {
                 (0x30000000, 0x30020000),
                 (0x30020000, 0x30040000),
                 (0x30040000, 0x30048000),
-                (0x38001000, 0x38010000),
+                (0x38000000, 0x38010000),
             ]
             .iter()
             .any(|(start, limit)| shared_address >= *start && end <= *limit)
         {
-            return Err(
-                "共享区必须按 32 字节对齐, 位于一块共享 SRAM 内, 并避开 SRAM4 前 4 KiB 的设备邮箱"
-                    .into(),
-            );
+            return Err("共享区必须按 32 字节对齐并位于同一块共享 SRAM 内".into());
         }
         let cm4_ram = if shared_address < 0x30020000 && end > 0x30000000 {
             0x30020000
@@ -457,9 +454,18 @@ impl CoreDeployment {
             if index == 1 {
                 source = source.replace(
                     "ORIGIN = 0x30000000, LENGTH = 128K",
-                    &format!("ORIGIN = 0x{:08X}, LENGTH = 0x1FFC0", self.cm4_ram),
+                    &format!("ORIGIN = 0x{:08X}, LENGTH = 0x1FC00", self.cm4_ram),
                 );
-                source = source.replacen("\n}", &format!("\n  IDENTITY (rw) : ORIGIN = 0x{:08X}, LENGTH = 64\n  MAILBOX (rw) : ORIGIN = 0x38000100, LENGTH = 256\n  SDO_MAILBOX (rw) : ORIGIN = 0x38000800, LENGTH = 512\n}}",self.cm4_ram+131008),1);
+                source = source.replacen(
+                    "\n}",
+                    &format!(
+                        "\n  MAILBOX (rw) : ORIGIN = 0x{:08X}, LENGTH = 256\n  SDO_MAILBOX (rw) : ORIGIN = 0x{:08X}, LENGTH = 512\n  IDENTITY (rw) : ORIGIN = 0x{:08X}, LENGTH = 64\n}}",
+                        self.cm4_ram + 0x1FC00,
+                        self.cm4_ram + 0x1FD00,
+                        self.cm4_ram + 0x1FFC0
+                    ),
+                    1,
+                );
                 source = source.replace("  .heap (NOLOAD)","  .identity (NOLOAD) : { KEEP(*(.identity)) } > IDENTITY\n  .host_mailbox (NOLOAD) : { KEEP(*(.host_mailbox)) } > MAILBOX\n  .sdo_mailbox (NOLOAD) : { KEEP(*(.sdo_mailbox)) } > SDO_MAILBOX\n  .heap (NOLOAD)");
                 source = source.replace(
                     "  /DISCARD/",
@@ -493,9 +499,17 @@ impl CoreDeployment {
             if index == 1 {
                 source = source.replace(
                     "RW_RAM 0x30000000 0x00020000",
-                    &format!("RW_RAM 0x{:08X} 0x1FFC0", self.cm4_ram),
+                    &format!("RW_RAM 0x{:08X} 0x1FC00", self.cm4_ram),
                 );
-                source = source.replace("  RW_RAM",&format!("  RW_IDENTITY 0x{:08X} UNINIT 0x40 {{ *(.bss.identity) }}\n  RW_MAILBOX 0x38000100 UNINIT 0x100 {{ *(.bss.host_mailbox) }}\n  RW_SDO_MAILBOX 0x38000800 UNINIT 0x200 {{ *(.bss.sdo_mailbox) }}\n  RW_RAM",self.cm4_ram+131008));
+                source = source.replace(
+                    "  RW_RAM",
+                    &format!(
+                        "  RW_MAILBOX 0x{:08X} UNINIT 0x100 {{ *(.bss.host_mailbox) }}\n  RW_SDO_MAILBOX 0x{:08X} UNINIT 0x200 {{ *(.bss.sdo_mailbox) }}\n  RW_IDENTITY 0x{:08X} UNINIT 0x40 {{ *(.bss.identity) }}\n  RW_RAM",
+                        self.cm4_ram + 0x1FC00,
+                        self.cm4_ram + 0x1FD00,
+                        self.cm4_ram + 0x1FFC0
+                    ),
+                );
             }
             if self.application != index {
                 source = source

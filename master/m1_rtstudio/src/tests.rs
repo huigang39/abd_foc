@@ -46,8 +46,14 @@ fn project_rtstudio_json_inherits_template_and_resolves_four_companion_files() {
     assert_eq!(workspaces[4]["kind"], "single_page");
     assert_eq!(workspaces[4]["block"]["kind"], "assistant_panel");
 
-    let (active_ws, pages, docks) =
-        state::initial_workspace_states(&loaded.doc, Some("operate"), None, None);
+    let (active_ws, pages, docks) = state::initial_workspace_states_with_persistence(
+        &loaded.doc,
+        Some("operate"),
+        None,
+        None,
+        false,
+        false,
+    );
     assert_eq!(active_ws, "operate");
     assert_eq!(pages.get("configure").map(String::as_str), Some("overview"));
     let op_dock = docks.get("operate").expect("operate dock layout");
@@ -571,13 +577,32 @@ fn user_mode_hides_project_workspace_and_menus_and_exposes_settings_and_schedule
         .collect();
     assert_eq!(user_ws, vec!["operate", "test", "database", "assistant"]);
 
-    let (default_user_ws, _, _) = state::initial_workspace_states(&loaded.doc, None, None, None);
+    let (default_user_ws, _, _) = state::initial_workspace_states_with_persistence(
+        &loaded.doc,
+        None,
+        None,
+        None,
+        false,
+        false,
+    );
     assert_eq!(default_user_ws, "operate");
-    let (blocked_req_ws, _, _) =
-        state::initial_workspace_states(&loaded.doc, Some("configure"), None, None);
+    let (blocked_req_ws, _, _) = state::initial_workspace_states_with_persistence(
+        &loaded.doc,
+        Some("configure"),
+        None,
+        None,
+        false,
+        false,
+    );
     assert_eq!(blocked_req_ws, "operate");
-    let (default_dev_ws, _, _) =
-        state::initial_workspace_states_for_mode(&loaded.doc, None, None, None, true);
+    let (default_dev_ws, _, _) = state::initial_workspace_states_with_persistence(
+        &loaded.doc,
+        None,
+        None,
+        None,
+        true,
+        false,
+    );
     assert_eq!(default_dev_ws, "configure");
 
     let menus = loaded.doc["topbar"]["menus"].as_array().unwrap();

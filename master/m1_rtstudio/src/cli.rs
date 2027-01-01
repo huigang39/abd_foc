@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::{process::ExitCode, time::Duration};
 
 fn schema() -> Value {
-    crate::ui::terminal::complete_schema(json!({
+    let mut doc = json!({
         "tool": "rtstudio",
         "version": crate::ui::APP_VERSION,
         "description": tr(
@@ -81,7 +81,12 @@ fn schema() -> Value {
             "rtstudio action --file actions.json",
             "rtstudio gui --mode operate"
         ]
-    }))
+    });
+    doc["commands"]
+        .as_array_mut()
+        .unwrap()
+        .extend(rtdevice::commands::schema());
+    crate::ui::terminal::complete_schema(doc)
 }
 
 pub fn is_gui(opts: &crate::ui::terminal::Arguments) -> bool {
@@ -285,7 +290,14 @@ pub fn run(opts: &crate::ui::terminal::Arguments) -> ExitCode {
         .reference(schema())
         .and_then(|reference| match reference {
             Some(doc) => Ok(doc),
-            None => client::run(&opts.args),
+            None => {
+                if let Some(cmd) = opts.args.first()
+                    && let Some(result) = rtdevice::commands::run(cmd, &opts.args)
+                {
+                    return result;
+                }
+                client::run(&opts.args)
+            }
         })
         .map_err(|e| rt_shared::diagnostics::ascii_punctuation_block(&e));
     opts.finish(result, render_output)

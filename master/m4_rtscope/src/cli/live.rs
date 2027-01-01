@@ -261,12 +261,14 @@ pub(super) fn run_gui_command(args: &[String]) -> Result<Value, String> {
                 channel_version = channel_version.wrapping_add(1).max(1);
                 channel_meta = known_channels
                     .iter()
-                    .map(|name| SampleChannelMeta {
-                        name: name.clone(),
-                        unit: profile_units
-                            .get(name)
-                            .cloned()
-                            .unwrap_or_else(|| infer_unit(name).to_owned()),
+                    .map(|name| {
+                        SampleChannelMeta::named(
+                            name.clone(),
+                            profile_units
+                                .get(name)
+                                .cloned()
+                                .unwrap_or_else(|| infer_unit(name).to_owned()),
+                        )
                     })
                     .collect();
                 meta_dirty = true;

@@ -1,14 +1,12 @@
 pub mod canfd;
 pub mod duration;
 pub mod ethercat;
-pub mod ethernet;
 pub mod host_tuning;
 pub mod jlink;
 pub mod memory;
 pub mod profile;
 pub mod serial;
 pub mod session;
-pub mod ts1000;
 
 pub use jlink::{DebugInterface, LiveAttach, flash};
 pub use memory::{MemoryVariable, ScalarType, VariableReading};
