@@ -59,7 +59,7 @@ impl CollabLobby {
         let mut guard = self
             .sessions
             .lock()
-            .map_err(|_| StoreError::Internal("联调大厅状态锁已损坏".into()))?;
+            .map_err(|_| StoreError::Internal("联调大厅服务状态异常, 请重启后重试".into()))?;
         evict_expired(&mut guard, now);
 
         let requested_code = req
@@ -124,7 +124,7 @@ impl CollabLobby {
         let mut guard = self
             .sessions
             .lock()
-            .map_err(|_| StoreError::Internal("联调大厅状态锁已损坏".into()))?;
+            .map_err(|_| StoreError::Internal("联调大厅服务状态异常, 请重启后重试".into()))?;
         evict_expired(&mut guard, now);
         let mut list: Vec<CollabSessionEntry> = guard.values().map(|s| s.entry.clone()).collect();
         list.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -138,7 +138,7 @@ impl CollabLobby {
         let mut guard = self
             .sessions
             .lock()
-            .map_err(|_| StoreError::Internal("联调大厅状态锁已损坏".into()))?;
+            .map_err(|_| StoreError::Internal("联调大厅服务状态异常, 请重启后重试".into()))?;
         evict_expired(&mut guard, now);
         let stored = guard
             .get(&code)
@@ -155,7 +155,7 @@ impl CollabLobby {
         let mut guard = self
             .sessions
             .lock()
-            .map_err(|_| StoreError::Internal("联调大厅状态锁已损坏".into()))?;
+            .map_err(|_| StoreError::Internal("联调大厅服务状态异常, 请重启后重试".into()))?;
         evict_expired(&mut guard, now);
         let Some(existing) = guard.get(&code) else {
             return Ok(false);

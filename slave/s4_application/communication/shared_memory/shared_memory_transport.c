@@ -5,6 +5,82 @@
 #include <stdatomic.h>
 #include <string.h>
 
+enum {
+    SHM_PROTOCOL_FSANEO = 0u,
+    SHM_PROTOCOL_SIGNED = 1u
+};
+
+enum {
+    SHM_OFF_TX_POSITION = 0x1000u,
+    SHM_OFF_TX_VELOCITY = 0x1004u,
+    SHM_OFF_TX_CURRENT = 0x1006u,
+    SHM_OFF_TX_LOAD_TORQUE = 0x1008u,
+    SHM_OFF_TX_EM_TORQUE = 0x100au,
+    SHM_OFF_RX_TARGETS = 0x1010u,
+    SHM_OFF_TX_INV_TEMP = 0x102au,
+    SHM_OFF_TX_MOT_TEMP = 0x102cu,
+    SHM_OFF_TX_BUS_VOLTAGE = 0x102eu,
+    SHM_OFF_TX_ERR_BASE = 0x1030u,
+    SHM_OFF_TX_ECHO = 0x1034u,
+    SHM_OFF_TX_VALID_PROGRESS = 0x1038u,
+    SHM_OFF_TX_CAPABILITIES = 0x103cu,
+    SHM_OFF_TX_PROTOCOL = 0x1040u,
+    SHM_OFF_TX_SEQUENCE = 0x1044u,
+    SHM_OFF_TX_SAMPLE_US = 0x1048u,
+    SHM_OFF_TX_EXT = 0x104cu,
+    SHM_OFF_TX_FAULTS_EXT = 0x1050u,
+    SHM_OFF_RX_SPECIAL = 0x1080u,
+    SHM_OFF_TUNING_PD = 0x1400u,
+    SHM_OFF_TUNING_LOOP = 0x1404u,
+    SHM_OFF_OD_BASE = 0x3000u,
+    SHM_OFF_UID_BASE = 0x4c00u,
+    SHM_OFF_UID_SUM = 0x4c0cu,
+    SHM_OFF_VERSION = 0x4d00u,
+    SHM_OFF_DESCRIPTION = 0x4d04u,
+    SHM_FSANEO_ERR_WORDS = 8u
+};
+
+enum {
+    SHM_OD_BASE_INDEX = 0x6000u,
+    SHM_OD_ERROR_CODE = 0x603fu,
+    SHM_OD_CONTROLWORD = 0x6040u,
+    SHM_OD_STATUSWORD = 0x6041u,
+    SHM_OD_MODES_OF_OP = 0x6060u,
+    SHM_OD_MODES_OF_OP_DISPLAY = 0x6061u,
+    SHM_OD_POSITION_ACTUAL = 0x6064u,
+    SHM_OD_VELOCITY_ACTUAL = 0x606cu,
+    SHM_OD_CHECKSUM = 0x607au,
+    SHM_OD_SEQUENCE = 0x60ffu
+};
+
+enum {
+    FSANEO_CMD_NONE = 0u,
+    FSANEO_CMD_DISABLE = 1u,
+    FSANEO_CMD_ENABLE = 2u,
+    FSANEO_CMD_ABS_ZERO = 5u,
+    FSANEO_CMD_CLEAR_FAULT = 6u,
+    FSANEO_CMD_TOR_ZERO = 7u
+};
+
+enum {
+    SHM_LEASE_US = 100000u,
+    SHM_IDLE_ACTIVE_US = 100000u,
+    SHM_IDLE_STANDBY_US = 500000u,
+    SHM_CIA402_SHUTDOWN = 0x06u,
+    SHM_CIA402_SWITCH_ON = 0x07u,
+    SHM_CIA402_ENABLE_OP = 0x0fu,
+    SHM_CIA402_FAULT_RESET = 0x80u,
+    SHM_STATUS_SWITCH_ON_DISABLED = 0x40u,
+    SHM_STATUS_READY_TO_SWITCH_ON = 0x21u,
+    SHM_STATUS_SWITCHED_ON = 0x23u,
+    SHM_STATUS_OPERATION_ENABLED = 0x27u,
+    SHM_FLAG_OUTPUT_ZERO = 16u,
+    SHM_FLAG_TORQUE_ZERO = 32u
+};
+
+#define SHM_MODE_PD ((int8_t)-128)
+#define SHM_MODE_CST ((int8_t)10)
+
 static uint32_t word(const SharedMemoryTransport *state, unsigned offset) {
     return *(volatile uint32_t *)(state->memory + offset);
 }
@@ -47,12 +123,12 @@ static void write_tuning_memory(SharedMemoryTransport *state,
                                 const uint32_t loop_raw[6],
                                 bool force_all) {
     for (unsigned i = 0u; i < 2u; ++i) {
-        const unsigned off = 0x1400u + 2u * i;
+        const unsigned off = SHM_OFF_TUNING_PD + 2u * i;
         if (force_all || half_word(state, off) != pd_raw[i])
             put_half_raw(state, off, pd_raw[i]);
     }
     for (unsigned i = 0u; i < 6u; ++i) {
-        const unsigned off = 0x1404u + 4u * i;
+        const unsigned off = SHM_OFF_TUNING_LOOP + 4u * i;
         if (force_all || word(state, off) != loop_raw[i])
             put(state, off, loop_raw[i]);
     }
@@ -81,9 +157,9 @@ static void poll_tuning(SharedMemoryTransport *state, const DriveConfig *config)
     uint16_t raw_pd[2];
     uint32_t raw_loop[6];
     for (unsigned i = 0u; i < 2u; ++i)
-        raw_pd[i] = half_word(state, 0x1400u + 2u * i);
+        raw_pd[i] = half_word(state, SHM_OFF_TUNING_PD + 2u * i);
     for (unsigned i = 0u; i < 6u; ++i)
-        raw_loop[i] = word(state, 0x1404u + 4u * i);
+        raw_loop[i] = word(state, SHM_OFF_TUNING_LOOP + 4u * i);
     uint32_t mask = 0u;
     float values[HOST_TUNING_SLOT_COUNT] = {0};
     bool any_changed = false;
@@ -146,12 +222,12 @@ static void sync_tuning_feedback(SharedMemoryTransport *state, const DriveConfig
         bool mem_all_zero = true;
         bool mem_differs = false;
         for (unsigned i = 0u; i < 2u; ++i) {
-            const uint16_t cur = half_word(state, 0x1400u + 2u * i);
+            const uint16_t cur = half_word(state, SHM_OFF_TUNING_PD + 2u * i);
             mem_all_zero &= cur == 0u;
             mem_differs |= cur != state->tuning_pd_raw[i];
         }
         for (unsigned i = 0u; i < 6u; ++i) {
-            const uint32_t cur = word(state, 0x1404u + 4u * i);
+            const uint32_t cur = word(state, SHM_OFF_TUNING_LOOP + 4u * i);
             mem_all_zero &= cur == 0u;
             mem_differs |= cur != state->tuning_loop_raw[i];
         }
@@ -172,7 +248,7 @@ static void put_float(SharedMemoryTransport *state, unsigned offset, float value
 }
 
 static unsigned od(unsigned index) {
-    return 0x3000u + 4u * (index - 0x6000u);
+    return SHM_OFF_OD_BASE + 4u * (index - SHM_OD_BASE_INDEX);
 }
 
 static float target(const uint8_t data[16], unsigned offset) {
@@ -183,23 +259,109 @@ static bool calibration_command(uint8_t command) {
     return command == 1u || (command >= 5u && command <= 11u) || (command >= 15u && command <= 18u);
 }
 
+static bool fsaneo_command_valid(uint8_t command) {
+    return command == FSANEO_CMD_DISABLE || command == FSANEO_CMD_ENABLE ||
+           command == FSANEO_CMD_ABS_ZERO || command == FSANEO_CMD_CLEAR_FAULT ||
+           command == FSANEO_CMD_TOR_ZERO;
+}
+
+static int8_t fsaneo_resolve_mode(const SharedMemoryTransport *state,
+                                  const DriveConfig *config,
+                                  int8_t raw_mode) {
+    if (raw_mode != 0)
+        return raw_mode;
+    if (config->pd_enabled && (config->supported_modes & CONTROL_MODE_BIT(CONTROL_MODE_PD)))
+        return SHM_MODE_PD;
+    if (state->host.mode != 0)
+        return state->host.mode;
+    return SHM_MODE_CST;
+}
+
+static void receive_fsaneo(SharedMemoryTransport *state, const DriveConfig *config) {
+    const volatile uint8_t *mem = state->memory;
+    const uint8_t special = mem[SHM_OFF_RX_SPECIAL];
+    const int8_t raw_mode = (int8_t)word(state, od(SHM_OD_MODES_OF_OP));
+    if (!state->fsaneo_active) {
+        if (!fsaneo_command_valid(special) && raw_mode != SHM_MODE_PD)
+            return;
+        state->protocol_mode = SHM_PROTOCOL_FSANEO;
+        state->fsaneo_active = true;
+        state->fsaneo_special_acked = FSANEO_CMD_NONE;
+    }
+    uint8_t values[16];
+    for (unsigned i = 0u; i < 16u; ++i)
+        values[i] = mem[SHM_OFF_RX_TARGETS + i];
+    uint16_t controlword = SHM_CIA402_SHUTDOWN;
+    uint8_t flags = 0u;
+    const bool gate_busy = state->host.enable_requested ||
+                           state->host.statusword == SHM_STATUS_OPERATION_ENABLED ||
+                           state->host.operation_started;
+    if (!state->host.owner) {
+        controlword = 0u;
+        flags = 0u;
+    } else if (special == FSANEO_CMD_ENABLE) {
+        state->fsaneo_special_acked = FSANEO_CMD_ENABLE;
+        if (state->host.statusword == SHM_STATUS_SWITCHED_ON ||
+            state->host.statusword == SHM_STATUS_OPERATION_ENABLED)
+            controlword = SHM_CIA402_ENABLE_OP;
+        else if (state->host.statusword == SHM_STATUS_READY_TO_SWITCH_ON)
+            controlword = SHM_CIA402_SWITCH_ON;
+        else
+            controlword = SHM_CIA402_SHUTDOWN;
+    } else if (special == FSANEO_CMD_DISABLE || special == FSANEO_CMD_NONE) {
+        state->fsaneo_special_acked = special;
+        controlword = SHM_CIA402_SHUTDOWN;
+    } else if (special == FSANEO_CMD_CLEAR_FAULT) {
+        if (state->fsaneo_special_acked != FSANEO_CMD_CLEAR_FAULT) {
+            controlword = SHM_CIA402_FAULT_RESET;
+            state->fsaneo_special_acked = FSANEO_CMD_CLEAR_FAULT;
+        }
+    } else if (special == FSANEO_CMD_ABS_ZERO) {
+        if (!gate_busy && state->fsaneo_special_acked != FSANEO_CMD_ABS_ZERO) {
+            flags = SHM_FLAG_OUTPUT_ZERO;
+            state->fsaneo_special_acked = FSANEO_CMD_ABS_ZERO;
+        }
+    } else if (special == FSANEO_CMD_TOR_ZERO) {
+        if (!gate_busy && state->fsaneo_special_acked != FSANEO_CMD_TOR_ZERO) {
+            flags = SHM_FLAG_TORQUE_ZERO;
+            state->fsaneo_special_acked = FSANEO_CMD_TOR_ZERO;
+        }
+    }
+    const uint32_t next_seq = state->fsaneo_sequence + 1u;
+    state->fsaneo_sequence = next_seq ? next_seq : 1u;
+    HostMailbox staged = {0};
+    staged.session = SHARED_MEMORY_PROTOCOL;
+    staged.request = 1u;
+    staged.lease_us = SHM_LEASE_US;
+    staged.sequence = state->fsaneo_sequence;
+    staged.controlword = controlword;
+    staged.mode = fsaneo_resolve_mode(state, config, raw_mode);
+    staged.flags = flags;
+    memcpy(&staged.values[0], values, 4u);
+    staged.values[1] = target(values, 4u);
+    staged.values[2] = target(values, 6u);
+    host_mailbox_publish_command(&state->mailbox, &staged);
+}
+
 void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort port) {
     *state = (SharedMemoryTransport){.memory = port.memory};
     host_init(&state->host, &state->mailbox);
     volatile uint8_t *mem = state->memory;
-    put(state, od(0x6040), 0);
-    put(state, od(0x6041), 0x40);
-    put(state, od(0x607a), 0);
-    put(state, od(0x60ff), 0);
-    mem[0x1080] = 0;
-    put(state, 0x1040, SHARED_MEMORY_PROTOCOL);
-    for (unsigned i = 0; i < 3; ++i)
-        put(state, 0x4c00u + 4u * i, port.uid[i]);
+    put(state, od(SHM_OD_CONTROLWORD), 0u);
+    put(state, od(SHM_OD_STATUSWORD), SHM_STATUS_SWITCH_ON_DISABLED);
+    put(state, od(SHM_OD_MODES_OF_OP), 0u);
+    put(state, od(SHM_OD_CHECKSUM), 0u);
+    put(state, od(SHM_OD_SEQUENCE), 0u);
+    mem[SHM_OFF_RX_SPECIAL] = 0u;
+    for (unsigned i = 0u; i < SHM_FSANEO_ERR_WORDS; ++i)
+        put(state, SHM_OFF_TX_ERR_BASE + 4u * i, 0u);
+    for (unsigned i = 0u; i < 3u; ++i)
+        put(state, SHM_OFF_UID_BASE + 4u * i, port.uid[i]);
     const uint32_t uid_sum = port.uid[0] + port.uid[1] + port.uid[2];
-    put(state, 0x4c0cu, uid_sum);
-    put(state, 0x4d00u, port.version);
-    for (unsigned i = 0; i < sizeof(port.description); ++i) {
-        mem[0x4d04u + i] = (uint8_t)port.description[i];
+    put(state, SHM_OFF_UID_SUM, uid_sum);
+    put(state, SHM_OFF_VERSION, port.version);
+    for (unsigned i = 0u; i < sizeof(port.description); ++i) {
+        mem[SHM_OFF_DESCRIPTION + i] = (uint8_t)port.description[i];
         if (!port.description[i])
             break;
     }
@@ -208,42 +370,61 @@ void shared_memory_transport_init(SharedMemoryTransport *state, SharedMemoryPort
 void shared_memory_transport_receive(SharedMemoryTransport *state,
                                      const DriveConfig *config,
                                      uint32_t now_us) {
-    const uint32_t idle_limit_us =
-        state->host.enable_requested || state->host.calibration_requested ? 100000u : 500000u;
+    const uint32_t idle_limit_us = state->host.enable_requested || state->host.calibration_requested
+                                       ? SHM_IDLE_ACTIVE_US
+                                       : SHM_IDLE_STANDBY_US;
     if (state->host.owner && !config->command_timeout_us &&
         now_us - state->host.last_command_us > idle_limit_us) {
-        state->host.owner = 0;
+        state->host.owner = 0u;
         state->host.timed_out = true;
         state->host.enable_requested = false;
         state->host.calibration_requested = false;
+        state->fsaneo_active = false;
+        state->fsaneo_special_acked = FSANEO_CMD_NONE;
     }
     poll_tuning(state, config);
-    const uint32_t sequence = word(state, od(0x60ff));
-    const uint32_t expected = word(state, od(0x607a));
-    if (!sequence || (sequence == state->sequence && expected == state->checksum))
+    const uint32_t sequence = word(state, od(SHM_OD_SEQUENCE));
+    const uint32_t expected = word(state, od(SHM_OD_CHECKSUM));
+    if (sequence == 0u && expected == 0u) {
+        receive_fsaneo(state, config);
         return;
-    const uint16_t controlword = (uint16_t)word(state, od(0x6040));
-    const int8_t mode = (int8_t)word(state, od(0x6060));
+    }
+    if (sequence == state->sequence && expected == state->checksum) {
+        if (!state->host.owner) {
+            const uint8_t special = state->memory[SHM_OFF_RX_SPECIAL];
+            const int8_t raw_mode = (int8_t)word(state, od(SHM_OD_MODES_OF_OP));
+            if (fsaneo_command_valid(special) || raw_mode == SHM_MODE_PD)
+                receive_fsaneo(state, config);
+        }
+        return;
+    }
+    if (!sequence)
+        return;
+    const uint16_t controlword = (uint16_t)word(state, od(SHM_OD_CONTROLWORD));
+    const int8_t mode = (int8_t)word(state, od(SHM_OD_MODES_OF_OP));
     uint8_t payload[24];
-    memcpy(payload, &sequence, 4);
-    memcpy(payload + 4, &controlword, 2);
+    memcpy(payload, &sequence, 4u);
+    memcpy(payload + 4u, &controlword, 2u);
     payload[6] = (uint8_t)mode;
     const volatile uint8_t *mem = state->memory;
-    for (unsigned i = 0; i < 16; ++i)
-        payload[7 + i] = mem[0x1010 + i];
-    const uint8_t special = mem[0x1080];
+    for (unsigned i = 0u; i < 16u; ++i)
+        payload[7u + i] = mem[SHM_OFF_RX_TARGETS + i];
+    const uint8_t special = mem[SHM_OFF_RX_SPECIAL];
     payload[23] = special;
     atomic_thread_fence(memory_order_seq_cst);
     if (expected != checksum_crc32(payload, sizeof(payload)) ||
-        sequence != word(state, od(0x60ff)) || expected != word(state, od(0x607a)) ||
-        special != mem[0x1080])
+        sequence != word(state, od(SHM_OD_SEQUENCE)) ||
+        expected != word(state, od(SHM_OD_CHECKSUM)) || special != mem[SHM_OFF_RX_SPECIAL])
         return;
+    state->protocol_mode = SHM_PROTOCOL_SIGNED;
+    state->fsaneo_active = false;
+    state->fsaneo_special_acked = FSANEO_CMD_NONE;
     state->sequence = sequence;
     state->checksum = expected;
     HostMailbox staged = {0};
     staged.session = SHARED_MEMORY_PROTOCOL;
-    staged.request = 1;
-    staged.lease_us = 100000u;
+    staged.request = 1u;
+    staged.lease_us = SHM_LEASE_US;
     staged.sequence = sequence;
     staged.controlword = controlword;
     staged.mode = mode;
@@ -266,7 +447,7 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
     if (special == 0u && calibration_command(state->special))
         staged.flags = 2u;
     if (special != 1u || (controlword & 0x88u))
-        state->combined_stage = 0;
+        state->combined_stage = 0u;
     else if (state->special != 1u) {
         state->combined_stage = config->encoder_calibration_enabled ? 1u : 4u;
         state->combined_started = false;
@@ -280,10 +461,11 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
         state->combined_stage = 4u;
     }
     state->special = special;
-    const uint8_t *values = payload + 7;
-    memcpy(&staged.values[0], values, 4);
-    staged.values[1] = target(values, mode == 1 || mode == 8 || mode == -128 ? 12u : 4u);
-    const bool feedforward = mode == 1 || mode == 3 || mode == 8 || mode == 9 || mode == -128;
+    const uint8_t *values = payload + 7u;
+    memcpy(&staged.values[0], values, 4u);
+    staged.values[1] = target(values, mode == 1 || mode == 8 || mode == SHM_MODE_PD ? 12u : 4u);
+    const bool feedforward =
+        mode == 1 || mode == 3 || mode == 8 || mode == 9 || mode == SHM_MODE_PD;
     staged.values[2] = target(values,
                               config->torque_calibration.count ? (feedforward ? 6u : 10u)
                                                                : (feedforward ? 14u : 8u));
@@ -298,7 +480,7 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
     sync_tuning_feedback(state, config);
     const HostFeedback *feedback = &state->mailbox.feedback;
     if (!state->host.owner || state->host.timed_out || state->host.command_bad)
-        state->combined_stage = 0;
+        state->combined_stage = 0u;
     uint32_t wire_faults[FAULT_WORD_COUNT];
     fault_words_encode(output->fault_words, config->fault_word_bits, wire_faults);
     const unsigned electrical_slot =
@@ -311,7 +493,7 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
         state->combined_started |= output->calibrating;
         if (fault_words_any(non_electrical) ||
             (feedback->error_code && !fault_words_has_slot(wire_faults, electrical_slot))) {
-            state->combined_stage = 0;
+            state->combined_stage = 0u;
         } else if (state->combined_started && !output->calibrating) {
             state->combined_stage =
                 state->combined_stage == 1u && (feedback->calibration_progress & 0xffffu) == 1000u
@@ -320,14 +502,14 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
             state->combined_started = false;
         }
     }
-    put_float(state, 0x1000, feedback->position);
-    put_half(state, 0x1004, feedback->velocity);
-    put_half(state, 0x1006, feedback->iq);
-    put_half(state, 0x1008, feedback->load_torque);
-    put_half(state, 0x100a, feedback->electromagnetic_torque);
-    put_half(state, 0x102a, feedback->inverter_temperature);
-    put_half(state, 0x102c, feedback->motor_temperature);
-    put_half(state, 0x102e, feedback->bus_voltage);
+    put_float(state, SHM_OFF_TX_POSITION, feedback->position);
+    put_half(state, SHM_OFF_TX_VELOCITY, feedback->velocity);
+    put_half(state, SHM_OFF_TX_CURRENT, feedback->iq);
+    put_half(state, SHM_OFF_TX_LOAD_TORQUE, feedback->load_torque);
+    put_half(state, SHM_OFF_TX_EM_TORQUE, feedback->electromagnetic_torque);
+    put_half(state, SHM_OFF_TX_INV_TEMP, feedback->inverter_temperature);
+    put_half(state, SHM_OFF_TX_MOT_TEMP, feedback->motor_temperature);
+    put_half(state, SHM_OFF_TX_BUS_VOLTAGE, feedback->bus_voltage);
     ControlMode mode = CONTROL_MODE_CST;
     (void)control_mode_decode(state->host.mode, &mode);
     const bool bypass_offset = state->combined_stage != 0u || output->calibrating ||
@@ -337,45 +519,56 @@ void shared_memory_transport_feedback(SharedMemoryTransport *state,
     for (unsigned i = 0u; i < FAULT_WORD_COUNT; ++i)
         reported_faults[i] = bypass_offset ? non_electrical[i] : wire_faults[i];
     const bool any_fault = fault_words_any(reported_faults);
-    put(state, 0x1030, reported_faults[0]);
-    for (unsigned i = 1u; i < FAULT_WORD_COUNT; ++i)
-        put(state, 0x1050u + 4u * (i - 1u), reported_faults[i]);
+    put(state, od(SHM_OD_ERROR_CODE), feedback->error_code);
     put(state,
-        0x1034,
-        state->mailbox.command_echo.controlword |
-            ((uint32_t)(uint8_t)state->mailbox.command_echo.mode << 16) |
-            ((state->mailbox.command_echo.flags & 0xffu) << 24));
-    uint32_t progress = feedback->calibration_progress & 0xffffu;
-    if (state->combined_stage == 1u)
-        progress /= 2u;
-    else if (state->combined_stage == 2u || state->combined_stage == 3u)
-        progress = 500u;
-    else if (state->combined_stage == 4u)
-        progress = 500u + progress / 2u;
-    put(state, 0x1038, feedback->valid | (state->combined_stage ? 16u : 0u) | (progress << 8));
-    put(state, od(0x603f), feedback->error_code);
-    put(state, 0x103c, state->mailbox.command_echo.reserved_word);
-    put(state, 0x1040, SHARED_MEMORY_PROTOCOL);
-    put(state, 0x1048, feedback->sample_us);
-    const uint32_t stage = (feedback->calibration_progress >> 16) & 0xffu;
-    const uint32_t has_error = feedback->error_code != 0u ? 1u : 0u;
-    const uint32_t payload16 =
-        has_error ? (uint32_t)feedback->error_code : (state->host.completed_calibrations & 0xffffu);
-    const uint32_t features =
-        (uint32_t)(state->mailbox.command_echo.features & (0x3fu & ~HOST_FEATURE_INPUT_POWER));
-    put(state,
-        0x104c,
-        0x80000000u | (features << 25) | (has_error << 24) | (payload16 << 8) | stage);
-    put(state, od(0x6041), state->combined_stage && !any_fault ? 0x40u : feedback->statusword);
-    put(state, od(0x6061), (uint8_t)feedback->mode);
+        od(SHM_OD_STATUSWORD),
+        state->combined_stage && !any_fault ? SHM_STATUS_SWITCH_ON_DISABLED : feedback->statusword);
+    put(state, od(SHM_OD_MODES_OF_OP_DISPLAY), (uint8_t)feedback->mode);
     const float pos_scaled = isfinite(feedback->position) ? feedback->position * 1000000.0f : 0.0f;
     const float vel_scaled = isfinite(feedback->velocity) ? feedback->velocity * 1000.0f : 0.0f;
     put(state,
-        od(0x6064),
+        od(SHM_OD_POSITION_ACTUAL),
         (uint32_t)(int32_t)fmaxf(-2147483520.0f, fminf(2147483520.0f, pos_scaled)));
     put(state,
-        od(0x606c),
+        od(SHM_OD_VELOCITY_ACTUAL),
         (uint32_t)(int32_t)fmaxf(-2147483520.0f, fminf(2147483520.0f, vel_scaled)));
-    atomic_thread_fence(memory_order_seq_cst);
-    put(state, 0x1044, feedback->sequence);
+    if (state->protocol_mode == SHM_PROTOCOL_SIGNED) {
+        put(state, SHM_OFF_TX_ERR_BASE, reported_faults[0]);
+        for (unsigned i = 1u; i < FAULT_WORD_COUNT; ++i)
+            put(state, SHM_OFF_TX_FAULTS_EXT + 4u * (i - 1u), reported_faults[i]);
+        put(state,
+            SHM_OFF_TX_ECHO,
+            state->mailbox.command_echo.controlword |
+                ((uint32_t)(uint8_t)state->mailbox.command_echo.mode << 16) |
+                ((state->mailbox.command_echo.flags & 0xffu) << 24));
+        uint32_t progress = feedback->calibration_progress & 0xffffu;
+        if (state->combined_stage == 1u)
+            progress /= 2u;
+        else if (state->combined_stage == 2u || state->combined_stage == 3u)
+            progress = 500u;
+        else if (state->combined_stage == 4u)
+            progress = 500u + progress / 2u;
+        put(state,
+            SHM_OFF_TX_VALID_PROGRESS,
+            feedback->valid | (state->combined_stage ? 16u : 0u) | (progress << 8));
+        put(state, SHM_OFF_TX_CAPABILITIES, state->mailbox.command_echo.reserved_word);
+        put(state, SHM_OFF_TX_PROTOCOL, SHARED_MEMORY_PROTOCOL);
+        put(state, SHM_OFF_TX_SAMPLE_US, feedback->sample_us);
+        const uint32_t stage = (feedback->calibration_progress >> 16) & 0xffu;
+        const uint32_t has_error = feedback->error_code != 0u ? 1u : 0u;
+        const uint32_t payload16 = has_error ? (uint32_t)feedback->error_code
+                                             : (state->host.completed_calibrations & 0xffffu);
+        const uint32_t features =
+            (uint32_t)(state->mailbox.command_echo.features & (0x3fu & ~HOST_FEATURE_INPUT_POWER));
+        put(state,
+            SHM_OFF_TX_EXT,
+            0x80000000u | (features << 25) | (has_error << 24) | (payload16 << 8) | stage);
+        atomic_thread_fence(memory_order_seq_cst);
+        put(state, SHM_OFF_TX_SEQUENCE, feedback->sequence);
+    } else {
+        for (unsigned i = 0u; i < SHM_FSANEO_ERR_WORDS; ++i) {
+            const uint32_t err_word = i < FAULT_WORD_COUNT ? reported_faults[i] : 0u;
+            put(state, SHM_OFF_TX_ERR_BASE + 4u * i, err_word);
+        }
+    }
 }

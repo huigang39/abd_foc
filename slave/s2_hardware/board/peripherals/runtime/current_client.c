@@ -130,7 +130,7 @@ PLATFORM_RAMFUNC bool current_client_commit(CurrentClient *client, uint32_t now_
     return true;
 }
 
-void current_client_stop(CurrentClient *client, uint32_t now_us) {
+PLATFORM_RAMFUNC void current_client_stop(CurrentClient *client, uint32_t now_us) {
     if (client && client->initialized) {
         const bool prev_gate = current_client_output(client)->gate_enabled;
         snapshot_begin(client);

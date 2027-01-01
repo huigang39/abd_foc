@@ -16,7 +16,12 @@ const uint32_t hpm_flash_option[4] = {0xfcf90002, 0x00000005, 0x1000, 0};
 static void (*hpm_resume_control)(void);
 static xpi_nor_config_t hpm_nor_cfg;
 static bool hpm_nor_ready;
-static int hpm_erase_result = 1;
+
+enum {
+    HPM_FLASH_REGION_COUNT = 3u
+};
+
+static int hpm_erase_result[HPM_FLASH_REGION_COUNT] = {1, 1, 1};
 
 static bool hpm_sector_range(uint32_t address, uint32_t bytes) {
     if (bytes < HPM_XPI0_SECTOR_BYTES || (bytes % HPM_XPI0_SECTOR_BYTES) != 0u ||
@@ -139,7 +144,7 @@ static bool hpm_backup_region(void *ctx, unsigned index, BackupFlashRegion *usag
 }
 
 static bool hpm_program(void *ctx, uint32_t offset, const uint8_t word[32]) {
-    if (!hpm_range(ctx, offset, 32u) || (offset % 32u) != 0u || hpm_erase_result == 0)
+    if (!hpm_range(ctx, offset, 32u) || (offset % 32u) != 0u)
         return false;
     uint32_t aligned[8];
     memcpy(aligned, word, sizeof(aligned));
@@ -147,23 +152,24 @@ static bool hpm_program(void *ctx, uint32_t offset, const uint8_t word[32]) {
 }
 
 static bool hpm_erase(void *ctx, unsigned sector) {
-    const BackupFlashRegion selected = hpm_region((unsigned)(uintptr_t)ctx);
-    if (sector != 0u || !hpm_sector_range(selected.address, selected.capacity_bytes) ||
-        hpm_erase_result == 0)
+    const unsigned idx = (unsigned)(uintptr_t)ctx;
+    const BackupFlashRegion selected = hpm_region(idx);
+    if (sector != 0u || idx >= HPM_FLASH_REGION_COUNT ||
+        !hpm_sector_range(selected.address, selected.capacity_bytes))
         return false;
     for (uint32_t offset = 0; offset < selected.capacity_bytes; offset += HPM_XPI0_SECTOR_BYTES) {
         if (!hpm_flash_write(selected.address + offset, HPM_XPI0_SECTOR_BYTES, NULL)) {
-            hpm_erase_result = -1;
+            hpm_erase_result[idx] = -1;
             return false;
         }
     }
-    hpm_erase_result = 1;
+    hpm_erase_result[idx] = 1;
     return true;
 }
 
 static int hpm_poll(void *ctx) {
-    (void)ctx;
-    return hpm_erase_result;
+    const unsigned idx = (unsigned)(uintptr_t)ctx;
+    return idx < HPM_FLASH_REGION_COUNT ? hpm_erase_result[idx] : -1;
 }
 
 static bool hpm_select_region(void *ctx, unsigned index, FlashStorage *storage) {
@@ -190,7 +196,8 @@ static bool hpm_select_region(void *ctx, unsigned index, FlashStorage *storage) 
 
 FlashStorage flash_storage_open(void (*resume)(void)) {
     hpm_resume_control = resume;
-    hpm_erase_result = 1;
+    for (unsigned i = 0u; i < HPM_FLASH_REGION_COUNT; ++i)
+        hpm_erase_result[i] = 1;
     FlashStorage storage = {
         .backup_region = hpm_backup_region,
         .select_region = hpm_select_region,

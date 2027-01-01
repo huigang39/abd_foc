@@ -172,7 +172,7 @@ impl StudioCtx {
         }
 
         {
-            let mut ui = self.ui_state.get_untracked();
+            let mut ui = (*self.ui_state.get_untracked()).clone();
             let mut ui_changed = false;
             if let Some(ct) = view["controlTab"]
                 .as_str()
@@ -191,7 +191,7 @@ impl StudioCtx {
                 ui_changed = true;
             }
             if ui_changed {
-                self.ui_state.set(ui);
+                self.ui_state.set(Rc::new(ui));
             }
         }
 

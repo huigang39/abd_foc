@@ -1196,7 +1196,7 @@ impl LinkEngine {
             .inner
             .state
             .lock()
-            .map_err(|_| "通信服务状态锁已损坏")?;
+            .map_err(|_| "通信服务内部状态异常, 请重启程序后重试")?;
         let cur_remote_gen = self.inner.remote.generation();
         if self
             .inner
@@ -1231,7 +1231,7 @@ impl LinkEngine {
             .inner
             .state
             .lock()
-            .map_err(|_| "通信服务状态锁已损坏")?;
+            .map_err(|_| "通信服务内部状态异常, 请重启程序后重试")?;
         let built = Arc::new(guard.build_feedback_state());
         self.inner.cache.store_feedback(
             guard.revision,

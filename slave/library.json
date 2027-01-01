@@ -357,13 +357,13 @@
       "path": "s2_hardware/board/peripherals/runtime/io_exchange.c",
       "moduleId": "hw-peripherals",
       "layer": "hardware",
-      "feature": "board-common"
+      "feature": "host-test"
     },
     {
       "path": "s2_hardware/board/peripherals/runtime/io_exchange.h",
       "moduleId": "hw-peripherals",
       "layer": "hardware",
-      "feature": "board-common"
+      "feature": "host-test"
     },
     {
       "path": "s2_hardware/board/platform/cortex_m_port.h",
@@ -986,14 +986,6 @@
       "layer": "hardware",
       "core": "cm7",
       "feature": "",
-      "path": "s2_hardware/board/protocol/byte_order.c",
-      "distributedExecution": "participants"
-    },
-    {
-      "moduleId": "common",
-      "layer": "hardware",
-      "core": "cm7",
-      "feature": "",
       "path": "s2_hardware/board/protocol/byte_order.h"
     },
     {
@@ -1171,14 +1163,6 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/compensator/cogging/cogging_config.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
       "path": "s3_algorithms/compensator/friction/friction.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm"
@@ -1187,14 +1171,6 @@
       "path": "s3_algorithms/compensator/friction/friction.h",
       "moduleId": "algo-compensator",
       "layer": "algorithm"
-    },
-    {
-      "path": "s3_algorithms/compensator/friction/friction_config.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
     },
     {
       "path": "s3_algorithms/compensator/friction/friction_dynamics.c",
@@ -1241,14 +1217,6 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/compensator/harmonic_reducer_torque_harmonic/harmonic_reducer_torque_harmonic_config.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
       "path": "s3_algorithms/compensator/harmonic_reducer_torque_harmonic/harmonic_reducer_torque_harmonic_fit.c",
       "moduleId": "algo-compensator",
       "layer": "algorithm",
@@ -1271,14 +1239,6 @@
       "path": "s3_algorithms/compensator/torque_thermal_gradient/torque_thermal_gradient.h",
       "moduleId": "algo-compensator",
       "layer": "algorithm"
-    },
-    {
-      "path": "s3_algorithms/compensator/torque_thermal_gradient/torque_thermal_gradient_config.c",
-      "moduleId": "algo-compensator",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
     },
     {
       "path": "s3_algorithms/control_loop/composition/control_disabled_reset_motion.inc",
@@ -1341,12 +1301,14 @@
     {
       "path": "s3_algorithms/control_loop/control_step.c",
       "moduleId": "algo-control",
-      "layer": "algorithm"
+      "layer": "algorithm",
+      "feature": "host-test"
     },
     {
       "path": "s3_algorithms/control_loop/control_step.h",
       "moduleId": "algo-control",
-      "layer": "algorithm"
+      "layer": "algorithm",
+      "feature": "host-test"
     },
     {
       "path": "s3_algorithms/control_loop/feedback/composition/velocity_observer_estimation_difference.inc",
@@ -1521,14 +1483,6 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/current_loop/current_controller_config.c",
-      "moduleId": "algo-current",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
-    },
-    {
       "path": "s3_algorithms/current_loop/current_loop.c",
       "moduleId": "algo-current",
       "layer": "algorithm"
@@ -1638,15 +1592,6 @@
       "layer": "algorithm"
     },
     {
-      "path": "s3_algorithms/filter/torque_filter_config.c",
-      "moduleId": "algo-filter",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler",
-        "algo-observer"
-      ]
-    },
-    {
       "path": "s3_algorithms/modulation/modulation.h",
       "moduleId": "algo-modulation",
       "layer": "algorithm"
@@ -1728,14 +1673,6 @@
       "path": "s3_algorithms/observer/torque/torque_dob.h",
       "moduleId": "algo-observer",
       "layer": "algorithm"
-    },
-    {
-      "path": "s3_algorithms/observer/torque/torque_dob_config.c",
-      "moduleId": "algo-observer",
-      "layer": "algorithm",
-      "executionModules": [
-        "app-scheduler"
-      ]
     },
     {
       "path": "s4_application/communication/canfd/canfd_internal.h",
@@ -2780,11 +2717,6 @@
       "moduleId": "app-sdo",
       "layer": "application",
       "feature": "host-test"
-    },
-    {
-      "path": "s4_application/state_machine/cia402.c",
-      "moduleId": "app-state",
-      "layer": "application"
     },
     {
       "path": "s4_application/state_machine/cia402.h",

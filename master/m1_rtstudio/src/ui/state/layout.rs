@@ -630,7 +630,7 @@ impl StudioCtx {
             self.media_panel.set(String::new());
         }
         if current["uiState"] != doc["uiState"] {
-            self.ui_state.set(initial_ui_state(&doc));
+            self.ui_state.set(Rc::new(initial_ui_state(&doc)));
         }
         self.workbench_path.set(loaded.workbench_path);
         self.workbench.set(Rc::new(doc));

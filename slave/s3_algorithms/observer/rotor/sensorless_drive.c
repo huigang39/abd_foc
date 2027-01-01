@@ -227,7 +227,7 @@ FAST_FUNC bool sensorless_drive_step(const SensorlessConfig *config,
             }
             if (state->hfi_active) {
                 state->hfi_fading_out = true;
-                state->hfi_fade = fmaxf(0.0f, state->hfi_fade - dt / 0.04f);
+                state->hfi_fade = fmaxf(0.0f, state->hfi_fade - dt * (1.0f / 0.04f));
                 hfi_observer_fadeout(&state->hfi.configuration,
                                      &state->hfi,
                                      state->low_angle_rad,
@@ -335,7 +335,7 @@ FAST_FUNC bool sensorless_drive_step(const SensorlessConfig *config,
                 state->low_angle_rad =
                     angle_wrap_signed(state->low_angle_rad + state->low_velocity_rad_s * dt);
             }
-            const float id_step = config->current_a * dt / 0.06f;
+            const float id_step = config->current_a * dt * (1.0f / 0.06f);
             state->low_id_a += fmaxf(-id_step, fminf(id_step, config->current_a - state->low_id_a));
             low_angle = state->low_angle_rad;
             low_velocity = state->low_velocity_rad_s;
@@ -348,8 +348,9 @@ FAST_FUNC bool sensorless_drive_step(const SensorlessConfig *config,
                                          !state->high_requested;
             const float idle_id = fminf(config->current_a, fmaxf(0.25f, config->current_a * 0.25f));
             const float target_id = idle_standstill ? idle_id : config->current_a;
-            const float id_rate = target_id > state->low_id_a ? (config->current_a / 0.08f)
-                                                              : (config->current_a / 0.20f);
+            const float id_rate = target_id > state->low_id_a
+                                      ? (config->current_a * (1.0f / 0.08f))
+                                      : (config->current_a * (1.0f / 0.20f));
             const float id_step = id_rate * dt;
             state->low_id_a += fmaxf(-id_step, fminf(id_step, target_id - state->low_id_a));
             const bool aligning = state->elapsed_us < 300000u ||
@@ -465,7 +466,7 @@ FAST_FUNC bool sensorless_drive_step(const SensorlessConfig *config,
             state->handoff_offset_rad = angle_wrap_signed(out->angle_rad - low_angle);
             state->handoff_offset_valid = true;
         }
-        state->blend = fmaxf(0.0f, state->blend - dt / 0.006f);
+        state->blend = fmaxf(0.0f, state->blend - dt * (1.0f / 0.006f));
         if (state->blend <= 0.0f)
             state->handoff_offset_valid = false;
     } else if (!(!switch_high && config->startup &&

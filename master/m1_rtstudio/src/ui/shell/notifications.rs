@@ -26,10 +26,10 @@ pub(super) fn copy_notification_item(item: &ToastItem, copied_id: Signal<Option<
                 set_clipboard_text(data.clone()).await,
                 ClipboardWrite::Failed
             ) {
-                copied_id.set(Some(id));
+                let _ = copied_id.try_set(Some(id));
                 nsh_core::element::timer(Duration::from_millis(1400)).await;
                 if copied_id.get_untracked() == Some(id) {
-                    copied_id.set(None);
+                    let _ = copied_id.try_set(None);
                 }
                 return;
             }

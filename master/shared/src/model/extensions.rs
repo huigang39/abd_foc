@@ -114,13 +114,14 @@ fn macro_name(id: &str, key: &str) -> String {
 pub fn cards(docs: &[Value], config: &Value) -> Value {
     let mut pages = json!({});
     for d in docs {
-        let Some(page) = d["page"].as_str() else {
+        let (Some(page), Some(id)) = (d["page"].as_str(), d["id"].as_str()) else {
             continue;
         };
-        let id = d["id"].as_str().unwrap();
         let mut fields = Vec::new();
         for f in d["fields"].as_array().into_iter().flatten() {
-            let key = f["key"].as_str().unwrap();
+            let Some(key) = f["key"].as_str() else {
+                continue;
+            };
             let mut field = json!({"pointer":format!("/extensions/{id}/{key}"),
                 "value":config["extensions"][id].get(key).unwrap_or(&f["default"])});
             for k in ["label", "key", "type", "unit", "min", "max", "options"] {
@@ -134,10 +135,9 @@ pub fn cards(docs: &[Value], config: &Value) -> Value {
             if pages[page].is_null() {
                 pages[page] = json!([]);
             }
-            pages[page]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"title":d["title"],"fields":fields}));
+            if let Some(list) = pages[page].as_array_mut() {
+                list.push(json!({"title":d["title"],"fields":fields}));
+            }
         }
     }
     pages
@@ -146,16 +146,25 @@ pub fn cards(docs: &[Value], config: &Value) -> Value {
 pub fn header(docs: &[Value], project: &Value) -> Result<String, String> {
     let mut out = String::from("#pragma once\n");
     for d in docs {
-        let id = d["id"].as_str().unwrap();
+        let Some(id) = d["id"].as_str() else {
+            return Err("扩展配置缺少有效的 id 字段".into());
+        };
         for f in d["fields"].as_array().into_iter().flatten() {
-            let key = f["key"].as_str().unwrap();
+            let Some(key) = f["key"].as_str() else {
+                return Err(format!("扩展配置 {id} 缺少有效的字段名"));
+            };
             let value = project["extensions"][id].get(key).unwrap_or(&f["default"]);
             if !valid_value(f, value) {
                 return Err(format!("扩展配置 {id}.{key} 类型或范围无效"));
             }
             let number = match value.as_bool() {
                 Some(b) => u8::from(b).to_string(),
-                None if f["type"] == "integer" => format!("{:.0}", value.as_f64().unwrap()),
+                None if f["type"] == "integer" => {
+                    let Some(num) = value.as_f64() else {
+                        return Err(format!("扩展配置 {id}.{key} 数值无效"));
+                    };
+                    format!("{:.0}", num)
+                }
                 None => value.to_string(),
             };
             out.push_str(&format!("#define {} ({number})\n", macro_name(id, key)));

@@ -197,10 +197,9 @@ void drive_state_setpoint(DriveState *drive_state, DriveSetpoint *ref) {
         const bool halt_req = (cmd->controlword & 0x100u) != 0u;
         ref->sensorless_velocity_rad_s = (halt_req ? 0.0f : cmd->velocity_rad_s) * elec_scale;
         if (ref->sensorless && drive_config->sensorless.startup) {
-            const float target = drive_state->torque.motion_reference_valid
-                                     ? drive_state->torque.reference_velocity_rad_s
-                                     : drive_state->sample.sensorless.velocity_rad_s / elec_scale;
-            float electrical = target * elec_scale;
+            float electrical = drive_state->torque.motion_reference_valid
+                                   ? drive_state->torque.reference_velocity_rad_s * elec_scale
+                                   : drive_state->sample.sensorless.velocity_rad_s;
             if (cmd->mode == CONTROL_MODE_CSV &&
                 fabsf(ref->sensorless_velocity_rad_s) < fabsf(electrical))
                 electrical = ref->sensorless_velocity_rad_s;

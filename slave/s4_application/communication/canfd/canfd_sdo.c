@@ -19,6 +19,8 @@ static void publish_request(CanFdTransport *state,
                             const uint8_t *data,
                             unsigned words,
                             uint32_t now_us) {
+    if (words > 15u)
+        return;
     uint32_t request[16] = {0};
     for (unsigned i = 0; i < words; ++i)
         request[i] = byte_order_read_u32_le(data + 4u * i);

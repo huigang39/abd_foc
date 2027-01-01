@@ -266,7 +266,7 @@ impl RtcodeEngine {
         let mut guard = self
             .inner
             .lock()
-            .map_err(|_| "工程服务状态锁已损坏".to_owned())?;
+            .map_err(|_| "工程服务内部状态异常, 请重启程序后重试".to_owned())?;
         guard.dispatch_action(action, params, progress)
     }
 

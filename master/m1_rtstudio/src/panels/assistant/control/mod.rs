@@ -476,10 +476,10 @@ fn execute(ctx: &StudioCtx, req: &Request, now: plan::Plan) {
             }
         };
         if sdo {
-            current.sdo_pending.set(None);
+            let _ = current.sdo_pending.try_set(None);
         }
         if disconnect {
-            current.connection_pending.set(false);
+            let _ = current.connection_pending.try_set(false);
         }
         let response = plan::report(&now.command, &result);
         let _ = reply.send(response);

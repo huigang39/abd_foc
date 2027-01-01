@@ -28,6 +28,8 @@ static void phase_check(
     if (!drive_state->config.phase_loss_enabled ||
         !fault_enabled(&drive_state->config, FAULT_PHASE_LOSS) || !running || !isfinite(angle)) {
         phase_restart(drive_state);
+        if (!drive_state->config.phase_loss_latched)
+            drive_state->phase_loss_active = false;
         return;
     }
     if (!drive_state->phase_have_angle) {
@@ -101,6 +103,8 @@ static void phase_check(
     }
     if (candidate && drive_state->phase_suspect_us >= drive_state->config.phase_loss_duration_us)
         drive_state->phase_loss_active = true;
+    else if (!candidate && !drive_state->config.phase_loss_latched)
+        drive_state->phase_loss_active = false;
     phase_window_clear(drive_state);
 }
 

@@ -440,7 +440,13 @@ fn query(db_path: &Path, model: &str, mut q: Query) -> Result<Value> {
     if q.action == "plot" && q.sn.is_empty() {
         let list = devices(db_path, model, 0)?;
         match list["total"].as_u64() {
-            Some(1) => q.sn = list["devices"][0].as_str().unwrap().to_owned(),
+            Some(1) => {
+                if let Some(sn) = list["devices"][0].as_str() {
+                    q.sn = sn.to_owned();
+                } else {
+                    return Err("当前工程没有可用的历史录波设备".into());
+                }
+            }
             Some(0) => return Err("当前工程没有历史录波".into()),
             _ => return Err("当前工程有多个设备, 请在对话中指定 SN 或未填写 SN".into()),
         }

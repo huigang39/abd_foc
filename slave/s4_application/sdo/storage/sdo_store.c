@@ -253,7 +253,6 @@ bool sdo_store_begin_tagged(SdoStore *store,
         store->generation == UINT64_MAX - 1 || size > store_data_max(store) ||
         !sdo_records_valid(data, size))
         return false;
-    store->failed = false;
     if (size == store->length && !memcmp(data, store->data, size) && tag == store->tag &&
         context == store->context && flags == store->flags)
         return true;
@@ -356,13 +355,6 @@ int sdo_store_poll(SdoStore *store) {
         return 0;
     }
     if (store->phase == 3) {
-        for (uint32_t off = 0; off < store->pending_length; off += 32) {
-            const uint32_t count =
-                store->pending_length - off < 32 ? store->pending_length - off : 32;
-            if (!store->io.read(store->io.context, base + 32 + off, verify, count) ||
-                memcmp(verify, store->pending + off, count))
-                return fail(store);
-        }
         byte_order_write_u32_le(word, COMMIT_MAGIC);
         byte_order_write_u32_le(word + 4, 1);
         byte_order_write_u64_le(word + 8, store->generation + 1);

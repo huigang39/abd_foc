@@ -1663,12 +1663,25 @@ impl ShmCommandClient {
             && is_process_alive(hdr.server_pid.load(Ordering::Relaxed))
     }
 
-    fn acquire_lock(&self, deadline: Instant, lease_duration_ms: u64) -> Result<(), String> {
+    fn next_lock_token() -> u32 {
+        static SEQ: AtomicU32 = AtomicU32::new(3);
+        let pid_mix = (std::process::id() & 0xFFFF) << 16;
+        loop {
+            let low = SEQ.fetch_add(1, Ordering::Relaxed) & 0xFFFF;
+            let token = pid_mix | low;
+            if token >= 3 {
+                return token;
+            }
+        }
+    }
+
+    fn acquire_lock(&self, deadline: Instant, lease_duration_ms: u64) -> Result<u32, String> {
         let hdr = self.header();
+        let token = Self::next_lock_token();
         let mut spins = 0u32;
         loop {
             if !self.is_alive() {
-                return Err("共享内存服务未运行或已退出".into());
+                return Err("本地通信服务未运行或已退出".into());
             }
             let cur_lock = hdr.client_lock.load(Ordering::Acquire);
             let cur_state = hdr.req_state.load(Ordering::Acquire);
@@ -1677,30 +1690,31 @@ impl ShmCommandClient {
                 && cur_state == CMD_STATE_IDLE
                 && hdr
                     .client_lock
-                    .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+                    .compare_exchange(0, token, Ordering::AcqRel, Ordering::Acquire)
                     .is_ok()
             {
                 hdr.lock_lease_ms
                     .store(now_ms.saturating_add(lease_duration_ms), Ordering::Release);
-                return Ok(());
+                return Ok(token);
             }
-            if cur_lock != 0 && cur_state != CMD_STATE_RUNNING {
+            if cur_lock != 0 && cur_lock != token && cur_state != CMD_STATE_RUNNING {
                 let lease = hdr.lock_lease_ms.load(Ordering::Acquire);
                 if lease > 0
                     && now_ms > lease
+                    && hdr.client_lock.load(Ordering::Acquire) == cur_lock
                     && hdr
                         .client_lock
-                        .compare_exchange(cur_lock, 1, Ordering::AcqRel, Ordering::Acquire)
+                        .compare_exchange(cur_lock, token, Ordering::AcqRel, Ordering::Acquire)
                         .is_ok()
                 {
                     hdr.req_state.store(CMD_STATE_IDLE, Ordering::Release);
                     hdr.lock_lease_ms
                         .store(now_ms.saturating_add(lease_duration_ms), Ordering::Release);
-                    return Ok(());
+                    return Ok(token);
                 }
             }
             if Instant::now() >= deadline {
-                return Err("等待共享内存信箱锁超时".into());
+                return Err("等待本地通信服务响应超时".into());
             }
             spins = spins.saturating_add(1);
             if spins <= 32 {
@@ -1775,7 +1789,7 @@ impl ShmCommandClient {
         }
         let deadline = Instant::now() + timeout;
         let lease_ms = (timeout.as_millis() as u64).saturating_add(5_000);
-        self.acquire_lock(deadline, lease_ms)?;
+        let lock_token = self.acquire_lock(deadline, lease_ms)?;
 
         let hdr = self.header();
         let req_offset = CMD_HEADER_BYTES + self.progress_cap;
@@ -1821,17 +1835,29 @@ impl ShmCommandClient {
                     }
                 }
                 fence(Ordering::Acquire);
+                hdr.lock_lease_ms.store(0, Ordering::Release);
                 hdr.req_state.store(CMD_STATE_IDLE, Ordering::Release);
-                hdr.client_lock.store(0, Ordering::Release);
+                let _ = hdr.client_lock.compare_exchange(
+                    lock_token,
+                    0,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
                 if is_err {
                     return Err(String::from_utf8_lossy(&out).into_owned());
                 }
                 return Ok(out);
             }
             if !self.is_alive() {
+                hdr.lock_lease_ms.store(0, Ordering::Release);
                 hdr.req_state.store(CMD_STATE_IDLE, Ordering::Release);
-                hdr.client_lock.store(0, Ordering::Release);
-                return Err("共享内存服务在执行期间退出".into());
+                let _ = hdr.client_lock.compare_exchange(
+                    lock_token,
+                    0,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+                return Err("本地通信服务在执行期间退出".into());
             }
             if Instant::now() >= deadline {
                 if hdr
@@ -1844,14 +1870,31 @@ impl ShmCommandClient {
                     )
                     .is_ok()
                 {
-                    hdr.client_lock.store(0, Ordering::Release);
+                    hdr.lock_lease_ms.store(0, Ordering::Release);
+                    let _ = hdr.client_lock.compare_exchange(
+                        lock_token,
+                        0,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    );
                 } else if hdr.req_state.load(Ordering::Acquire) == CMD_STATE_DONE {
+                    hdr.lock_lease_ms.store(0, Ordering::Release);
                     hdr.req_state.store(CMD_STATE_IDLE, Ordering::Release);
-                    hdr.client_lock.store(0, Ordering::Release);
+                    let _ = hdr.client_lock.compare_exchange(
+                        lock_token,
+                        0,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    );
                 } else {
-                    hdr.client_lock.store(2, Ordering::Release);
+                    let _ = hdr.client_lock.compare_exchange(
+                        lock_token,
+                        2,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    );
                 }
-                return Err("共享内存命令调用超时".into());
+                return Err("本地通信服务调用超时".into());
             }
             spins = spins.saturating_add(1);
             if spins <= 48 {

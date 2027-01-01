@@ -33,9 +33,9 @@ pub(super) fn copy_with(source: impl Fn() -> String + 'static) -> AnyElement {
                         set_clipboard_text(text).await,
                         nsh_core::element::ClipboardWrite::Failed
                     ) {
-                        copied.set(true);
+                        let _ = copied.try_set(true);
                         nsh_core::element::timer(std::time::Duration::from_millis(1500)).await;
-                        copied.set(false);
+                        let _ = copied.try_set(false);
                     }
                 });
             },
@@ -258,12 +258,12 @@ fn changes(chat: Chat, ctx: StudioCtx, r: Rc<Review>) -> AnyElement {
                                         set_clipboard_text(patch).await,
                                         nsh_core::element::ClipboardWrite::Failed
                                     ) {
-                                        patch_copied.set(true);
+                                        let _ = patch_copied.try_set(true);
                                         nsh_core::element::timer(std::time::Duration::from_millis(
                                             1500,
                                         ))
                                         .await;
-                                        patch_copied.set(false);
+                                        let _ = patch_copied.try_set(false);
                                     }
                                 });
                             },

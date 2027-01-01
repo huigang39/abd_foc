@@ -517,7 +517,7 @@ impl BenchRigController {
                 let mut rig = self
                     .zhifang
                     .lock()
-                    .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                    .map_err(|_| "志方台架服务状态异常, 请重启程序后重试".to_owned())?;
                 let need_connect = !rig.is_connected()
                     || rig.config().net_id != self.ads_net_id
                     || rig.config().ads_port != self.ads_port;
@@ -645,7 +645,7 @@ impl BenchRigController {
                     let mut rig = self
                         .zhifang
                         .lock()
-                        .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                        .map_err(|_| "志方台架服务状态异常, 请重启程序后重试".to_owned())?;
                     if rig.is_connected() {
                         rig.stop_load(DutSafetySnapshot::default())?;
                         if self.load_mode == "locked_rotor"
@@ -675,7 +675,7 @@ impl BenchRigController {
                     let mut rig = self
                         .zhifang
                         .lock()
-                        .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                        .map_err(|_| "志方台架服务状态异常, 请重启程序后重试".to_owned())?;
                     if !rig.status(DutSafetySnapshot::default()).claimed {
                         rig.claim(DutSafetySnapshot::default())?;
                     }
@@ -721,7 +721,7 @@ impl BenchRigController {
                     let mut rig = self
                         .zhifang
                         .lock()
-                        .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                        .map_err(|_| "志方台架服务状态异常, 请重启程序后重试".to_owned())?;
                     let st = rig.status(DutSafetySnapshot::default());
                     if !st.claimed {
                         rig.claim(DutSafetySnapshot::default())?;
@@ -804,7 +804,7 @@ impl BenchRigController {
                     let mut rig = self
                         .zhifang
                         .lock()
-                        .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                        .map_err(|_| "志方台架服务状态异常, 请重启程序后重试".to_owned())?;
                     if !rig.status(DutSafetySnapshot::default()).claimed {
                         rig.claim(DutSafetySnapshot::default())?;
                     }
@@ -903,7 +903,7 @@ impl BenchRigController {
             let mut rig = self
                 .zhifang
                 .lock()
-                .map_err(|_| "志方台架状态锁已损坏".to_owned())?;
+                .map_err(|_| "志方台架服务状态异常, 请重启程序后重试".to_owned())?;
             let st = rig.poll(DutSafetySnapshot::default())?;
             let fb = st.feedback.ok_or("志方台架 PLC 反馈缺失")?;
             let vel = fb.speed_rpm * std::f64::consts::TAU / 60.0;
@@ -1008,7 +1008,7 @@ pub(in crate::daemon) fn dispatch_zhifang_action(
 ) -> Result<Value, String> {
     let mut rig = rig_mutex
         .lock()
-        .map_err(|_| "志方台架通信状态锁已损坏".to_owned())?;
+        .map_err(|_| "志方台架通信状态异常, 请重启程序后重试".to_owned())?;
     let snap = match action {
         "bench.zhifang_status" => {
             if params["poll"] == true && rig.is_connected() {

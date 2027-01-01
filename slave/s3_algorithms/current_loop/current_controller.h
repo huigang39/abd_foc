@@ -2,7 +2,9 @@
 #define CURRENT_CONTROLLER_H
 
 #include "math_constants.h"
+#include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 typedef struct {
     float kp_d, kp_q, ki, current_limit_a;
@@ -47,7 +49,10 @@ bool current_controller_step_ab(const CurrentControllerConfig *controller_config
                                 float dt_s,
                                 CurrentControllerOutput *output);
 
-void current_controller_reset(CurrentControllerState *state);
+static inline void current_controller_reset(CurrentControllerState *state) {
+    if (state != NULL)
+        *state = (CurrentControllerState){0};
+}
 
 static inline void current_controller_clear_state(CurrentControllerState *state) {
     if (!state)
@@ -61,6 +66,19 @@ static inline void current_controller_clear_state(CurrentControllerState *state)
     state->have_gains = false;
 }
 
-bool current_controller_validate(const CurrentControllerConfig *config);
+static inline bool current_controller_validate(const CurrentControllerConfig *controller_config) {
+    return controller_config && positive_f32(controller_config->kp_d) &&
+           positive_f32(controller_config->kp_q) && positive_f32(controller_config->ki) &&
+           positive_f32(controller_config->current_limit_a) &&
+           isfinite(controller_config->angle_delay_cycles) &&
+           controller_config->angle_delay_cycles >= 0.0f &&
+           isfinite(controller_config->deadtime_compensation) &&
+           controller_config->deadtime_compensation >= 0.0f &&
+           controller_config->deadtime_compensation <= 2.0f &&
+           (!controller_config->feedforward || (positive_f32(controller_config->resistance_ohm) &&
+                                                positive_f32(controller_config->inductance_d_h) &&
+                                                positive_f32(controller_config->inductance_q_h) &&
+                                                positive_f32(controller_config->flux_wb)));
+}
 
 #endif

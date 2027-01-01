@@ -1,4 +1,5 @@
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,11 +19,11 @@ units += list(sdo_dir.rglob("*.c"))
 units += list((root / "s2_hardware/board/drivers/torque_sensor").glob("*.c"))
 units.append(root / "s2_hardware/board/drivers/driver_project_config.c")
 for name in ("project_config", "actuator", "temperature", "lifecycle", "control_mode", "drive_state",
-             "byte_order", "checksum", "cia402", "fault", "runtime_detection_limits", "profiler",
+             "checksum", "fault", "runtime_detection_limits", "profiler",
              "event_log", "host_feedback", "host_mailbox"):
     units.append(next(root.rglob(name + ".c")))
 with tempfile.TemporaryDirectory() as tmp:
-    binary = Path(tmp) / "actuator_sdo.exe"
+    binary = Path(tmp) / ("actuator_sdo.exe" if os.name == "nt" else "actuator_sdo")
     (Path(tmp) / "platform_port.h").write_text(
         "static inline uint32_t platform_irq_save(void) { return 0; }\n"
         "static inline void platform_irq_restore(uint32_t n) { (void)n; }\n"

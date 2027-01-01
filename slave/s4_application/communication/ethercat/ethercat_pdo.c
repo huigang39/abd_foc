@@ -247,6 +247,8 @@ EthercatPdoCompileStatus ethercat_pdo_compile(const EthercatRxPdoAssign *rx,
 }
 
 void ethercat_pdo_unpack_rx(const EthercatPdoPlan *plan, const void *wire, EthercatCommand *out) {
+    if (!out)
+        return;
     if (!plan || !wire) {
         memset(out, 0, sizeof(*out));
         return;

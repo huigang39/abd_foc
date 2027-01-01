@@ -1,5 +1,5 @@
-pub(crate) use super::catalog::load_empty_template;
 pub use super::catalog::{catalog, reload_workspace_schemas, schema};
+pub(crate) use super::catalog::{load_empty_template, load_empty_template_arc};
 use crate::{
     AngleDomain, BoardPreset, ControlMode, Direction, EncoderProtocol, Modulation, Project,
 };

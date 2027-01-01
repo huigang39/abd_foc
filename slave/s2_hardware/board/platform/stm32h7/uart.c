@@ -161,18 +161,27 @@ PLATFORM_RAMFUNC UartPort *uart_port_get(uint8_t instance) {
 }
 
 PLATFORM_RAMFUNC bool uart_port_idle(uint8_t instance) {
-    const uint32_t status = state_of(instance)->model->usart->ISR;
+    const UartState *state = state_of(instance);
+    if (!state || !state->model)
+        return false;
+    const uint32_t status = state->model->usart->ISR;
     return (status & (USART_ISR_TEACK | USART_ISR_REACK)) == (USART_ISR_TEACK | USART_ISR_REACK);
 }
 
 PLATFORM_RAMFUNC void uart_port_transmit(uint8_t instance) {
-    USART_TypeDef *usart = state_of(instance)->model->usart;
+    const UartState *state = state_of(instance);
+    if (!state || !state->model)
+        return;
+    USART_TypeDef *usart = state->model->usart;
     usart->ICR = USART_ICR_TCCF;
     usart->CR1 |= USART_CR1_TXEIE_TXFNFIE;
 }
 
 PLATFORM_RAMFUNC void uart_port_abort(uint8_t instance) {
-    USART_TypeDef *usart = state_of(instance)->model->usart;
+    const UartState *state = state_of(instance);
+    if (!state || !state->model)
+        return;
+    USART_TypeDef *usart = state->model->usart;
     if (!(usart->CR1 & (USART_CR1_TXEIE_TXFNFIE | USART_CR1_TCIE)))
         return;
     usart->CR1 &= ~(USART_CR1_TXEIE_TXFNFIE | USART_CR1_TCIE | USART_CR1_UE);
@@ -182,7 +191,9 @@ PLATFORM_RAMFUNC void uart_port_abort(uint8_t instance) {
 }
 
 PLATFORM_RAMFUNC void uart_port_reset(uint8_t instance) {
-    UartState *state = state_of(instance);
+    const UartState *state = state_of(instance);
+    if (!state || !state->model)
+        return;
     state->model->usart->ICR = UART_CLEAR | USART_ICR_IDLECF;
     state->model->usart->RQR = USART_RQR_RXFRQ;
     NVIC_ClearPendingIRQ(state->model->irq);

@@ -166,7 +166,7 @@ fn inspect(ui_auto_ctx: &StudioCtx) -> Value {
         "activeWorkspace": ui_auto_ctx.active_workspace.get_untracked(),
         "activePages": ui_auto_ctx.active_pages.get_untracked(),
         "dockPanels": dock_panels,
-        "uiState": ui_auto_ctx.ui_state.get_untracked(),
+        "uiState": ui_auto_ctx.ui_state.get_untracked().as_ref(),
         "activeJob": ui_auto_ctx.active_job.get_untracked(),
         "jobProgress": ui_auto_ctx.job_progress.get_untracked(),
         "notifications": notifs,

@@ -58,6 +58,8 @@ static void overvelocity_check(DriveState *drive_state,
     if (!cfg->overvelocity_enabled || !fault_enabled(cfg, FAULT_OVERVELOCITY) || !running ||
         !elapsed_us || cfg->overvelocity_limit_rad_s <= 0.0f) {
         overvelocity_reset(drive_state);
+        if (!cfg->overvelocity_latched)
+            drive_state->overvelocity_active = false;
         return;
     }
     const float dt = (float)elapsed_us * 1e-6f;
@@ -99,6 +101,8 @@ static void overvelocity_check(DriveState *drive_state,
             drive_state->overvelocity_elapsed_us > elapsed_us
                 ? drive_state->overvelocity_elapsed_us - elapsed_us
                 : 0u;
+        if (!cfg->overvelocity_latched && drive_state->overvelocity_elapsed_us == 0u)
+            drive_state->overvelocity_active = false;
     }
 }
 
@@ -204,6 +208,8 @@ oscillation_check(DriveState *drive_state, uint32_t now_us, uint32_t elapsed_us,
         (drive_state->command.sensorless && drive_state->sample.sensorless.stage < 3u) ||
         sound_injection_active(drive_state, now_us)) {
         oscillation_reset(drive_state);
+        if (!cfg->oscillation_latched)
+            drive_state->oscillation_active = false;
         return;
     }
     uint32_t needed = cfg->oscillation_cycles * 2u;
@@ -226,6 +232,9 @@ oscillation_check(DriveState *drive_state, uint32_t now_us, uint32_t elapsed_us,
                                  now_us,
                                  elapsed_us)) {
         drive_state->oscillation_active = true;
+    } else if (!cfg->oscillation_latched && drive_state->oscillation_cmd.count == 0u &&
+               drive_state->oscillation_meas.count == 0u) {
+        drive_state->oscillation_active = false;
     }
 }
 

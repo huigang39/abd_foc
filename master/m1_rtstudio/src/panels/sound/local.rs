@@ -577,8 +577,10 @@ impl LocalMidi {
                     .lock()
                     .map(|synth| (synth.telemetry(), synth.has_live_voices()))
                     .unwrap_or_default();
-                if local.state.get_untracked() != next {
-                    local.state.set(next);
+                if !local.state.try_set(next) {
+                    local.output.borrow_mut().take();
+                    local.ticker_active.set(false);
+                    break;
                 }
                 if (!next.playing || next.paused) && !live_busy {
                     local.output.borrow_mut().take();

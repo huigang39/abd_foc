@@ -177,16 +177,16 @@ fn render(ctx: &StudioCtx, store: Store, actions: Actions) -> AnyElement {
             }
             let snapshot = refresh.progress();
             let in_progress = snapshot.is_some();
-            if snapshot != progress.get_untracked() {
-                progress.set(snapshot);
+            if snapshot != progress.get_untracked() && !progress.try_set(snapshot) {
+                break;
             }
-            if in_progress != running.get_untracked() {
-                running.set(in_progress);
+            if in_progress != running.get_untracked() && !running.try_set(in_progress) {
+                break;
             }
             if !in_progress {
                 let next = refresh.status();
-                if next != status.get_untracked() {
-                    status.set(next);
+                if status.get_untracked() != next && !status.try_set(next) {
+                    break;
                 }
             }
         }

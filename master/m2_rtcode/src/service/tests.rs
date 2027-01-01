@@ -2411,12 +2411,11 @@ fn neo_pwm_divider_preserves_the_actual_current_period() {
         .iter()
         .find(|m| m["id"] == "algo-modulation")
         .unwrap();
-    let floor = &modulation["params"][1];
-    assert_eq!(floor["key"], "dutyMin");
-    assert_eq!(floor["disabled"], true);
-    assert!(floor["sdoIndex"].is_null());
-    assert!(floor["pointer"].is_null());
-    assert_eq!(floor["value"], values["config"]["modulation"]["duty_min"]);
+    assert!(
+        !configuration::items(&modulation["params"])
+            .iter()
+            .any(|p| p["key"] == "dutyMin")
+    );
     state.apply_mutation(&set(div, 4)).unwrap();
     state.apply_mutation(&set(pwm, 80000)).unwrap();
     assert_eq!(

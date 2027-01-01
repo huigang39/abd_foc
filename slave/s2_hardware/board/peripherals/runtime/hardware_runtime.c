@@ -503,15 +503,17 @@ PLATFORM_RAMFUNC void board_control_frame(const BoardFrame *raw) {
     if (torque_active) {
         uint32_t torque_errors = 0u;
         torque = torque_sensor_sample_and_take_errors(raw->now_us, &torque_errors);
-        torque_faults = ((torque_errors & 0x100u) ? FAULT_TORQUE_CHECKSUM : 0u) |
-                        (!(torque_errors & 0x100u) && (torque_errors & TORQUE_SENSOR_TIMEOUT)
-                             ? FAULT_TORQUE_TIMEOUT
-                             : 0u) |
-                        (!(torque_errors & 0x100u) && (torque_errors & (TORQUE_SENSOR_CHECKSUM |
-                                                                        TORQUE_SENSOR_TRANSPORT |
-                                                                        TORQUE_SENSOR_INVALID_DATA))
-                             ? FAULT_TORQUE_CHECKSUM
-                             : 0u);
+        torque_faults =
+            ((torque_errors & TORQUE_SENSOR_DEVICE_FAULT_FLAG) ? FAULT_TORQUE_CHECKSUM : 0u) |
+            (!(torque_errors & TORQUE_SENSOR_DEVICE_FAULT_FLAG) &&
+                     (torque_errors & TORQUE_SENSOR_TIMEOUT)
+                 ? FAULT_TORQUE_TIMEOUT
+                 : 0u) |
+            (!(torque_errors & TORQUE_SENSOR_DEVICE_FAULT_FLAG) &&
+                     (torque_errors & (TORQUE_SENSOR_CHECKSUM | TORQUE_SENSOR_TRANSPORT |
+                                       TORQUE_SENSOR_INVALID_DATA))
+                 ? FAULT_TORQUE_CHECKSUM
+                 : 0u);
     }
     DriveFrame frame = {.phase_adc = {raw->phase_adc[0], raw->phase_adc[1], raw->phase_adc[2]},
                         .bus_v = raw->bus_v,

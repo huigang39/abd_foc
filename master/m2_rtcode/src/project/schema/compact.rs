@@ -8,7 +8,7 @@ pub fn compact_project(raw_internal: &Value) -> Value {
         internal = expand_project(&internal);
     }
 
-    let default_tpl = crate::configuration::load_empty_template();
+    let default_tpl = crate::configuration::load_empty_template_arc();
     let tpl_plat = default_tpl["instances"]["hw-platform"]["parameters"].as_object();
     let tpl_periph = default_tpl["instances"]["hw-peripherals"]["parameters"].as_object();
     let tpl_drv = default_tpl["instances"]["hw-drivers"]["parameters"].as_object();

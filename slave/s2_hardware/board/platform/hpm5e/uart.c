@@ -16,7 +16,7 @@ typedef struct {
 
 static UartState ports[8];
 
-UartPort *uart_port_get(uint8_t instance) {
+PLATFORM_RAMFUNC UartPort *uart_port_get(uint8_t instance) {
     return instance < 8u ? &ports[instance].port : NULL;
 }
 
@@ -138,42 +138,42 @@ PLATFORM_RAMFUNC static void uart_interrupt(uint8_t instance) {
     }
 }
 
-void uart0_interrupt(void) {
+PLATFORM_RAMFUNC void uart0_interrupt(void) {
     uart_interrupt(0u);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_UART0, uart0_interrupt)
 
-void uart1_interrupt(void) {
+PLATFORM_RAMFUNC void uart1_interrupt(void) {
     uart_interrupt(1u);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_UART1, uart1_interrupt)
 
-void uart2_interrupt(void) {
+PLATFORM_RAMFUNC void uart2_interrupt(void) {
     uart_interrupt(2u);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_UART2, uart2_interrupt)
 
-void uart3_interrupt(void) {
+PLATFORM_RAMFUNC void uart3_interrupt(void) {
     uart_interrupt(3u);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_UART3, uart3_interrupt)
 
-void uart4_interrupt(void) {
+PLATFORM_RAMFUNC void uart4_interrupt(void) {
     uart_interrupt(4u);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_UART4, uart4_interrupt)
 
-void uart5_interrupt(void) {
+PLATFORM_RAMFUNC void uart5_interrupt(void) {
     uart_interrupt(5u);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_UART5, uart5_interrupt)
 
-void uart6_interrupt(void) {
+PLATFORM_RAMFUNC void uart6_interrupt(void) {
     uart_interrupt(6u);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_UART6, uart6_interrupt)
 
-void uart7_interrupt(void) {
+PLATFORM_RAMFUNC void uart7_interrupt(void) {
     uart_interrupt(7u);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_UART7, uart7_interrupt)

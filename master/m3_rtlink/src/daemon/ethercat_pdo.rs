@@ -2171,19 +2171,13 @@ impl RtlinkDaemonState {
             return;
         }
         let mask = self.pending_tuning_mask & motion::tuning::FSANEO_TUNING_MASK;
-        let values = self.pending_tuning_values;
-        self.pending_tuning_mask = 0;
-        let mut changed = false;
         let torque_bank = self.ethercat_fsaneo_torque_bank;
+        let mut changed = false;
         if mask != 0 {
-            for slot in 0..=4 {
-                if (mask & (1 << slot)) == 0 {
-                    continue;
-                }
-                let Some((idx, is_f16)) = fsaneo_tuning_slot_coe(slot, torque_bank) else {
-                    continue;
-                };
-                let payload = encode_fsaneo_tuning_value(values[slot], is_f16);
+            let slot = mask.trailing_zeros() as usize;
+            self.pending_tuning_mask &= !(1u32 << slot);
+            if let Some((idx, is_f16)) = fsaneo_tuning_slot_coe(slot, torque_bank) {
+                let payload = encode_fsaneo_tuning_value(self.pending_tuning_values[slot], is_f16);
                 let started = Instant::now();
                 match session
                     .master
@@ -2209,26 +2203,26 @@ impl RtlinkDaemonState {
                 }
             }
             changed = true;
-        }
-        if self.ethercat_fsaneo_tuning_refresh {
-            self.ethercat_fsaneo_tuning_refresh = false;
-            for slot in 0..=4 {
-                if (mask & (1 << slot)) != 0 {
-                    continue;
+        } else if self.ethercat_fsaneo_tuning_refresh {
+            let slot = usize::from(self.ethercat_fsaneo_tuning_refresh_cursor);
+            if slot <= 4 {
+                if let Some((idx, is_f16)) = fsaneo_tuning_slot_coe(slot, torque_bank) {
+                    let started = Instant::now();
+                    if let Ok(rb) = session.master.sdo_read_live(session.slave, idx, 0)
+                        && let Some(actual) = decode_fsaneo_tuning_value(&rb, is_f16)
+                    {
+                        self.apply_fsaneo_tuning_slot_readback(slot, actual);
+                        changed = true;
+                    }
+                    if started.elapsed() >= Duration::from_millis(4) {
+                        let _ = session.master.exchange_cycle(2_000);
+                    }
                 }
-                let Some((idx, is_f16)) = fsaneo_tuning_slot_coe(slot, torque_bank) else {
-                    continue;
-                };
-                let started = Instant::now();
-                if let Ok(rb) = session.master.sdo_read_live(session.slave, idx, 0)
-                    && let Some(actual) = decode_fsaneo_tuning_value(&rb, is_f16)
-                {
-                    self.apply_fsaneo_tuning_slot_readback(slot, actual);
-                    changed = true;
-                }
-                if started.elapsed() >= Duration::from_millis(4) {
-                    let _ = session.master.exchange_cycle(2_000);
-                }
+                self.ethercat_fsaneo_tuning_refresh_cursor = (slot + 1) as u8;
+            }
+            if self.ethercat_fsaneo_tuning_refresh_cursor > 4 {
+                self.ethercat_fsaneo_tuning_refresh_cursor = 0;
+                self.ethercat_fsaneo_tuning_refresh = false;
             }
         }
         if changed {

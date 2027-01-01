@@ -27,6 +27,9 @@ fn envelope(
                 }
             }
         }
+        if !min[1].is_finite() {
+            continue;
+        }
         if lo > hi {
             output.push(max);
             output.push(min);

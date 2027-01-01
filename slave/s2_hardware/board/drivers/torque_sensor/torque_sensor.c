@@ -65,7 +65,7 @@ static void check_failure(TorqueSensorState *state, uint32_t now) {
 }
 
 static void fail(TorqueSensorState *state, uint32_t error, uint32_t now) {
-    if (error & 0x100u) {
+    if (error & TORQUE_SENSOR_DEVICE_FAULT_FLAG) {
         fail_now(state, error);
         return;
     }
@@ -187,9 +187,9 @@ void torque_sensor_receive(TorqueSensorState *state,
             if (result.error)
                 fail(state, result.error, now);
         } else if (event == TORQUE_SENSOR_ERROR) {
-            if (state->driver->smh_mode && (result.error & 0x100U))
+            if (state->driver->smh_mode && (result.error & TORQUE_SENSOR_DEVICE_FAULT_FLAG))
                 state->query_pending = true;
-            if ((result.error & 0x100U) || !in_startup)
+            if ((result.error & TORQUE_SENSOR_DEVICE_FAULT_FLAG) || !in_startup)
                 fail(state, result.error, now);
         } else if (event == TORQUE_SENSOR_SAMPLE && !state->upload_fault) {
             state->torque_nm = result.torque_nm;
@@ -444,8 +444,8 @@ DriverStatistics torque_sensor_statistics(uint32_t now) {
         stats.flags |= DRIVER_DEVICE_STATUS;
         if (sample.diagnostic_valid)
             stats.flags |= DRIVER_STATUS_RECEIVED;
-        stats.device_status |=
-            sample.diagnostic_status | ((err & 0x100u) ? (err & 0xffu) << 8 : 0u);
+        stats.device_status |= sample.diagnostic_status |
+                               ((err & TORQUE_SENSOR_DEVICE_FAULT_FLAG) ? (err & 0xffu) << 8 : 0u);
     }
     return stats;
 }

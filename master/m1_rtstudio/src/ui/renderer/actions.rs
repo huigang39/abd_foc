@@ -266,7 +266,7 @@ mod tests {
             .items_center()
             .gap_2()
             .child(view().test_id("toggle-edit-flash").on_press(move || {
-                c_toggle.ui_state.set(json!({"edit_flash": true}));
+                c_toggle.ui_state.set(Rc::new(json!({"edit_flash": true})));
             }))
             .child(render_button_spec(
                 &ctx,

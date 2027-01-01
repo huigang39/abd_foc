@@ -215,7 +215,7 @@ pub fn StudioApp(_props: StudioAppProps, _cx: Scope<NoEvent>) -> impl IntoElemen
         workbench_path: signal(loaded_wb.workbench_path),
         active_workspace: signal(init_ws),
         active_pages: signal(init_pages),
-        ui_state: signal(init_ui_state),
+        ui_state: signal(Rc::new(init_ui_state)),
         appearance_pref: signal(prefs.appearance),
         display_units: signal(prefs.display_units),
         developer_mode,

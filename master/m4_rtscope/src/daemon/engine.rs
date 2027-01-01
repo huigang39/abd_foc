@@ -2,7 +2,7 @@ use super::*;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const POISONED_STATE_MSG: &str = "状态锁已损坏";
+const POISONED_STATE_MSG: &str = "内部服务状态异常, 请重启程序后重试";
 
 pub fn daemon_shm_file() -> PathBuf {
     let dir = std::env::temp_dir().join("rtscope");

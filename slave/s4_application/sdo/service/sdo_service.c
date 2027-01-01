@@ -620,7 +620,8 @@ void sdo_service(SdoService *sdo,
                                   &sdo->observed_config_crc,
                                   &sdo->observed_config_fnv);
                     sdo->observed_config_valid = true;
-                    sdo->revision++;
+                    if (sdo->revision < UINT32_MAX)
+                        sdo->revision++;
                     return;
                 }
             }
@@ -790,7 +791,8 @@ void sdo_service(SdoService *sdo,
                               &sdo->observed_config_fnv);
                 sdo->observed_config_valid = true;
             }
-            sdo->revision++;
+            if (sdo->revision < UINT32_MAX)
+                sdo->revision++;
             return;
         }
     } else

@@ -176,7 +176,7 @@ pub(super) fn base_boards() -> Vec<Value> {
     presets("boards", bundled::BOARDS)
 }
 
-pub(crate) fn load_empty_template() -> Value {
+pub(crate) fn load_empty_template_arc() -> Arc<Value> {
     let dir = directory();
     let locale = crate::i18n::locale();
     if let Some((cached_dir, cached_locale, cached)) = EMPTY_TEMPLATE
@@ -186,7 +186,7 @@ pub(crate) fn load_empty_template() -> Value {
         && *cached_dir == dir
         && *cached_locale == locale
     {
-        return (**cached).clone();
+        return Arc::clone(cached);
     }
     let fresh = Arc::new(localized(document(
         "templates/empty-project.json",
@@ -194,7 +194,11 @@ pub(crate) fn load_empty_template() -> Value {
     )));
     *EMPTY_TEMPLATE.write().unwrap_or_else(|e| e.into_inner()) =
         Some((dir, locale, Arc::clone(&fresh)));
-    (*fresh).clone()
+    fresh
+}
+
+pub(crate) fn load_empty_template() -> Value {
+    (*load_empty_template_arc()).clone()
 }
 
 fn load_schema_document() -> Value {
@@ -215,6 +219,12 @@ fn load_schema_document() -> Value {
     if !catalog["mcus"].is_array() {
         catalog["mcus"] = json!([]);
     }
+    if !catalog["modelOptions"]["mcu"].is_array() {
+        if !catalog["modelOptions"].is_object() {
+            catalog["modelOptions"] = json!({});
+        }
+        catalog["modelOptions"]["mcu"] = json!([]);
+    }
     for mcu in mcus {
         let model = mcu["mcu"]
             .as_str()
@@ -222,15 +232,14 @@ fn load_schema_document() -> Value {
         if !items(&catalog["modelOptions"]["mcu"])
             .iter()
             .any(|o| o["value"] == model)
+            && let Some(list) = catalog["modelOptions"]["mcu"].as_array_mut()
         {
-            catalog["modelOptions"]["mcu"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"value": model, "label": model}));
+            list.push(json!({"value": model, "label": model}));
         }
-        let definitions = catalog["mcus"].as_array_mut().unwrap();
-        definitions.retain(|existing| existing["prefix"] != mcu["prefix"]);
-        definitions.push(mcu);
+        if let Some(definitions) = catalog["mcus"].as_array_mut() {
+            definitions.retain(|existing| existing["prefix"] != mcu["prefix"]);
+            definitions.push(mcu);
+        }
     }
     let mut board_presets = base_boards();
     for board in providers.platforms.iter().flat_map(|p| p.boards.iter()) {

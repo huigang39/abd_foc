@@ -17,12 +17,12 @@ impl ProjectService {
         let mcu = self.configuration["target"]["mcu"].as_str().unwrap_or("");
         let mcu_def = configuration::mcu_definition(mcu);
         let view = crate::build_view(&self.configuration);
-        let mut compact_v3 = precomputed_compact
+        let mut compact_doc = precomputed_compact
             .unwrap_or_else(|| crate::project_schema::compact_project(&self.configuration));
-        let fingerprint = changes::fingerprint(&compact_v3);
+        let fingerprint = changes::fingerprint(&compact_doc);
         let rebuild_pending =
-            self.build_baseline != compact_v3 && self.build_baseline_fingerprint != fingerprint;
-        compact_v3["board"]["displayLabel"] = compact_v3["board"]["name"].clone();
+            self.build_baseline != compact_doc && self.build_baseline_fingerprint != fingerprint;
+        compact_doc["board"]["displayLabel"] = compact_doc["board"]["name"].clone();
 
         let matched_toolchains = self.matching_toolchains(&view);
         let mut selected_view = json!({
@@ -67,7 +67,7 @@ impl ProjectService {
                 });
         let flash_sectors = build_flash_sector_options(&mcu_def);
 
-        let mut peripheral_rows = build_peripheral_rows(&compact_v3["board"]);
+        let mut peripheral_rows = build_peripheral_rows(&compact_doc["board"]);
         if platform_id == "hpm5e" && crate::communication::enabled(&self.configuration, "canfd") {
             peripheral_rows.push(json!({
                 "id": "canfd-mcan0",
@@ -174,11 +174,11 @@ impl ProjectService {
                 arr.iter()
                     .any(|r| r["preset"].as_str() == Some("terminal-voltage"))
             })
-            || compact_v3["board"]["power"]["terminalVoltageScaleV"]
+            || compact_doc["board"]["power"]["terminalVoltageScaleV"]
                 .as_f64()
                 .is_some_and(|v| v.is_finite() && v > 0.0);
         state["hasTerminalVoltage"] = json!(has_terminal_voltage);
-        state["boardPresetId"] = selected_board_preset(&compact_v3["board"]);
+        state["boardPresetId"] = selected_board_preset(&compact_doc["board"]);
         state["driverDevices"] = build_driver_device_state(config);
         state["extensionCards"] =
             rt_shared::model::extensions::cards(&crate::config::catalog::extensions(), config);
@@ -191,7 +191,7 @@ impl ProjectService {
         state["hardwareClocks"] = json!({
             "busMhz": hz_value_to_mhz(&hw_plat_params["busClockHz"]),
             "timerMhz": hz_value_to_mhz(&hw_plat_params["timerClockHz"]),
-            "adcMhz": hz_value_to_mhz(&compact_v3["board"]["power"]["adcClockHz"]),
+            "adcMhz": hz_value_to_mhz(&compact_doc["board"]["power"]["adcClockHz"]),
         });
         let build_env = self.build_environment(
             &view,
@@ -209,9 +209,21 @@ impl ProjectService {
         state["loopRates"] = control::loop_rates(config);
         state["effectiveToolchainId"] = json!(effective_tc);
         state["effectiveOptimization"] = json!(effective_opt);
-        state["project"] = compact_v3;
+        state["project"] = compact_doc;
         state["configuration"] = config.clone();
-        state["sdoPreview"] = Value::Array(rtlink_profile::runtime_preview(&view));
+        let sdo_preview = {
+            let mut cache = self.sdo_preview_cache.borrow_mut();
+            if let Some((cached_fp, cached_preview)) = cache.as_ref()
+                && *cached_fp == fingerprint
+            {
+                cached_preview.clone()
+            } else {
+                let preview = Value::Array(rtlink_profile::runtime_preview(&view));
+                *cache = Some((fingerprint.clone(), preview.clone()));
+                preview
+            }
+        };
+        state["sdoPreview"] = sdo_preview;
         state["validation"] = self.collect_validation_data(&view);
         state["moduleCatalog"] = Value::Array(self.build_localized_module_catalog());
         let mut boards = build_board_preset_list();

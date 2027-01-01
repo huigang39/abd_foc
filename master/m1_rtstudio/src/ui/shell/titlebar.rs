@@ -129,7 +129,7 @@ fn schedule_submenu_transition(
             } else {
                 hover_chk.anchor.set(hover_chk.pointer.get());
             }
-            active_submenu.set(target);
+            let _ = active_submenu.try_set(target);
         }
     });
 }

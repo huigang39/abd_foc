@@ -130,7 +130,9 @@ impl RtlinkDaemonState {
                     self.manual_ramp.stop();
                     self.excitation_shape = "none".into();
                     let disable = json!({"rxpdo.controlword":6,"rxpdo.velocity_ff":0.,"rxpdo.torque_ff":0.,"rxpdo.id_target":0.});
-                    self.apply_declarative_writes(disable.as_object().unwrap());
+                    if let Some(obj) = disable.as_object() {
+                        self.apply_declarative_writes(obj);
+                    }
                     self.revision += 1;
                     let msg = format!("{reason}, 已停止波形并请求失能");
                     self.push_log("warn", LogSource::Control, &msg);
@@ -156,7 +158,9 @@ impl RtlinkDaemonState {
                     self.manual_ramp.stop();
                     self.excitation_shape = "none".into();
                     let disable = json!({"rxpdo.controlword":6,"rxpdo.velocity_ff":0.,"rxpdo.torque_ff":0.,"rxpdo.id_target":0.});
-                    self.apply_declarative_writes(disable.as_object().unwrap());
+                    if let Some(obj) = disable.as_object() {
+                        self.apply_declarative_writes(obj);
+                    }
                     self.revision += 1;
                     let msg = format!("{reason}, 已停止轨迹并请求失能");
                     self.push_log("warn", LogSource::Control, &msg);

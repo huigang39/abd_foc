@@ -32,13 +32,13 @@ impl StudioCtx {
             self.focus_or_open_dock_panel(Some(target.workspace), target.id);
         }
         if let Some((key, value)) = target.tab() {
-            let mut state = self.ui_state.get_untracked();
+            let mut state = (*self.ui_state.get_untracked()).clone();
             if show {
                 state[key] = value.clone();
             } else if state[key] == *value {
                 state[key] = doc["uiState"][key].clone();
             }
-            self.ui_state.set(state);
+            self.ui_state.set(Rc::new(state));
         } else if !show
             && target.workspace == active
             && let Some(api) = self.dock_ref.api::<DockAreaApi>()
@@ -57,7 +57,7 @@ impl StudioCtx {
                 let Some(key) = spec["key"].as_str() else {
                     return;
                 };
-                let mut cur = self.ui_state.get_untracked();
+                let mut cur = (*self.ui_state.get_untracked()).clone();
                 if !cur.is_object() {
                     cur = json!({});
                 }
@@ -72,7 +72,7 @@ impl StudioCtx {
                         )
                     })
                 };
-                self.ui_state.set(cur);
+                self.ui_state.set(Rc::new(cur));
             }
             "switch_workspace" => {
                 if let Some(ws) = spec["workspace"].as_str()

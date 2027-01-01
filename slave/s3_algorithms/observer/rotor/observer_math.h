@@ -21,8 +21,10 @@ static inline bool observer_qualified(bool qualified,
             *invalid_us += elapsed_us < 10000u - *invalid_us ? elapsed_us : 10000u - *invalid_us;
         if (*invalid_us >= 10000u)
             *stable_us = 0;
-        else if (*stable_us < acquisition_us)
-            *stable_us = *stable_us > elapsed_us * 2u ? *stable_us - elapsed_us * 2u : 0u;
+        else if (*stable_us < acquisition_us) {
+            const uint32_t decay = elapsed_us <= UINT32_MAX / 2u ? elapsed_us * 2u : UINT32_MAX;
+            *stable_us = *stable_us > decay ? *stable_us - decay : 0u;
+        }
     }
     return (qualified && *stable_us >= acquisition_us) ||
            (acquisition_us > 0u && *stable_us >= acquisition_us && *invalid_us < 2000u);

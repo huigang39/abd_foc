@@ -14,8 +14,10 @@ fn build_metadata() -> Value {
                 .iter()
                 .map(|field| {
                     let mut constraints = field.clone();
-                    for key in ["key", "label", "unit"] {
-                        constraints.as_object_mut().unwrap().remove(key);
+                    if let Some(obj) = constraints.as_object_mut() {
+                        for key in ["key", "label", "unit"] {
+                            obj.remove(key);
+                        }
                     }
                     json!([field["key"], field["label"], field["unit"], constraints])
                 })
@@ -35,22 +37,24 @@ fn build_metadata() -> Value {
             if !array(&field["options"])
                 .iter()
                 .any(|o| o["value"] == vendor)
+                && let Some(opts) = field["options"].as_array_mut()
             {
-                field["options"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!({"value":vendor,"label":vendor}));
+                opts.push(json!({"value":vendor,"label":vendor}));
             }
         }
     }
 
     metadata["childTypes"] = catalog["children"].clone();
     let mut fixed = Vec::new();
-    for (_, children) in metadata["childTypes"].as_object_mut().unwrap() {
-        for child in children.as_array_mut().unwrap() {
-            child["fields"] = tuple_fields(&child["fields"]);
-            if child["fixedFunction"] == true {
-                fixed.push(child.clone());
+    if let Some(child_types) = metadata["childTypes"].as_object_mut() {
+        for (_, children) in child_types {
+            if let Some(list) = children.as_array_mut() {
+                for child in list {
+                    child["fields"] = tuple_fields(&child["fields"]);
+                    if child["fixedFunction"] == true {
+                        fixed.push(child.clone());
+                    }
+                }
             }
         }
     }
@@ -72,20 +76,22 @@ fn build_catalog() -> Value {
     let contracts: Value =
         serde_json::from_str(include_str!("../generator/schemas/contracts.json"))
             .expect("bundled C contracts");
-    for module in catalog["modules"].as_array_mut().unwrap() {
-        let id = text(&module["id"]).to_owned();
-        if let Some(extra) = contracts["modules"][&id].as_object() {
-            module.as_object_mut().unwrap().extend(extra.clone());
+    if let Some(modules) = catalog["modules"].as_array_mut() {
+        for module in modules {
+            let id = text(&module["id"]).to_owned();
+            if let Some(extra) = contracts["modules"][&id].as_object()
+                && let Some(obj) = module.as_object_mut()
+            {
+                obj.extend(extra.clone());
+            }
         }
     }
     catalog["entries"] = contracts["entries"].clone();
     catalog["sensorParams"] = catalog["modules"]
         .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == "hw-drivers")
-        .unwrap()["params"]
-        .clone();
+        .and_then(|modules| modules.iter().find(|m| m["id"] == "hw-drivers"))
+        .map(|m| m["params"].clone())
+        .unwrap_or(Value::Null);
     catalog
 }
 
@@ -151,18 +157,26 @@ pub(crate) fn parameters<'a>(project: &'a Value, module: &str) -> &'a Value {
 pub(crate) fn known(value: &Value) -> bool {
     !value.is_null() && !matches!(value.as_str(), Some("" | "unselected" | "unconfirmed"))
 }
-pub(crate) fn mcu(project: &Value) -> Option<Value> {
+pub(crate) fn mcu(project: &Value) -> Option<Arc<Value>> {
     let model = text(&project["target"]["mcu"]).trim().to_ascii_uppercase();
-    array(&metadata()["mcuFamilies"])
-        .iter()
-        .find(|item| {
-            let prefix = text(&item["prefix"]);
-            model == prefix
-                || model.strip_prefix(prefix).is_some_and(|tail| {
-                    !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_alphanumeric())
-                })
-        })
-        .cloned()
+    if model.is_empty() {
+        return None;
+    }
+    let def = crate::configuration::mcu_definition(&model);
+    if def.is_null() {
+        return None;
+    }
+    let prefix = text(&def["prefix"]);
+    if !prefix.is_empty()
+        && (model == prefix
+            || model.strip_prefix(prefix).is_some_and(|tail| {
+                !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_alphanumeric())
+            }))
+    {
+        Some(def)
+    } else {
+        None
+    }
 }
 pub(crate) fn builtin_interface(prefix: &str, model: &str) -> String {
     if let Some(value) = metadata()["builtinInterfaces"][prefix][model]

@@ -1,6 +1,15 @@
 #include "friction.h"
 #include <math.h>
 
+static float fast_one_minus_exp_neg(float x) {
+    if (x >= 1.0f)
+        return -expm1f(-x);
+    const float squared = x * x;
+    const float odd = x * (840.0f + 20.0f * squared);
+    const float even = 1680.0f + squared * (180.0f + squared);
+    return 2.0f * odd / (even + odd);
+}
+
 bool friction_step(const FrictionConfig *config,
                    FrictionState *state,
                    float output_velocity_rad_s,
@@ -38,7 +47,7 @@ bool friction_step(const FrictionConfig *config,
     float bristle = 0, damping = 0;
     if (velocity > 0 && magnitude > 0 && sigma0 > 0) {
         const float rate = sigma0 * dt;
-        const float fraction = -expm1f(-rate * velocity / magnitude);
+        const float fraction = fast_one_minus_exp_neg(rate * velocity / magnitude);
         const float delta = (copysignf(magnitude, v) - state->bristle_a) * fraction;
         bristle = state->bristle_a + delta;
         if (rate > 0)

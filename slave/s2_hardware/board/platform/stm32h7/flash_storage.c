@@ -12,7 +12,13 @@ static void (*resume_control)(void);
 static volatile bool reading, read_error;
 static volatile uintptr_t probe_start, resume_read;
 static volatile uint32_t read_address;
-static volatile int erase_result = 1;
+
+enum {
+    FLASH_REGION_COUNT = 3u,
+    FLASH_CACHE_LINE_WORDS = 8u
+};
+
+static volatile int erase_result[FLASH_REGION_COUNT] = {1, 1, 1};
 static uint32_t park_started;
 
 static bool sector_range(uint32_t address, uint32_t bytes) {
@@ -96,28 +102,38 @@ static bool read_flash_bytes(uint32_t start_address, void *destination, size_t s
     invalidate(start_address, (uint32_t)size);
     uint8_t *out = destination;
     while (size) {
-        const uint32_t address = start_address & ~3u;
-        uint32_t word = 0u;
+        const uint32_t first_word = start_address & ~3u;
+        const uint32_t last_word = (start_address + (uint32_t)size - 1u) & ~3u;
+        const uint32_t line_end = (first_word | 31u) & ~3u;
+        const uint32_t batch_end = last_word < line_end ? last_word : line_end;
+        const unsigned word_count = ((batch_end - first_word) >> 2) + 1u;
+        uint32_t words[FLASH_CACHE_LINE_WORDS];
         uintptr_t begin_pc = 0u, continuation = 0u;
         const uint32_t irq = platform_irq_save();
         read_error = false;
-        read_address = address;
+        read_address = first_word;
         reading = true;
         __DMB();
-        __asm volatile(
-            "adr %[begin], 0f\n"
-            "str %[begin], [%[pstart]]\n"
-            "adr %[next], 1f\n"
-            "str %[next], [%[resume]]\n"
-            "dsb\n"
-            "0:\n"
-            "ldr %[value], [%[address]]\n"
-            "dsb\n"
-            "isb\n"
-            "1:"
-            : [value] "+&r"(word), [begin] "=&r"(begin_pc), [next] "=&r"(continuation)
-            : [address] "r"(address), [pstart] "r"(&probe_start), [resume] "r"(&resume_read)
-            : "memory");
+        for (unsigned i = 0u; i < word_count && !read_error; ++i) {
+            const uint32_t address = first_word + 4u * i;
+            uint32_t word = 0u;
+            read_address = address;
+            __asm volatile(
+                "adr %[begin], 0f\n"
+                "str %[begin], [%[pstart]]\n"
+                "adr %[next], 1f\n"
+                "str %[next], [%[resume]]\n"
+                "dsb\n"
+                "0:\n"
+                "ldr %[value], [%[address]]\n"
+                "dsb\n"
+                "isb\n"
+                "1:"
+                : [value] "+&r"(word), [begin] "=&r"(begin_pc), [next] "=&r"(continuation)
+                : [address] "r"(address), [pstart] "r"(&probe_start), [resume] "r"(&resume_read)
+                : "memory");
+            words[i] = word;
+        }
         __DMB();
         reading = false;
         const bool failed = read_error;
@@ -125,18 +141,16 @@ static bool read_flash_bytes(uint32_t start_address, void *destination, size_t s
             clear_read_error(FLASH_CCR_CLR_SNECCERR);
         platform_irq_restore(irq);
         if (failed) {
-            invalidate(address & ~31u, 32u);
+            invalidate(first_word & ~31u, 32u);
             return false;
         }
-        const unsigned start = start_address & 3u;
-        unsigned count = 4u - start;
-        if (count > size)
-            count = (unsigned)size;
-        for (unsigned i = 0; i < count; ++i)
-            out[i] = (uint8_t)(word >> (8u * (start + i)));
-        out += count;
-        start_address += count;
-        size -= count;
+        const unsigned byte_offset = start_address & 3u;
+        const size_t avail = (size_t)(word_count * 4u - byte_offset);
+        const size_t chunk = size < avail ? size : avail;
+        memcpy(out, (const uint8_t *)words + byte_offset, chunk);
+        out += chunk;
+        start_address += (uint32_t)chunk;
+        size -= chunk;
     }
     return true;
 }
@@ -250,23 +264,23 @@ static bool program(void *ctx, uint32_t offset, const uint8_t word[32]) {
 }
 
 static bool erase(void *ctx, unsigned sector) {
-    if (sector != 0 || !range(ctx, 0, FLASH_STORAGE_SECTOR_BYTES))
+    const unsigned idx = (unsigned)(uintptr_t)ctx;
+    if (sector != 0 || idx >= FLASH_REGION_COUNT || !range(ctx, 0, FLASH_STORAGE_SECTOR_BYTES))
         return false;
-    const BackupFlashRegion selected = region((unsigned)(uintptr_t)ctx);
+    const BackupFlashRegion selected = region(idx);
     for (uint32_t off = 0; off < selected.capacity_bytes; off += FLASH_STORAGE_SECTOR_BYTES) {
         if (!flash_write(selected.address + off, NULL)) {
-            erase_result = -1;
+            erase_result[idx] = -1;
             return false;
         }
     }
-    erase_result = 1;
+    erase_result[idx] = 1;
     return true;
 }
 
 static int poll(void *ctx) {
-    (void)ctx;
-
-    return erase_result;
+    const unsigned idx = (unsigned)(uintptr_t)ctx;
+    return idx < FLASH_REGION_COUNT ? erase_result[idx] : -1;
 }
 
 static bool select_region(void *ctx, unsigned index, FlashStorage *storage) {
@@ -289,6 +303,8 @@ static bool select_region(void *ctx, unsigned index, FlashStorage *storage) {
 
 FlashStorage flash_storage_open(void (*resume)(void)) {
     resume_control = resume;
+    for (unsigned i = 0u; i < FLASH_REGION_COUNT; ++i)
+        erase_result[i] = 1;
     platform_ram_init();
     PARK_REQUEST = 0;
     PARK_ACK = 0;

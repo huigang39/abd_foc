@@ -1038,7 +1038,7 @@ fn parse_encoder_info(sensors: &Value) -> (String, String) {
 }
 
 fn strip_neo_board_suffix(name: &str) -> &str {
-    for suffix in ["_KW", "_LD", "_SMH", "_XH"] {
+    for suffix in ["_KW", "_LD", "_SMH"] {
         if let Some(stem) = name.strip_suffix(suffix) {
             return stem;
         }

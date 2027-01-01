@@ -47,12 +47,28 @@ NOINLINE COLD_FUNC static void hfi_reset_probe(HfiObserverState *state) {
     state->probe_phase = 0u;
 }
 
-NOINLINE COLD_FUNC static void hfi_begin_segment(const HfiObserverConfig *config,
-                                                 HfiObserverState *state,
-                                                 float voltage_v,
-                                                 uint8_t axis,
-                                                 float dt) {
-    const uint16_t m = hfi_half_samples(config, dt);
+FAST_FUNC static void hfi_refresh_timing_cache(const HfiObserverConfig *config,
+                                               HfiObserverState *state,
+                                               uint32_t elapsed_us,
+                                               float dt) {
+    if (state->cached_elapsed_us != elapsed_us ||
+        state->cached_half_freq_hz != config->frequency_hz) {
+        const float us_per_second = 1e6f;
+        const float nyquist_half_ratio = 0.499f;
+        state->cached_inv_dt = us_per_second / (float)elapsed_us;
+        state->cached_elapsed_us = elapsed_us;
+        state->cached_half_freq_hz = config->frequency_hz;
+        state->cached_half_samples =
+            config->frequency_hz * dt >= nyquist_half_ratio ? 1u : hfi_half_samples(config, dt);
+    }
+}
+
+FAST_FUNC static void hfi_begin_segment(const HfiObserverConfig *config,
+                                        HfiObserverState *state,
+                                        float voltage_v,
+                                        uint8_t axis,
+                                        float dt,
+                                        uint16_t m) {
     const uint32_t r = hfi_prng_next(state);
     const bool ultrasonic = (m == 1u) && (config->frequency_hz >= 15900.0f);
     const bool wide_spread =
@@ -121,6 +137,7 @@ FAST_FUNC static void hfi_emit_segment(const HfiObserverConfig *config,
                                        float voltage_v,
                                        uint8_t axis,
                                        float dt,
+                                       uint16_t m,
                                        float *alpha_v,
                                        float *beta_v) {
     if (!state->seg_slots) {
@@ -130,7 +147,7 @@ FAST_FUNC static void hfi_emit_segment(const HfiObserverConfig *config,
             *beta_v = 0.0f;
             return;
         }
-        hfi_begin_segment(config, state, voltage_v, axis, dt);
+        hfi_begin_segment(config, state, voltage_v, axis, dt, m);
     }
     const float mult = hfi_slot_multiplier(state->seg_slot, state->seg_slots, state->seg_sign);
     const float v_d = state->seg_voltage_v * mult;
@@ -269,16 +286,7 @@ FAST_FUNC bool hfi_observer_step(const HfiObserverConfig *config,
     if (state->stage_us < 30000000u)
         state->stage_us += elapsed_us;
 
-    if (state->cached_elapsed_us != elapsed_us ||
-        state->cached_half_freq_hz != config->frequency_hz) {
-        const float us_per_second = 1e6f;
-        const float nyquist_half_ratio = 0.499f;
-        state->cached_inv_dt = us_per_second / (float)elapsed_us;
-        state->cached_elapsed_us = elapsed_us;
-        state->cached_half_freq_hz = config->frequency_hz;
-        state->cached_half_samples =
-            config->frequency_hz * dt >= nyquist_half_ratio ? 1u : hfi_half_samples(config, dt);
-    }
+    hfi_refresh_timing_cache(config, state, elapsed_us, dt);
     const uint16_t m = state->cached_half_samples;
     const float inv_dt = state->cached_inv_dt;
     const bool ultrasonic = (m == 1u) && (config->frequency_hz >= 15900.0f);
@@ -843,7 +851,7 @@ FAST_FUNC bool hfi_observer_step(const HfiObserverConfig *config,
         state->cont_sign != 0)
         hfi_emit_continuous(state, emit_v, dt, inv_dt, &alpha_v, &beta_v);
     else
-        hfi_emit_segment(config, state, emit_v, axis, dt, &alpha_v, &beta_v);
+        hfi_emit_segment(config, state, emit_v, axis, dt, m, &alpha_v, &beta_v);
 
     output->angle_rad = state->angle_rad;
     output->velocity_rad_s = state->velocity_filtered_rad_s;
@@ -877,12 +885,9 @@ FAST_FUNC void hfi_observer_fadeout(const HfiObserverConfig *config,
         return;
     }
     const float dt = elapsed_us * 1e-6f;
-    if (state->cached_elapsed_us != elapsed_us) {
-        state->cached_inv_dt = 1e6f / (float)elapsed_us;
-        state->cached_elapsed_us = elapsed_us;
-    }
+    hfi_refresh_timing_cache(config, state, elapsed_us, dt);
     const float inv_dt = state->cached_inv_dt;
-    const uint16_t m = config->frequency_hz * dt >= 0.499f ? 1u : hfi_half_samples(config, dt);
+    const uint16_t m = state->cached_half_samples;
     const bool ultrasonic = (m == 1u) && (config->frequency_hz >= 15900.0f);
     hfi_record_history(state, alpha_a, beta_a);
     float fund_alpha = alpha_a, fund_beta = beta_a;
@@ -897,7 +902,7 @@ FAST_FUNC void hfi_observer_fadeout(const HfiObserverConfig *config,
     if (state->cont_sign != 0 || (ultrasonic && !state->seg_slots))
         hfi_emit_continuous(state, emit_v, dt, inv_dt, &alpha_v, &beta_v);
     else
-        hfi_emit_segment(config, state, emit_v, 0u, dt, &alpha_v, &beta_v);
+        hfi_emit_segment(config, state, emit_v, 0u, dt, m, &alpha_v, &beta_v);
     output->angle_rad = angle_rad;
     output->velocity_rad_s = velocity_rad_s;
     output->alpha_v = alpha_v;

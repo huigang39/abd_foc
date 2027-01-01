@@ -183,7 +183,11 @@ pub(crate) fn run_tui(config: LiveConfig, input: Option<PathBuf>) -> Result<Valu
 
     if let Some(input_path) = &input {
         let mut guard = hub.lock().map_err(|_| {
-            crate::tr("Sample buffer lock poisoned", "采样缓冲区状态锁已损坏").to_owned()
+            crate::tr(
+                "Internal sample buffer state error; please restart",
+                "采样缓冲区内部状态异常, 请重启后重试",
+            )
+            .to_owned()
         })?;
         guard.load_file(input_path)?;
     }

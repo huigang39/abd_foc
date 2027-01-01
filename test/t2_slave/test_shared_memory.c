@@ -69,7 +69,8 @@ int main(void) {
         .memory = memory, .uid = {5, 7, 3}, .version = 17, .description = "test"};
     SharedMemoryTransport state;
     shared_memory_transport_init(&state, port);
-    assert(byte_order_read_u32_le(memory + 0x1040) == SHARED_MEMORY_PROTOCOL);
+    for (unsigned i = 0u; i < 8u; ++i)
+        assert(byte_order_read_u32_le(memory + 0x1030u + 4u * i) == 0u);
     assert(byte_order_read_u32_le(memory + 0x4c0c) == 15);
     assert(byte_order_read_u32_le(memory + 0x4d00) == 17);
     assert(!memcmp(memory + 0x4d04, "test", 5));
@@ -130,6 +131,7 @@ int main(void) {
     state.host.completed_calibrations = 0x0007u;
     stub_error_code = 0x060eu;
     shared_memory_transport_feedback(&state, &frame, &config, &output);
+    assert(byte_order_read_u32_le(memory + 0x1040) == SHARED_MEMORY_PROTOCOL);
     assert(byte_order_read_u32_le(memory + 0x1044) == 5);
     assert(byte_order_read_u32_le(memory + 0x1048) == 77);
     assert(byte_order_read_u32_le(memory + 0x30fc) == 0x060eu);
@@ -204,5 +206,68 @@ int main(void) {
     shared_memory_transport_feedback(&state, &frame, &tune_cfg, &output);
     assert(byte_order_read_u16_le(memory + 0x1400) == float16_encode(25.0f));
     assert(byte_order_read_u32_le(memory + 0x1414) == raw_vkp);
+
+    memset(memory, 0, sizeof(memory));
+    shared_memory_transport_init(&state, port);
+    DriveConfig fsaneo_cfg = {
+        .pd_enabled = true,
+        .pd_kp = 30.0f,
+        .pd_kd = 1.5f,
+        .supported_modes = CONTROL_MODE_BIT(CONTROL_MODE_PD) | CONTROL_MODE_BIT(CONTROL_MODE_CST),
+    };
+    shared_memory_transport_feedback(&state, &frame, &fsaneo_cfg, &output);
+    for (unsigned i = 0u; i < 8u; ++i)
+        assert(byte_order_read_u32_le(memory + 0x1030u + 4u * i) == 0u);
+    DriveOutput fsaneo_fault = {0};
+    fault_words_from_core(FAULT_CURRENT, NULL, fsaneo_fault.fault_words);
+    shared_memory_transport_feedback(&state, &frame, &fsaneo_cfg, &fsaneo_fault);
+    assert(byte_order_read_u32_le(memory + 0x1034u) == (1u << 1));
+    assert(byte_order_read_u32_le(memory + 0x1048u) == 0u);
+    assert(byte_order_read_u32_le(memory + 0x104cu) == 0u);
+
+    const float pd_pos = 1.25f;
+    uint32_t pd_pos_bits = 0u;
+    memcpy(&pd_pos_bits, &pd_pos, 4u);
+    byte_order_write_u32_le(memory + 0x1010u, pd_pos_bits);
+    byte_order_write_u16_le(memory + 0x1014u, float16_encode(2.5f));
+    byte_order_write_u16_le(memory + 0x1016u, float16_encode(-0.75f));
+    byte_order_write_u32_le(memory + 0x3180u, (uint32_t)(uint8_t)-128);
+    memory[0x1080u] = 2u;
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 1000u);
+    assert(state.mailbox.controlword == 0u && state.mailbox.mode == -128);
+    assert(fabsf(state.mailbox.values[0] - 1.25f) < 1e-6f);
+    assert(fabsf(state.mailbox.values[1] - 2.5f) < 1e-2f);
+    assert(fabsf(state.mailbox.values[2] + 0.75f) < 1e-2f);
+
+    state.host.owner = SHARED_MEMORY_PROTOCOL;
+    state.host.statusword = 0x40u;
+    state.host.last_command_us = 1000u;
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 2000u);
+    assert(state.mailbox.controlword == 0x06u);
+    state.host.statusword = 0x21u;
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 3000u);
+    assert(state.mailbox.controlword == 0x07u);
+    state.host.statusword = 0x23u;
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 4000u);
+    assert(state.mailbox.controlword == 0x0fu);
+
+    memory[0x1080u] = 1u;
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 5000u);
+    assert(state.mailbox.controlword == 0x06u && state.mailbox.flags == 0u);
+
+    state.host.statusword = 0x21u;
+    state.host.enable_requested = false;
+    state.host.operation_started = false;
+    memory[0x1080u] = 5u;
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 6000u);
+    assert(state.mailbox.controlword == 0x06u && state.mailbox.flags == 16u);
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 7000u);
+    assert(state.mailbox.controlword == 0x06u && state.mailbox.flags == 0u);
+
+    memory[0x1080u] = 7u;
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 8000u);
+    assert(state.mailbox.controlword == 0x06u && state.mailbox.flags == 32u);
+    shared_memory_transport_receive(&state, &fsaneo_cfg, 9000u);
+    assert(state.mailbox.controlword == 0x06u && state.mailbox.flags == 0u);
     return 0;
 }

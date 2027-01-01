@@ -132,17 +132,6 @@ impl ProjectService {
                         continue;
                     }
                     if mod_id == "algo-modulation" && key == "dutyMin" {
-                        let mut field = localize_param_schema(mod_id, key, param, inst_params);
-                        if let Some(floor) = inst_params[key].as_f64() {
-                            field["value"] = json!(crate::generator::stm32_board::minimum_duty(
-                                &self.configuration,
-                                floor,
-                            ));
-                        }
-                        field["disabled"] = json!(true);
-                        field["computed"] = json!(true);
-                        field.as_object_mut().unwrap().remove("pointer");
-                        visible_params.push(field);
                         continue;
                     }
                     let vis_ok = if param["operationModes"].is_array()

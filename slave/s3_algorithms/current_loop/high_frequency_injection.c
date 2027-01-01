@@ -607,7 +607,7 @@ FAST_FUNC void high_frequency_injection_step_axes(HighFrequencyInjection *state,
         reset_hfi_synth(state);
         return;
     }
-    const float rms_peak = sqrtf(peak_sq) * 1.41421356f;
+    const float rms_peak = sqrtf(peak_sq) * MATH_SQRT2;
     const float effective_peak = fminf(peak, fmaxf(rms_peak, peak * 0.65f));
     const float total_peak = effective_peak + drum_peak;
     const float gain = total_peak > current_limit_a ? current_limit_a / total_peak : 1.0f;
@@ -789,7 +789,7 @@ FAST_FUNC void sound_pcm_step_axes(HighFrequencyInjection *state,
         p->fade_gain = fmaxf(0.0f, p->fade_gain - dt_s * 140.0f);
     }
 
-    const float svf_k = 1.41421356f;
+    const float svf_k = MATH_SQRT2;
     if (dt_s != p->cached_dt_s) {
         p->cached_dt_s = dt_s;
         p->inv_dt_s = 1.0f / dt_s;

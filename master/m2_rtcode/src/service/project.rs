@@ -199,8 +199,8 @@ impl ProjectService {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let compact_v3 = crate::project_schema::compact_project(&self.configuration);
-        let bytes = serde_json::to_vec_pretty(&compact_v3).map_err(|e| e.to_string())?;
+        let compact_doc = crate::project_schema::compact_project(&self.configuration);
+        let bytes = serde_json::to_vec_pretty(&compact_doc).map_err(|e| e.to_string())?;
         let parent = target
             .parent()
             .filter(|p| !p.as_os_str().is_empty())

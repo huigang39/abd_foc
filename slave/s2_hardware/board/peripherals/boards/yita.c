@@ -614,12 +614,12 @@ PLATFORM_RAMFUNC static void adc_irq(ADC16_Type *adc, unsigned index) {
     board_control_timing(interrupt_started_ticks);
 }
 
-void ytd_adc0_isr(void) {
+PLATFORM_RAMFUNC void ytd_adc0_isr(void) {
     adc_irq(HPM_ADC0, 0);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_ADC0, ytd_adc0_isr)
 
-void ytd_adc1_isr(void) {
+PLATFORM_RAMFUNC void ytd_adc1_isr(void) {
     adc_irq(HPM_ADC1, 1);
 }
 SDK_DECLARE_EXT_ISR_M(IRQn_ADC1, ytd_adc1_isr)

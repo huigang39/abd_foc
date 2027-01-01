@@ -570,7 +570,7 @@ uint32_t board_uart_clock_hz(void) {
     return BOARD_UART_HZ;
 }
 
-static __attribute__((noinline)) void
+PLATFORM_RAMFUNC static __attribute__((noinline)) void
 board_apply_short_tim(TIM_TypeDef *tim, const float duty[3], bool transition) {
     const uint32_t high_ccer = TIM_CCER_CC1E | TIM_CCER_CC2E | TIM_CCER_CC3E;
     if (transition) {
@@ -614,8 +614,8 @@ board_apply_short_tim(TIM_TypeDef *tim, const float duty[3], bool transition) {
     gate_on = true;
 }
 
-static __attribute__((noinline)) void board_apply_short_hrtim(const float duty[3],
-                                                              bool transition) {
+PLATFORM_RAMFUNC static __attribute__((noinline)) void board_apply_short_hrtim(const float duty[3],
+                                                                               bool transition) {
     if (transition) {
         board_gate_off();
         short_active = true;

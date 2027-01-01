@@ -217,7 +217,7 @@ FAST_FUNC static void deadtime_voltage_phase_edges(const float rise_a[3],
                                fmaxf(-1.0f, fminf(1.0f, fall_a[1] * inverse_band)));
     const float c2 = half_v * (fmaxf(-1.0f, fminf(1.0f, rise_a[2] * inverse_band)) +
                                fmaxf(-1.0f, fminf(1.0f, fall_a[2] * inverse_band)));
-    *alpha_v = (2.0f * c0 - c1 - c2) * 0.3333333432674408f;
+    *alpha_v = (2.0f * c0 - c1 - c2) * CLARKE_ONE_THIRD;
     *beta_v = (c1 - c2) * MATH_INV_SQRT3;
 }
 
@@ -565,7 +565,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
             const float bus_v = (realtime->observer_bus_v + sample_frame->bus_v) * 0.5f;
             observer_v_alpha_v =
                 bus_v * (2.0f * previous.duty[0] - previous.duty[1] - previous.duty[2]) *
-                    0.3333333432674408f -
+                    CLARKE_ONE_THIRD -
                 v_alpha_offset;
             observer_v_beta_v =
                 bus_v * (previous.duty[1] - previous.duty[2]) * MATH_INV_SQRT3 - v_beta_offset;
@@ -591,7 +591,7 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
                 const float v_meas_alpha =
                     (2.0f * sample_frame->terminal_v[0] - sample_frame->terminal_v[1] -
                      sample_frame->terminal_v[2]) *
-                    0.3333333432674408f;
+                    CLARKE_ONE_THIRD;
                 const float v_meas_beta =
                     (sample_frame->terminal_v[1] - sample_frame->terminal_v[2]) * MATH_INV_SQRT3;
                 if (realtime->observer_filter_elapsed_us != control_elapsed) {
@@ -864,12 +864,6 @@ FAST_FUNC static void current_loop_step_body(CurrentLoopState *realtime,
         float sine, cosine;
         angle_sincos(meas_angle, &sine, &cosine);
         measure_current(realtime, phase_current, sine, cosine);
-        if (drive_config->phase_current_protection_enabled && (action_mask & FAULT_CURRENT) &&
-            phase_trip_limit_a > 0.0f && diagnostic_monitor->phase_peak_a > phase_trip_limit_a) {
-            invalid(realtime, FAULT_CURRENT);
-            profiler_isr_end(PROFILER_ISR_CURRENT, current_started);
-            return;
-        }
         if (ref->short_circuit) {
             profiler_isr_end(PROFILER_ISR_CURRENT, current_started);
             const uint32_t mod_started = profiler_isr_begin();
