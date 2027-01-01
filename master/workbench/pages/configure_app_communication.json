@@ -247,6 +247,8 @@
           "kind": "data_table",
           "projectOnly": true,
           "rowsPath": "$code/sharedMemory/specialCommandRows",
+          "groupBy": "group",
+          "groupTabs": true,
           "columns": [
             {
               "key": "code",

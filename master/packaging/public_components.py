@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "target" / "public-components"
 LIBRARY = "0.0.2"
-LIBRARY_SHA256 = "dcf776dfb31da4308630cfafb7f260bcfbfc4b42702ca6b5cd1f325836ae6c3e"
+LIBRARY_SHA256 = "fd7a936a351852938813b769cd4f8383993864d8b7137ad3db0dec90de97557b"
 UPSTREAM = {
     "stm": ("STMicroelectronics/STM32CubeH7", "4a358b8aad71369e1af744ad54e28235c578882f"),
     "cmsis": ("STMicroelectronics/cmsis_device_h7", "277b283ad9ab79ea85ee42920e371b019d7defb0"),

@@ -379,6 +379,7 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
         state->host.timed_out = true;
         state->host.enable_requested = false;
         state->host.calibration_requested = false;
+        state->protocol_mode = SHM_PROTOCOL_FSANEO;
         state->fsaneo_active = false;
         state->fsaneo_special_acked = FSANEO_CMD_NONE;
     }
@@ -386,6 +387,8 @@ void shared_memory_transport_receive(SharedMemoryTransport *state,
     const uint32_t sequence = word(state, od(SHM_OD_SEQUENCE));
     const uint32_t expected = word(state, od(SHM_OD_CHECKSUM));
     if (sequence == 0u && expected == 0u) {
+        if (!state->host.owner)
+            state->protocol_mode = SHM_PROTOCOL_FSANEO;
         receive_fsaneo(state, config);
         return;
     }

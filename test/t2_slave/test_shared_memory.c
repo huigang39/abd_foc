@@ -128,6 +128,10 @@ int main(void) {
     assert(!state.host.enable_requested && !state.host.calibration_requested);
     const DriveFrame frame = {.now_us = 77};
     const DriveOutput output = {0};
+    shared_memory_transport_feedback(&state, &frame, &config, &output);
+    for (unsigned i = 0u; i < 8u; ++i)
+        assert(byte_order_read_u32_le(memory + 0x1030u + 4u * i) == 0u);
+    send_special(memory, &state, &config, 22u, 0u, 100002u);
     state.host.completed_calibrations = 0x0007u;
     stub_error_code = 0x060eu;
     shared_memory_transport_feedback(&state, &frame, &config, &output);
